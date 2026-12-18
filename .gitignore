@@ -1,0 +1,55 @@
+# CMake build trees and generated files
+/build/
+/out/
+/cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+install_manifest.txt
+INSTALL/
+
+# Local CMake configuration
+CMakeUserPresets.json
+settings.json
+
+# Qt generated files
+*_autogen/
+*.pro.user
+*.pro.user.*
+.qmake.stash
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# Compiled output
+*.obj
+*.o
+*.exe
+*.dll
+*.lib
+*.pdb
+*.ilk
+*.exp
+*.a
+*.so
+*.so.*
+*.dylib
+
+# IDE and editor state
+.idea/
+/.vscode/*
+!/.vscode/settings.json.example
+!/.vscode/qt5.natvis
+!/.vscode/qt6.natvis
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+.vs/
+
+# Python generated files
+__pycache__/
+*.pyc

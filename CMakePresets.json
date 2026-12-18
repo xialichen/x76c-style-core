@@ -1,0 +1,89 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 25,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja Multi-Config",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
+            }
+        },
+        {
+            "name": "default",
+            "inherits": "base"
+        },
+        {
+            "name": "vcpkg",
+            "inherits": "base",
+            "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+            "condition": {
+                "type": "notEquals",
+                "lhs": "$env{VCPKG_ROOT}",
+                "rhs": ""
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "debug",
+            "configurePreset": "default",
+            "configuration": "Debug"
+        },
+        {
+            "name": "release",
+            "configurePreset": "default",
+            "configuration": "Release"
+        },
+        {
+            "name": "vcpkg-debug",
+            "configurePreset": "vcpkg",
+            "configuration": "Debug"
+        },
+        {
+            "name": "vcpkg-release",
+            "configurePreset": "vcpkg",
+            "configuration": "Release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "debug",
+            "inherits": "base",
+            "configurePreset": "default",
+            "configuration": "Debug"
+        },
+        {
+            "name": "release",
+            "inherits": "base",
+            "configurePreset": "default",
+            "configuration": "Release"
+        },
+        {
+            "name": "vcpkg-debug",
+            "inherits": "base",
+            "configurePreset": "vcpkg",
+            "configuration": "Debug"
+        },
+        {
+            "name": "vcpkg-release",
+            "inherits": "base",
+            "configurePreset": "vcpkg",
+            "configuration": "Release"
+        }
+    ]
+}
