@@ -1,6 +1,6 @@
 # SPEC-01 · 设计 Token 与设计类型
 
-> **审阅通过，待发布。** 本稿是[后续功能规格的编制范例](specification-template.md)。[五项讨论结论](specification-plan.md#spec-01-讨论结论)已确认，审阅通过不代表实现已验收。发布后以 [GitHub Issue](../agents/issue-tracker.md) 中的规格为准。
+> **正式规格已发布：[GitHub Issue #1](https://github.com/xialichen/x76c-style-core/issues/1)。** 本页保留发布时的审阅稿，作为[规格编制范例](specification-template.md)。后续变更以 Issue 为准。见[五项讨论结论](specification-plan.md#spec-01-讨论结论)。发布不代表功能已实现或通过验收。
 
 ## 使用场景与目标
 

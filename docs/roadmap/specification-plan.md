@@ -2,16 +2,16 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**[SPEC-01](spec-01-review.md) 已审阅通过，待发布。** 下一份是 SPEC-02「主题定义与组合」。SPEC-02～08 沿用[功能规格编制范本](specification-template.md)，按实际行为确定要求和验收场景，不复制上一份规格的条目数量。
+**当前：[SPEC-02 · 主题定义与组合](#spec-02-待确认问题)**。首份正式规格 [SPEC-01 · 设计 Token 与设计类型](https://github.com/xialichen/x76c-style-core/issues/1) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
 ## 编制顺序
 
-| 编号 | 拟编制的规格 | 可复用的依据 | 进度 |
+| 编号 | 功能规格 | 可复用的依据 | 进度 |
 | --- | --- | --- | --- |
-| SPEC-01 | 设计 Token 与设计类型 | [标识验收](../validation/api.md#tokenid-验收)、[设计类型与注册](../architecture/token-system.md#内置与自定义设计类型)、FS-06 | [审阅通过，待发布](spec-01-review.md)（5/5） |
-| SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | 待编制 |
+| SPEC-01 | 设计 Token 与设计类型 | [标识验收](../validation/api.md#tokenid-验收)、[设计类型与注册](../architecture/token-system.md#内置与自定义设计类型)、FS-06 | [已发布 #1](https://github.com/xialichen/x76c-style-core/issues/1) · [审阅稿](spec-01-review.md) |
+| SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | [讨论中](#spec-02-待确认问题) |
 | SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | 待编制 |
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | 待编制 |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | 待编制 |
@@ -58,3 +58,28 @@
 - [x] **覆盖**：三个内置类型均[整体替换](../architecture/token-system.md#token-合并策略)。不从下层继承颜色分量，不隐式执行数值运算。见 [MERGE-01～04](../validation/scenarios.md#内置类型的整体替换)。
 - [x] **颜色量化**：先校验归一化输入，合法分量映射到最近的 16 位等级，中点取偶。合法极小分量可以量化为零，原始越界值不能因此被接受。见 [C-18～22](../validation/scenarios.md#归一化颜色分量的量化)。
 - [x] **验收范围**：复核 [TokenId 的 18 项检查](../validation/api.md#tokenid-验收)、三个内置类型各 22 项、4 项整体覆盖，以及 [TYPE-01～15](../validation/scenarios.md#类型注册与自定义类型)。后者包括独立注册、查询与冲突、类型身份、校验、合并、比较及线程安全，不要求动态插件或材质绘制。
+
+## SPEC-02 待确认问题
+
+**目标**：应用可以用同一份基础主题组合品牌层和用户层，在预览层试改某个 Token，再将同一份补丁用于指定的用户层。应用决定组合顺序和编辑目标，组合与编辑本身不提交主题状态、不写入应用外观或保存配置。
+
+沿用 [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 的标识和设计值规则，以及 [FS-04](specification-review.md#a--独立处理主题数据) 的等值覆盖与引用保留结论。SPEC-02 说明合并后保留哪些定义。引用解析、契约判定和只读快照的验收分别与 SPEC-03、SPEC-04 配合，不要求引入主题文件格式或编辑器。
+
+- [ ] **SPEC-02.1 · 同一份输入中的重复定义**。区分同层重复声明、不同层有序覆盖和对已有项的显式编辑。
+- [ ] **SPEC-02.2 · 层的选择与顺序**。没有覆盖层、插入空层或调整优先顺序时，哪些定义应该保留？如何验证重组不会改写输入？
+- [ ] **SPEC-02.3 · 跨层的类型声明**。上层只提供原生值、改用引用或显式改变设计类型时，有效定义保留哪些信息？专用合并策略何时适用？
+- [ ] **SPEC-02.4 · 补丁的目标与冲突**。对所选目标移除不存在的定义，或一份补丁对同一标识提出多种修改时，应报告什么结果？
+- [ ] **SPEC-02.5 · 编辑失败与验收复核**。一次编辑包含不能应用的修改时，如何验证其余项和原目标的状态？区分编辑失败与允许暂时缺少引用目标的草稿。
+
+### SPEC-02.1 · 同一份输入中的重复定义
+
+[ADR 0010](../adr/0010-layered-theme-composition.md) 与 [ADR 0011](../adr/0011-design-type-merge-policy.md) 规定**跨层**的组合顺序与值合并策略。[显式补丁](../architecture/theme-model.md#主题补丁与修改目标)可以修改已存在的项。本项只讨论一次提供的同一份主题定义或同一层中，仍可见的重复声明。
+
+| 输入 | 已确认的规则或待确认问题 |
+| --- | --- |
+| 基础定义给出蓝色 `accent`，品牌层给出绿色 `accent` | 按给定顺序组合，得到绿色。 |
+| 先定义蓝色 `accent`，随后明确对该层应用改为绿色的补丁 | 这是有意修改指定目标，不是重复声明。 |
+| 同一层一次提供两个 `accent`，分别为蓝色和绿色 | 待确认：拒绝并指出重复标识，还是按声明顺序选取其一？ |
+| 同一层重复提供相同的蓝色，或一项是引用、另一项是当前等值的字面值 | 待确认：是否独立于值和引用的解析结果，采用同一条重复声明规则？ |
+
+按完整 `TokenId` 判断身份，`accent` 与 `Accent`、`button` 与 `button.radius` 各自独立。外部格式在交付前已丢弃的重复记录不属于本项的检测范围。
