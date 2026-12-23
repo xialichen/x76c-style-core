@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：[SPEC-02 · 主题定义与组合](spec-02-review.md)已审阅通过，待发布。** 首份正式规格 [SPEC-01 · 设计 Token 与设计类型](https://github.com/xialichen/x76c-style-core/issues/1) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：[SPEC-03.1 · 引用与设计类型](#spec-031--引用与设计类型)。** [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 和 [SPEC-02](https://github.com/xialichen/x76c-style-core/issues/2) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -11,8 +11,8 @@
 | 编号 | 功能规格 | 可复用的依据 | 进度 |
 | --- | --- | --- | --- |
 | SPEC-01 | 设计 Token 与设计类型 | [标识验收](../validation/api.md#tokenid-验收)、[设计类型与注册](../architecture/token-system.md#内置与自定义设计类型)、FS-06 | [已发布 #1](https://github.com/xialichen/x76c-style-core/issues/1) · [审阅稿](spec-01-review.md) |
-| SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | [讨论完成（5/5）](#spec-02-讨论结论) · [审阅通过，待发布](spec-02-review.md) |
-| SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | 待编制 |
+| SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | [已发布 #2](https://github.com/xialichen/x76c-style-core/issues/2) · [审阅稿](spec-02-review.md) |
+| SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | [讨论中](#spec-03-待确认问题)（0/5） |
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | 待编制 |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | 待编制 |
 | SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03 | 待编制 |
@@ -99,4 +99,27 @@
 
 **定义相等性与补丁结果已确认。** 对照指定目标中的原始定义，比较存在性、字面值或引用、显式类型声明、原生存储类型和内容或引用目标，不按解析值判断。无法可靠确认相等时保留新定义并视为已修改。应用成功后，至少一项改变即报告已修改；全部相同或对合法目标应用空补丁时报告无修改。见[原始定义相等性与补丁结果](../architecture/theme-model.md#原始定义相等性与补丁结果)及 [PATCH-27～PATCH-39](../validation/scenarios.md#原始定义相等性与补丁结果)。
 
-**验收分工。** [SPEC-02 审阅稿](spec-02-review.md#验收与分工)将 85 项场景对应到 R1～R7。先检查目标中的定义和组合结果，再与 SPEC-03、SPEC-04 联合验证引用、契约、快照及实际差异。讨论完成不代表审阅通过、工单发布或功能通过验收。
+**验收分工。** [SPEC-02 审阅稿](spec-02-review.md#验收与分工)将 85 项场景对应到 R1～R7。先检查目标中的定义和组合结果，再与 SPEC-03、SPEC-04 联合验证引用、契约、快照及实际差异。[正式规格 #2](https://github.com/xialichen/x76c-style-core/issues/2) 已发布，功能实现和验收另行跟踪。
+
+## SPEC-03 待确认问题
+
+**目标**：在不创建 `QApplication`、`ThemeContext` 或 `ThemeManager` 的情况下，使用者能用一份内存主题和自选的类型注册表，按需提供 Token 契约与本次必需项，明确判断准备是否成功、能取得哪些结果，以及失败或缺值的原因。
+
+**已有依据**：[SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 规定标识和类型规则，[SPEC-02](https://github.com/xialichen/x76c-style-core/issues/2) 规定逐份检查与有序组合，合并后才解析仍保留的引用。沿用 [FS-05、FS-06](specification-review.md#a--独立处理主题数据)：必需项决定成败，不筛选快照；可选不豁免已知错误；未注册类型按实际依赖处理。未提供契约时不作兼容性判断。准备成功不等于生效，快照查询与比较由 SPEC-04 定义。
+
+- [ ] **SPEC-03.1 · 引用与设计类型**。目标只提供原生值，引用方有设计类型要求时，是否允许在引用处重新解释该值？核对多级引用和多个引用方的结果。
+- [ ] **SPEC-03.2 · 引用链与不可用依赖**。对照缺失目标、自引用、间接循环和类型实现缺失，明确引用链上哪些项不可用、如何定位原因。见[必需项与快照内容](../validation/scenarios.md#必需项与快照内容)。
+- [ ] **SPEC-03.3 · 契约与本次使用要求**。契约中的必需项、可选项与调用者额外要求的项同时出现时，如何区分使用需求未满足与契约不兼容？对照[额外 Token 策略](../architecture/token-system.md#额外-token)。
+- [ ] **SPEC-03.4 · 契约的引用约束**。契约限制哪些项可用字面值、哪些项可以互相引用时，怎样验收多级引用中的直接关系与最终取值？不内置固定分层。见 [ADR 0005](../adr/0005-contract-defined-token-layers.md)。
+- [ ] **SPEC-03.5 · 准备结果、诊断与验收复核**。区分逐份检查失败、组合后校验失败和带诊断成功时可取得的产物，核对多处问题、修正后重试与旧结果隔离。见[操作结果与结构化诊断](../design/operation-results.md#操作结果与结构化诊断)。
+
+### SPEC-03.1 · 引用与设计类型
+
+**待确认。** 基础定义将 `spacing.small` 声明为 `Dimension(6)`，`button.radius` 引用它并显式声明 `Dimension`。用户层仅用未声明类型的整数 `8` 覆盖 `spacing.small`，没有提供契约。依 [SPEC-02.3](#spec-023--跨层的类型声明)，有效定义中 `spacing.small` 不再带有下层的尺寸声明；`button.radius` 仍保留自己的声明和引用。
+
+| 方案 | `button.radius` 要求尺寸，目标只提供原生整数 `8` |
+| --- | --- |
+| A · 引用只取目标的解析结果 | 引用方的声明用于检查该结果。目标未解析为尺寸，准备失败；由目标自身或契约为目标指定尺寸后可通过。 |
+| B · 允许引用方局部解析原生值 | 保持目标为原生整数，引用方按自己的明确要求把 `8` 解析为 `Dimension(8)`。 |
+
+两种方案均不向目标反向写入声明，也不允许把已经解析为 `Duration` 的值隐式转换成 `Dimension`。需对照直接提供字面值、仅引用方有类型要求、目标由契约指定类型的情况。见[主题声明与契约要求](../architecture/token-system.md#主题声明与契约要求)。
