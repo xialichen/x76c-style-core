@@ -34,10 +34,12 @@
 
 **配套验收**：下列检查单独验证，涉及消费者或上下文的场景不加入路径 A 示例。
 
--   标识：[TokenId 的 18 项检查](../validation/api.md#tokenid-验收)。
+-   标识与定义：[TokenId 的 18 项检查](../validation/api.md#tokenid-验收) · [同一份输入中的重复定义](../validation/scenarios.md#同一份输入中的重复定义) · [层的选择与顺序](../validation/scenarios.md#层的选择与顺序)。
 -   颜色：[颜色与 Alpha](../validation/scenarios.md#颜色与-alpha) · [范围与相等性](../validation/scenarios.md#颜色范围与相等性) · [归一化分量的量化](../validation/scenarios.md#归一化颜色分量的量化)。
 -   尺寸：[值语义与设备缩放](../validation/scenarios.md#尺寸的值语义与设备缩放) · [数值范围与相等性](../validation/scenarios.md#尺寸的数值范围与相等性)。
 -   时长：[值语义与运行策略](../validation/scenarios.md#时长的值语义与运行策略) · [数值范围与相等性](../validation/scenarios.md#时长的数值范围与相等性)。
+-   主题编辑：[补丁的目标与冲突](../validation/scenarios.md#补丁的目标与冲突) · [补丁应用与草稿校验](../validation/scenarios.md#补丁应用与草稿校验) · [原始定义相等性与补丁结果](../validation/scenarios.md#原始定义相等性与补丁结果)。
+-   跨层声明：[字面值覆盖与类型声明](../validation/scenarios.md#字面值覆盖与类型声明) · [引用与专用合并](../validation/scenarios.md#引用与专用合并)。
 -   合并与扩展：[三个内置类型的整体替换](../validation/scenarios.md#内置类型的整体替换) · [类型注册与自定义类型](../validation/scenarios.md#类型注册与自定义类型)。
 
 ### B · 保留应用自己的样式
