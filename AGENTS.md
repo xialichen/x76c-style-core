@@ -1,6 +1,6 @@
 # Agent 编码指引
 
-- 新增和修改的代码遵循[代码风格规范](coding-style.md)。
+- 新增和修改的代码遵循[代码风格规范](docs/coding-style.md)。
 - Git 提交遵循 Conventional Commits，保留 `feat`、`fix`、`BREAKING CHANGE` 等标准标记，描述和正文使用简体中文。
 
 ## Agent skills

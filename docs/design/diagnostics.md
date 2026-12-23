@@ -1,0 +1,88 @@
+# 诊断标识、说明与参数契约
+
+[架构基线](../X76C-StyleCore.md) · [诊断职责](../architecture/extension-boundaries.md#操作结果与诊断责任) · [参数集合](diagnostic-arguments.md) · [配套验收](../validation/api.md) · [原型记录](../validation/experiments.md)
+
+## 诊断的值语义与生命周期
+
+核心库的 `x76c::style::Diagnostic` 创建时必须同时具备诊断标识、严重程度和英文开发者说明。它不提供默认构造或逐字段的 setter，允许复制和整体替换。不能通过改写副本影响已交付的诊断，也不能靠尚未填完的诊断满足失败工厂对主要原因的要求（[ADR 0127](../adr/0127-self-contained-diagnostic-values.md)）。
+
+诊断自身须保有读取所需的全部数据，包括已提供的参数、涉及对象的标识和来源位置。不得依赖调用方继续保留输入缓冲区、文件、解析器或管理器；可以共享具有独立生命周期的不可变数据，不要求复制整份输入。`Result<T>::failureReason()` 返回的指针仍是借用：若要在结果销毁后使用该诊断，应在借用有效时复制诊断值。
+
+
+## 诊断标识与扩展边界
+
+核心库提供独立的 `x76c::style::DiagnosticId` 值类型，按“诊断域 + 域内诊断码”判等。调用者直接比较完整标识，无须自行拼接字符串，不单独匹配域内码，也不解析说明文字。`DiagnosticId` 标识问题种类，不能用 `TokenId` 代替（[ADR 0128](../adr/0128-diagnostic-id-value.md)）。严重程度描述本次报告的轻重，说明文本供人阅读，二者都不参与标识比较。操作是否成功仍由操作结果表达（[ADR 0096](../adr/0096-domain-scoped-diagnostic-identifiers.md)）。
+
+诊断域和域内诊断码都是稳定文本。两个字段分别区分大小写、精确比较，只有两者都相等时标识才相等。拼接后的字符串、枚举的整数值或声明顺序都不定义问题身份（[ADR 0130](../adr/0130-textual-diagnostic-ids.md)）。
+
+`X76C::StyleCore` 维护自身的 Token、主题等诊断域，为内置诊断提供具名、类型安全的标识访问入口。调用者不必手写域名和码名。`X76C::StyleWidgets` 和第三方扩展可以独立定义自己的域内码并创建 `DiagnosticId`，无须由核心库维护全局枚举。
+
+| 诊断域示例 | 域内诊断码示例 | 对应问题 |
+| --- | --- | --- |
+| `x76c.style.token` | `InvalidValue` | Token 的值不符合设计类型要求 |
+| `thirdparty.material` | `InvalidValue` | 材质参数不符合扩展库的约束 |
+| `x76c.style.token` | `CircularReference` | Token 引用成环 |
+
+前两项同码不同域，第一项与第三项同域不同码，三者均为不同标识。这里的码名只用于举例，不是[已公布的 TokenId 解析诊断码](token-id.md#tokenid-动态解析的诊断分类)，也不规定其他域的命名规则。
+
+## 内置诊断标识的具名函数
+
+内置诊断按域组织在命名空间中，具名函数按值返回完整的 `DiagnosticId`。不公开需要调用者借用的全局对象，也不要求先取得整数或枚举再转换为标识（[ADR 0134](../adr/0134-named-diagnostic-id-functions.md)）。
+
+```cpp
+namespace x76c::style::TokenDiagnostics {
+
+[[nodiscard]] DiagnosticId emptyIdentifier();
+[[nodiscard]] DiagnosticId emptySegment();
+[[nodiscard]] DiagnosticId invalidCharacter();
+[[nodiscard]] DiagnosticId unrepresentableIdentifier();
+
+}
+```
+
+四个函数按顺序分别返回 `x76c.style.token` 域的 `EmptyIdentifier`、`EmptySegment`、`InvalidCharacter` 和 `UnrepresentableIdentifier`。取得的是问题种类，不是某次解析产生的 `Diagnostic`；严重程度和[诊断参数](token-id.md#tokenid-解析诊断的公开参数)取自该次报告。
+
+## 诊断严重程度与日志
+
+首期使用独立的强类型枚举 `x76c::style::DiagnosticSeverity`，只接受下表三级，不复用 `QtMsgType`，也不把枚举整数值作为持久化协议。整体成败由相应操作的契约决定，不由诊断集合中的最高等级决定（[ADR 0097](../adr/0097-diagnostic-severity-and-logging.md)）。
+
+| 严重程度 | 含义 | 示例 |
+| --- | --- | --- |
+| `Info`（提示） | 值得调用者了解的正常情况 | 未启用可选能力，采用明确约定的替代方案 |
+| `Warning`（警告） | 存在需要关注的问题，但相关处理仍可继续 | `Warn` 策略保留额外 Token 并报告警告 |
+| `Error`（错误） | 某项要求无法满足或某个处理步骤失败 | 某个样式来源的元数据无效，其他来源的描述仍可用 |
+
+例如，循环引用会阻止生成有效快照，而单个来源的发现错误不应使其他来源的描述失效。两者都可报告 `Error`，调用者应分别读取解析结果和样式发现结果。`Error` 也不要求终止宿主进程。
+
+日志记录运行过程，诊断供调用者分析和处理。解析耗时可以只写调试日志；主题编辑器可以将实时校验诊断显示在问题列表中而不逐条写日志。调用者可按需将诊断映射到日志，调整日志级别或关闭日志输出不改变返回的诊断和操作结果。
+
+## 诊断内容与本地化
+
+产生诊断的模块负责提供无需翻译资源即可阅读的英文开发者说明。通用模型要求说明为非空且不全为空白的 `QString`，保留原文，包括首尾空白、换行和非 ASCII 资源名，不做自然语言识别。应用或可选适配层使用诊断标识选择本地化消息模板，按需填入结构化参数。核心库不负责决定最终展示文案，首期不要求全局消息目录或翻译框架（[ADR 0098](../adr/0098-diagnostic-messages-and-localization.md)）。
+
+| 逻辑信息 | 要求 | 用途 |
+| --- | --- | --- |
+| 诊断标识 | 必需 | 以诊断域和域内码识别问题种类 |
+| 诊断严重程度 | 必需 | 表达本次具体情况的轻重 |
+| 开发者说明 | 必需 | 提供可独立阅读的英文说明，不是待替换参数的模板 |
+| 诊断参数 | 可选 | 通用模型允许无参数；具体诊断标识可规定必需和可选参数 |
+| 涉及的对象 | 可选 | 标明问题涉及的 Token、样式来源等领域对象 |
+| 来源位置 | 可选 | 在可定位时指明原始输入资源、行列或其他位置 |
+
+例如，内存主题中的 `button.background` 引用了不存在的 `color.primary`。解析器可以报告 `x76c.style.token` 域的 `MissingReference`，严重程度为 `Error`，涉及的对象是 `button.background`。没有对应文件时可省略来源位置。
+
+-   开发者说明：`Token 'button.background' references missing token 'color.primary'.`
+-   诊断参数：`sourceToken = button.background`、`targetToken = color.primary`。
+-   主题编辑器可将 `sourceToken` 映射为控件名称，显示“按钮背景色引用的颜色「color.primary」不存在。”
+
+编辑器切换语言时可以复用同一条诊断，无须重新解析主题。示例中的字段名和参数名不规定公开 API 或参数容器。
+
+## 诊断参数的兼容性
+
+诊断域的维护者按完整诊断标识公布诊断参数契约。在兼容版本之间，调用者可以依赖已公开的诊断域、域内码，以及各参数的名称、类型、含义和必需性。每次产生该诊断都要提供必需参数；可选参数可以缺省，提供时仍须符合约定（[ADR 0099](../adr/0099-public-diagnostic-argument-contracts.md)）。
+
+[通用模型](../architecture/extension-boundaries.md#操作结果与诊断责任)只检查标识、严重程度、说明和参数集合各自的有效性，不判断特定标识需要哪些参数。例如，空参数集合本身有效，但不能满足 `EmptySegment` 的契约。Token 诊断的产生方必须提供 `inputUnit` 和 `offset`，强类型读取方也要核对完整标识和参数契约，不能仅凭同名诊断码认定数据可信。第三方对自己的诊断负同样的责任。
+
+以上面的 `MissingReference` 为例，假设将 `sourceToken` 和 `targetToken` 声明为必需字符串，分别表示引用方和缺失目标。即使诊断码未变，把 `sourceToken` 改名为 `tokenName`、省略 `targetToken` 或对调两个字符串的含义，都会破坏已有契约。
+
+解析深度、内部类型名称等辅助诊断上下文可以增删或调整。稳定的程序判断和消息模板不能依赖这些信息，也不能依赖英文说明的具体措辞。首期通过公开文档和自动化测试维护诊断参数契约，不要求独立的诊断 Schema、注册中心或特定的底层容器。
