@@ -40,6 +40,9 @@
 -   时长：[值语义与运行策略](../validation/scenarios.md#时长的值语义与运行策略) · [数值范围与相等性](../validation/scenarios.md#时长的数值范围与相等性)。
 -   主题编辑：[补丁的目标与冲突](../validation/scenarios.md#补丁的目标与冲突) · [补丁应用与草稿校验](../validation/scenarios.md#补丁应用与草稿校验) · [原始定义相等性与补丁结果](../validation/scenarios.md#原始定义相等性与补丁结果)。
 -   跨层声明：[字面值覆盖与类型声明](../validation/scenarios.md#字面值覆盖与类型声明) · [引用与专用合并](../validation/scenarios.md#引用与专用合并)。
+-   引用解析：[引用与设计类型](../validation/scenarios.md#引用与设计类型) · [引用链与不可用依赖](../validation/scenarios.md#引用链与不可用依赖)。
+-   契约校验：[契约与本次使用要求](../validation/scenarios.md#契约与本次使用要求) · [契约的引用约束](../validation/scenarios.md#契约的引用约束)。
+-   准备结果：[主题准备的阶段产物](../validation/scenarios.md#主题准备的阶段产物) · [多处诊断与重试隔离](../validation/scenarios.md#多处诊断与重试隔离)。
 -   合并与扩展：[三个内置类型的整体替换](../validation/scenarios.md#内置类型的整体替换) · [类型注册与自定义类型](../validation/scenarios.md#类型注册与自定义类型)。
 
 ### B · 保留应用自己的样式
