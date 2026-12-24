@@ -1,7 +1,7 @@
 # Agent 编码指引
 
-- 新增和修改的代码遵循[代码风格规范](docs/coding-style.md)。
-- Git 提交遵循 Conventional Commits，保留 `feat`、`fix`、`BREAKING CHANGE` 等标准标记，描述和正文使用简体中文。
+- C++ 代码遵循 `.clang-format`、`.clang-tidy` 和[代码风格规范](docs/coding-style.md)。大括号独占一行，控制语句即使只有一行也必须使用 `{}`。
+- 提交遵循 Conventional Commits：类型和作用域用英文，标题描述和正文用简体中文。
 
 ## Agent skills
 
