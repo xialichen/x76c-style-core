@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：讨论 [SPEC-06 · Widgets 单次调色板应用](#spec-06-待确认问题)，从能否单独取得映射后的调色板开始。** SPEC-01 至 SPEC-05 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：[SPEC-06 · Widgets 单次调色板应用](spec-06-review.md)已审阅通过，待发布。** SPEC-01 至 SPEC-05 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -15,7 +15,7 @@
 | SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | [已发布 #3](https://github.com/xialichen/x76c-style-core/issues/3) · [审阅稿](spec-03-review.md) |
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [已发布 #4](https://github.com/xialichen/x76c-style-core/issues/4) · [审阅稿](spec-04-review.md) |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
-| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [讨论中（0/5）](#spec-06-待确认问题) |
+| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [审阅通过，待发布](spec-06-review.md) · [讨论结论](#spec-06-讨论结论) |
 | SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | 待编制 |
 | SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
 
@@ -213,14 +213,48 @@
 
 **验收分工。** [SPEC-05 审阅稿](spec-05-review.md#验收与分工)将 42 项上下文场景和 30 项订阅场景对应到 R1～R7。独立运行时用例不要求 Widgets，也不改变路径 A 不创建上下文的边界。后端应用与消费者独立采用分别在路径 B、C 联合验证。[正式规格 #5](https://github.com/xialichen/x76c-style-core/issues/5) 已发布，功能实现和验收另行跟踪。
 
-## SPEC-06 待确认问题
+## SPEC-06 讨论结论
 
 **目标**：已有 Widgets 应用保留自己的 `QStyle`、字体和业务配色，只把 `accent` 用于活动窗口的选区背景。应用或样式库提供映射，应用决定是否、何时、在什么范围内允许写入。首期按[路径 B](first-milestone.md#b--保留应用自己的样式)验证，不要求 `ThemeManager`、样式注册表、标准设计系统或持续管理。
 
 **已有依据**：[FS-01～03](specification-review.md#b--保留应用自己的样式)已明确以“颜色组 + 颜色角色”为目标，预检失败整组不写，每次换色保留当时实际调色板中的未映射项。生成调色板不等于获得[写入授权](../architecture/appearance-management.md#按维度授权外观管理)。按 [SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 区分缺值和类型不符；按 [SPEC-05](https://github.com/xialichen/x76c-style-core/issues/5) 与 [FS-07](specification-review.md#b-与-c--独立主题上下文) 分别核对主题提交与后端应用结果。单独换色不增版、不发布主题状态变更。
 
-- [ ] **SPEC-06.1 · 单独生成调色板**。只给出就绪快照、明确映射和一份指定的调色板，调用者能否不接入运行时、不申请全局写入权限，直接取得映射结果或失败诊断？对照[生成调色板与写入应用的区别](../engineering/build-and-platforms.md#qt-模块依赖边界)，核对输入与应用外观均不被改写，以及随后正式换色时未映射项的取值依据。
-- [ ] **SPEC-06.2 · 映射重叠与空映射**。展开[颜色组范围](../validation/scenarios.md#单次换色的映射范围)后，同一个 Token 重复指定同一目标时，合并还是拒绝？用不同 Token 恰好同色的反例核对[来源冲突的整组预检](../validation/scenarios.md#映射整组预检)。显式空映射与遗漏颜色组是否同样处理？
-- [ ] **SPEC-06.3 · 颜色与未映射项的保留**。按 [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 的精度核对半透明色与完全透明色。目标原有渐变或纹理时，哪些内容可以被颜色替换？其他组或角色的画刷如何验证未被改变？
-- [ ] **SPEC-06.4 · 单次授权与等值换色**。预检后、写入前，实际配色、写入范围或授权发生变化时，如何验证本次请求仍有效？若所有映射目标已符合要求，是否仍写入，调用者如何区分没有写入的原因？对照[再次单次换色](../validation/scenarios.md#再次单次换色)和[共享目标协调](../architecture/appearance-management.md#共享外观写入目标的协调)。
-- [ ] **SPEC-06.5 · 后端结果与验收复核**。对照生成结果、主动写入与实际生效的外观，如何报告可确认的[连带变化和来源未明的差异](../architecture/appearance-management.md#后端能力与外观连带变化)？区分单独换色、随主题切换预检失败和提交后写入失败，按[切换顺序](../architecture/appearance-management.md#正常切换的执行顺序)与 [DIFF-41](../validation/scenarios.md#差异比较与变更集独立性)、[CTX-42](../validation/scenarios.md#提交结果与版本) 联合核对状态、版本与通知。
+- [x] **SPEC-06.1 · 单独生成调色板**。只给出就绪快照、明确映射和一份指定的调色板，调用者能否不接入运行时、不申请全局写入权限，直接取得映射结果或失败诊断？对照[生成调色板与写入应用的区别](../engineering/build-and-platforms.md#qt-模块依赖边界)，核对输入与应用外观均不被改写，以及随后正式换色时未映射项的取值依据。
+- [x] **SPEC-06.2 · 映射重叠与空映射**。展开[颜色组范围](../validation/scenarios.md#单次换色的映射范围)后，同一个 Token 重复指定同一目标时，合并还是拒绝？用不同 Token 恰好同色的反例核对[来源冲突的整组预检](../validation/scenarios.md#映射整组预检)。显式空映射与遗漏颜色组是否同样处理？
+- [x] **SPEC-06.3 · 颜色与未映射项的保留**。按 [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 的精度核对半透明色与完全透明色。目标原有渐变或纹理时，哪些内容可以被颜色替换？其他组或角色的画刷如何验证未被改变？
+- [x] **SPEC-06.4 · 单次授权与等值换色**。预检后、写入前，实际配色、写入范围或授权发生变化时，如何验证本次请求仍有效？若所有映射目标已符合要求，是否仍写入，调用者如何区分没有写入的原因？对照[再次单次换色](../validation/scenarios.md#再次单次换色)和[共享目标协调](../architecture/appearance-management.md#共享外观写入目标的协调)。
+- [x] **SPEC-06.5 · 后端结果与验收复核**。对照生成结果、主动写入与实际生效的外观，如何报告可确认的[连带变化和来源未明的差异](../architecture/appearance-management.md#后端能力与外观连带变化)？区分单独换色、随主题切换预检失败和提交后写入失败，按[切换顺序](../architecture/appearance-management.md#正常切换的执行顺序)与 [DIFF-41](../validation/scenarios.md#差异比较与变更集独立性)、[CTX-42](../validation/scenarios.md#提交结果与版本) 联合核对状态、版本与通知。
+
+### SPEC-06.1 · 单独生成调色板
+
+**已确认，采用方案 B。** 就绪快照、明确映射和指定的输入调色板足以[单独生成候选调色板](../architecture/appearance-management.md#单独生成调色板)。不要求快照已生效、提供有效外观、接入运行时或 Widgets，也不要求写入授权。成功时保留本次输入的未映射项；失败时提供定位诊断，不交付部分调色板。两种结果均不改写输入、提交主题或修改应用外观。
+
+**生成与写入分开验收。** 预览结果不授予写入权限。随后单次授权换色时，仍须保留实际写入前目标调色板中的未映射项，不能用旧预览覆盖业务修改。见 [PAL-01～15](../validation/scenarios.md#单独生成调色板)及[无 Widgets 的核心接入验收](../validation/build.md#无-widgets-的核心接入验收)。
+
+### SPEC-06.2 · 映射重叠与空映射
+
+**同源重叠已确认，采用方案 B。** 对每个具体的颜色组和角色，按完整 Token 标识判断来源。同一来源重复指定视为一项关系，仍须检查颜色是否可用。不同标识即使同色，或其中一项直接或间接引用另一项，也不能共用同一目标；发生冲突时整组拒绝。声明顺序和范围宽窄不决定优先级。见[映射重叠规则](../architecture/appearance-management.md#映射重叠与空映射)及 [PAL-16～25](../validation/scenarios.md#映射重叠与来源冲突)。
+
+**显式空映射已确认，采用方案 B。** 零条映射合法，生成结果与输入内容一致。其余条件满足且已单次授权时，应用成功而无须写入，授权不延续，不阻止另有实际变化的主题提交。未提供必要映射、单项遗漏颜色组或角色、指定空颜色组集合均拒绝或从输入层面阻止。见 [PAL-26～35](../validation/scenarios.md#空映射与目标完整性)。
+
+### SPEC-06.3 · 颜色与未映射项的保留
+
+**颜色精度与透明度已确认。** 候选调色板与适配层准备写入的内容保留快照中 sRGB 颜色的完整 RGBA 和等价于 16 位的分量精度。半透明色不预先与背景合成，完全透明仍保留 RGB。见 [PAL-36～43](../validation/scenarios.md#调色板颜色精度与透明度)。
+
+**画刷替换已确认，采用方案 B。** 普通 `Color` 映射以纯色画刷整体替换指定目标，包括渐变、纹理、图案及无填充。若另要求保留目标渐变结构，预检报告不支持。未映射项保留完整可观察画刷语义。映射、后端实际结果与最终绘制分别验收，不接管样式的视觉策略。见[颜色与未映射项的保留](../architecture/appearance-management.md#颜色与未映射项的保留)及 [PAL-44～56](../validation/scenarios.md#目标画刷替换与未映射项保留)。
+
+### SPEC-06.4 · 单次授权与等值换色
+
+**授权与复核已确认。** 单次授权随本次请求结束而终止，无论是否实际写入。写入前复核请求、目标、授权和后端能力；请求仍有效时以当前实际调色板为基础，不从配色变化推断业务意图。授权范围变化采用方案 B：不足则整组拒绝，扩大也不补充映射。见[写入前复核](../architecture/appearance-management.md#单次授权与写入前复核)及 [PAL-57～67](../validation/scenarios.md#单次授权与写入前复核)。
+
+**等值换色已确认，采用方案 B。** 请求合法、授权完整且所有目标均具有要求的纯色画刷语义和完整 RGBA 时，成功但不写入。首期不提供强制重复写入。区分未请求、显式空映射、目标已满足与拒绝原因。主题提交及后端结果分别判断，单独换色不虚构无变化提交。见[独立结果](../architecture/appearance-management.md#等值换色与独立结果)及 [PAL-68～80](../validation/scenarios.md#等值换色与独立结果)。
+
+### SPEC-06.5 · 后端结果与验收复核
+
+**完成判定已确认，采用方案 B。** 分开报告本次是否写入及操作结束时能确认的实际结果。区分未执行、无须写入、成功写入、失败、部分完成与无法完整确认，定位未满足或无法确认的目标。后续操作不改写旧结果及诊断，不强制保留整份前后调色板。见[单次换色的后端应用结果](../architecture/appearance-management.md#单次换色的后端应用结果)及 [PAL-81～87](../validation/scenarios.md#后端执行与实际结果)。
+
+**连带变化与恢复已确认。** 分列主动修改、可确认的连带变化及来源未明的差异。已接受的连带影响仍须报告；违反明确授权或隔离要求不能宣称完整成功。恢复须复核目标与权限，报告尝试及实际结果，不覆盖后续业务选择，不自动补偿主题。见 [PAL-88～97](../validation/scenarios.md#连带变化与恢复边界)。
+
+**联合验收已确认。** 同一次切换先预检，内部提交成功后才写入。后端失败或只完成一部分不撤销提交，已有本次后端结果后仍发布实际变化。单独换色或重试不重新提交主题。见 [PAL-98～107](../validation/scenarios.md#主题提交与后端联合验收)。
+
+**验收分工。** [SPEC-06 审阅稿](spec-06-review.md#验收与分工)将 107 项场景对应到 R1～R7。纯映射独立验证；路径 B 与 SPEC-03、SPEC-04、SPEC-05 联合核对准备、查询、比较、提交及后端操作的边界。不要求完整管理器或持续外观管理。

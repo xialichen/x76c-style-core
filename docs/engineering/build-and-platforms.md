@@ -44,7 +44,7 @@ Qt 5.15 和 Qt 6.5 两条路径都必须支持只使用 Qt Core 和 Qt Gui 的�
 | 能力 | Qt 模块边界 |
 | --- | --- |
 | 设计值、类型注册、主题准备、快照查询与比较、ThemeContext 和订阅 | 仅需 Core 与 Gui，不能依赖 Widgets |
-| 颜色、字体等设计值及纯 QPalette 映射 | 可以使用 Gui；生成调色板与向应用安装调色板是两件事 |
+| 颜色、字体等设计值及[纯 QPalette 映射](../architecture/appearance-management.md#单独生成调色板) | 仅需 Core 与 Gui；单独生成调色板不依赖 Widgets 或主题运行时 |
 | QStyle 的创建与安装、QWidget 刷新、QApplication 全局外观管理 | 属于可选的 Widgets 集成，不是主题核心的构建前提 |
 
 仅选择核心时，源码配置、安装包的依赖查找和导出目标都不能要求 Widgets。核心公开头文件不得间接包含 Widgets 头文件，核心二进制也不能通过私有链接依赖 Widgets。仅供 Widgets 使用的示例和测试不能阻塞核心构建。
