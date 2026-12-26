@@ -1,6 +1,6 @@
 # SPEC-06 · Widgets 单次调色板应用
 
-> **审阅通过，待发布至 GitHub Issues。** [五项讨论](specification-plan.md#spec-06-讨论结论)已完成。本文沿用[功能规格编制范本](specification-template.md)，验收场景描述预期行为，不代表已实现或已通过测试。
+> **正式规格已发布：[GitHub Issue #6](https://github.com/xialichen/x76c-style-core/issues/6)。** 本页保留发布时的审阅稿，后续变更以 Issue 为准。见[五项讨论结论](specification-plan.md#spec-06-讨论结论)。发布不代表功能已实现或通过验收。
 
 ## 使用场景与目标
 

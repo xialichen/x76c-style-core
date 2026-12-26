@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：[SPEC-06 · Widgets 单次调色板应用](spec-06-review.md)已审阅通过，待发布。** SPEC-01 至 SPEC-05 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：讨论 [SPEC-07 · 独立样式接入](#spec-07-待确认问题)，从首次接入时没有兼容状态的情形开始。** SPEC-01 至 SPEC-06 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -15,8 +15,8 @@
 | SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | [已发布 #3](https://github.com/xialichen/x76c-style-core/issues/3) · [审阅稿](spec-03-review.md) |
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [已发布 #4](https://github.com/xialichen/x76c-style-core/issues/4) · [审阅稿](spec-04-review.md) |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
-| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [审阅通过，待发布](spec-06-review.md) · [讨论结论](#spec-06-讨论结论) |
-| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | 待编制 |
+| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [已发布 #6](https://github.com/xialichen/x76c-style-core/issues/6) · [审阅稿](spec-06-review.md) |
+| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [讨论中（0/5）](#spec-07-待确认问题) |
 | SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
 
 ## SPEC-01 讨论结论
@@ -257,4 +257,16 @@
 
 **联合验收已确认。** 同一次切换先预检，内部提交成功后才写入。后端失败或只完成一部分不撤销提交，已有本次后端结果后仍发布实际变化。单独换色或重试不重新提交主题。见 [PAL-98～107](../validation/scenarios.md#主题提交与后端联合验收)。
 
-**验收分工。** [SPEC-06 审阅稿](spec-06-review.md#验收与分工)将 107 项场景对应到 R1～R7。纯映射独立验证；路径 B 与 SPEC-03、SPEC-04、SPEC-05 联合核对准备、查询、比较、提交及后端操作的边界。不要求完整管理器或持续外观管理。
+**验收分工。** [SPEC-06 审阅稿](spec-06-review.md#验收与分工)将 107 项场景对应到 R1～R7。纯映射独立验证；路径 B 与 SPEC-03、SPEC-04、SPEC-05 联合核对准备、查询、比较、提交及后端操作的边界。不要求完整管理器或持续外观管理。[正式规格 #6](https://github.com/xialichen/x76c-style-core/issues/6) 已发布，功能实现和验收另行跟踪。
+
+## SPEC-07 待确认问题
+
+**目标**：在[路径 C](first-milestone.md#c--两个独立样式共享主题)中，填充样式（`QCommonStyle`）与描边样式（`QProxyStyle`）共享一个 `ThemeContext`。两者都使用 `color.accent`，但分别决定如何绘制按钮、能否采用每份状态。示例契约由两方约定，不是 StyleCore 对其他样式库的要求。代理的[基础样式供应与交接](../validation/scenarios.md#基础样式供应与交接)另由 SPEC-08 验证。
+
+**已有依据**：[FS-08](specification-review.md#c--两个独立样式共享主题) 已确认[独立采用、拒绝隔离和跨版本恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)。按 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 区分共享契约与消费者的私有要求，按 [SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 查询快照并比较实际差异，按 [SPEC-05](https://github.com/xialichen/x76c-style-core/issues/5) 区分上下文生效、订阅交付和消费者采用。不要求统一样式基类、注册表、主题管理器或同时安装两个应用级样式。
+
+- [ ] **SPEC-07.1 · 首次接入与首次采用**。版本 `2` 缺少 `border.width` 时，新接入的描边实例没有最近有效状态。如何区分[初始同步](../architecture/theme-runtime.md#初始状态同步与后续订阅)、首次拒绝和[安装就绪](../architecture/style-lifecycle.md#安装就绪性)？若宿主保留实例及有效订阅，是否验收仅补回宽度后用版本 `3` 的完整状态首次初始化？
+- [ ] **SPEC-07.2 · 局部要求与拒绝诊断**。同一份快照对不同样式可用性不同时，调用者如何确认哪一方拒绝了哪个版本、缺值或类型不符、拒绝后实际采用哪份状态？对照 [REQ-13](../validation/scenarios.md#契约与本次使用要求) 和 [CTX-12](../validation/scenarios.md#就绪快照的接纳边界)，核对绘制、度量和有效外观不混用新旧状态。
+- [ ] **SPEC-07.3 · 版本衔接与刷新范围**。若只改变无关 Token、只改变有效外观，或拒绝期间错过了多次变化，怎样验证已采用版本与实际刷新内容？[状态衔接辅助](../architecture/style-integration.md#版本连续性与差异恢复)首期需支持哪些判断，哪些刷新策略仍由样式决定？
+- [ ] **SPEC-07.4 · 来源切换与结果存活期**。取消后重新订阅、更换上下文或上下文销毁时，哪些[已采用状态](../architecture/style-integration.md#消费者保留最近有效主题状态)仍能用于绘制和度量？结合 [SUB-23、24](../validation/scenarios.md#取消销毁与结果独立性)，区分被拦截的通知和[已经开始的业务任务](../architecture/style-integration.md#异步结果的适用性)，核对迟到结果的适用性。
+- [ ] **SPEC-07.5 · 独立呈现与验收复核**。分别渲染同一按钮时，如何证明两种样式确实采用了共享的语义色，且各自保留[绘制和度量策略](../architecture/style-integration.md#通用计算与视觉策略)？如何区分示例约定与通用接入能力，不以 [SPEC-06 的全局换色](https://github.com/xialichen/x76c-style-core/issues/6)或另一种样式的实现为前提？
