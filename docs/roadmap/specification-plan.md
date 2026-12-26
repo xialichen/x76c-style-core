@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：讨论 [SPEC-04 · 主题快照与差异比较](#spec-04-待确认问题)，从快照中的可用项开始。** [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1)、[SPEC-02](https://github.com/xialichen/x76c-style-core/issues/2) 和 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：[SPEC-04 · 主题快照与差异比较](spec-04-review.md) 和 [SPEC-05 · 独立主题运行时](spec-05-review.md) 均已审阅通过，待发布。** [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1)、[SPEC-02](https://github.com/xialichen/x76c-style-core/issues/2) 和 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -13,8 +13,8 @@
 | SPEC-01 | 设计 Token 与设计类型 | [标识验收](../validation/api.md#tokenid-验收)、[设计类型与注册](../architecture/token-system.md#内置与自定义设计类型)、FS-06 | [已发布 #1](https://github.com/xialichen/x76c-style-core/issues/1) · [审阅稿](spec-01-review.md) |
 | SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | [已发布 #2](https://github.com/xialichen/x76c-style-core/issues/2) · [审阅稿](spec-02-review.md) |
 | SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | [已发布 #3](https://github.com/xialichen/x76c-style-core/issues/3) · [审阅稿](spec-03-review.md) |
-| SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [讨论中（0/5）](#spec-04-待确认问题) |
-| SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | 待编制 |
+| SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [审阅通过，待发布](spec-04-review.md) · [讨论结论](#spec-04-讨论结论) |
+| SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [审阅通过，待发布](spec-05-review.md) · [讨论结论](#spec-05-讨论结论) |
 | SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03 | 待编制 |
 | SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | 待编制 |
 | SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
@@ -139,14 +139,76 @@
 
 **验收分工。** [SPEC-03 审阅稿](spec-03-review.md#验收与分工)将 67 项场景对应到 R1～R7。SPEC-02 确定组合结果，SPEC-03 判断准备成败并交付可用产物与诊断，SPEC-04 验证快照查询及差异。消费者和应用外观的联合验证不加入独立准备路径。[正式规格 #3](https://github.com/xialichen/x76c-style-core/issues/3) 已发布，功能实现和验收另行跟踪。
 
-## SPEC-04 待确认问题
+## SPEC-04 讨论结论
 
 **目标**：只拿到一份就绪快照时，消费者能读取其中的可用值；拿到两份快照时，能直接比较并识别实际变化。两种操作都不要求调用者提供原始定义、补丁、契约、外部类型注册表或解析器，也不要求创建主题上下文（[ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)）。使用和释放相关值期间，所依赖的类型实现仍须可用。
 
 **已有依据**：[SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 决定是否交付快照。快照收录全部成功解析的值，不能单凭缺值推断原因；有值但类型不符与缺值不同。沿用 [FS-04、FS-05](specification-review.md#a--独立处理主题数据) 和[设计值相等性](../architecture/theme-model.md#设计值相等性)，按完整标识比较解析结果。状态版本、提交和通知归 SPEC-05，刷新策略由消费者决定。
 
-- [ ] **SPEC-04.1 · 快照中的可用项**。除按已知标识查询外，只有一份快照、没有预设名单的工具能否列出全部可用项的完整标识？是否保证列出顺序？对照[必需项与快照内容](../validation/scenarios.md#必需项与快照内容)和 [TokenId 排序](../adr/0107-token-id-comparison-and-hashing.md)。
-- [ ] **SPEC-04.2 · 类型安全查询**。调用者事先不知道值的类型时，能获知哪些类型信息？读取原生值、已解析的设计值和同名但身份不同的自定义类型时，如何判断是否满足预期？见[标识与强类型键](../architecture/token-system.md#token-标识与强类型键)及[缺值边界](../architecture/token-system.md#未知设计类型与实际依赖)。
-- [ ] **SPEC-04.3 · 比较方向与差异归类**。交换新旧快照、跨过中间结果直接比较、整条引用链变为可用或不可用时，哪些标识应归入新增、移除或修改？原生值无法可靠判等时如何处理？对照[覆盖、引用与快照差异](../validation/scenarios.md#覆盖引用与快照差异)及[类型身份](../architecture/token-system.md#类型身份与跨注册表比较)。
-- [ ] **SPEC-04.4 · 变更集的内容**。消费者能从[变更集](../architecture/theme-model.md#主题变更集)本身取得哪些信息？需要前后取值时，哪些快照由调用者另行保留？区分直接比较与[运行时通知](../adr/0034-self-contained-theme-state-changes.md)。
-- [ ] **SPEC-04.5 · 只读性与验收复核**。原准备结果不再持有、后续换用另一份注册表、快照安全交接给其他线程时，如何验证查询与比较结果仍然稳定？核对[类型安全交接](../architecture/token-system.md#设计类型的线程安全契约)、[路径 A](first-milestone.md#a--独立处理主题数据)和运行时的验收分工。
+- [x] **SPEC-04.1 · 快照中的可用项**。除按已知标识查询外，只有一份快照、没有预设名单的工具能否列出全部可用项的完整标识？是否保证列出顺序？对照[必需项与快照内容](../validation/scenarios.md#必需项与快照内容)和 [TokenId 排序](../adr/0107-token-id-comparison-and-hashing.md)。
+- [x] **SPEC-04.2 · 类型安全查询**。区分识别类型与按预期类型取值。见[标识与强类型键](../architecture/token-system.md#token-标识与强类型键)及[缺值边界](../architecture/token-system.md#未知设计类型与实际依赖)。
+    - [x] 不预设类型时，如何识别快照中实际可用值的类型？
+    - [x] 指定预期类型时，如何判断原生类型、设计类型和自定义类型身份是否匹配？
+- [x] **SPEC-04.3 · 比较方向与差异归类**。交换新旧快照、跨过中间结果直接比较、整条引用链变为可用或不可用时，哪些标识应归入新增、移除或修改？原生值无法可靠判等时如何处理？对照[覆盖、引用与快照差异](../validation/scenarios.md#覆盖引用与快照差异)及[类型身份](../architecture/token-system.md#类型身份与跨注册表比较)。
+- [x] **SPEC-04.4 · 变更集的内容**。消费者能从[变更集](../architecture/theme-model.md#主题变更集)本身取得哪些信息？需要前后取值时，哪些快照由调用者另行保留？区分直接比较与[运行时通知](../adr/0034-self-contained-theme-state-changes.md)。
+- [x] **SPEC-04.5 · 只读性与验收复核**。原准备结果不再持有、后续换用另一份注册表、快照安全交接给其他线程时，如何验证查询与比较结果仍然稳定？核对[类型安全交接](../architecture/token-system.md#设计类型的线程安全契约)、[路径 A](first-milestone.md#a--独立处理主题数据)和运行时的验收分工。
+
+### SPEC-04.1 · 快照中的可用项
+
+**已确认。** 仅凭一份快照即可只读枚举全部可用项的完整标识，与按标识查询的范围一致。每项恰好一次，不按值去重，不按必需项、契约或消费者需求筛选。合法空快照列出零项。枚举不保证顺序，顺序本身不造成快照差异。见[快照中的可用项](../architecture/theme-model.md#快照中的可用项)及 [SNAP-01～12](../validation/scenarios.md#快照中的可用项)。
+
+### SPEC-04.2 · 类型安全查询
+
+**类型识别已确认，采用方案 B。** 不预设类型即可识别快照中已有值的实际类型。有设计类型时可取得完整类型标识，仅有原生值时可识别实际存储类型，引用沿用目标的解析结果。没有可用值就没有实际值类型。不要求快照还原输入表示，也不强制第三方类型提供反射、通用序列化、编辑或预览。类型标识相同不能证明类型身份相同。见[快照中值的实际类型](../architecture/theme-model.md#快照中值的实际类型)及 [SNAP-13～24](../validation/scenarios.md#快照中值的实际类型)。
+
+**按预期类型取值已确认。** 原生存储类型严格匹配，不做隐式转换；设计值只能按确认身份一致的设计类型读取，不剥离类型。匹配成功、没有可用值、类型要求未满足三种结果可区分。查询不改变快照，不自动回退或写日志，不强制逐次构造完整诊断。见[按预期类型读取](../architecture/theme-model.md#按预期类型读取)及 [SNAP-25～41](../validation/scenarios.md#按预期类型读取)。
+
+### SPEC-04.3 · 比较方向与差异归类
+
+**已确认。** 只比较调用者指定的起点与终点，不累计中间历史。按完整标识和两端可用值归为 `Added`、`Removed` 或 `Modified`。反向比较交换新增与移除；改名按旧项移除、新项新增处理，类型变化记为修改。引用链上的每一项按各自可用性判断。同一快照自比较为空；独立快照中无法可靠判等的原生值保守记为修改，不阻止其他项比较。见[比较方向与差异归类](../architecture/theme-model.md#比较方向与差异归类)及 [DIFF-01～20](../validation/scenarios.md#比较方向与差异归类)。
+
+### SPEC-04.4 · 变更集的内容
+
+**已确认，采用方案 A。** 基础变更集只记录发生变化的完整标识及其类别。可以判空、枚举和按标识查询，每项最多一次，不保证顺序。无记录不能说明某端是否有值。变更集独立只读，不持有快照、设计值或类型实现；需要前后取值时由调用者保留相应快照或值。版本、完整新状态与外观变化归运行时通知，操作历史及原因由上层记录。见[变更集的内容](../architecture/theme-model.md#变更集的内容)及 [DIFF-21～35](../validation/scenarios.md#变更集的内容)。
+
+### SPEC-04.5 · 只读性与验收复核
+
+**已确认。** 已交付快照中的值、嵌套内容、类型身份及比较规则不随原始输入或注册环境改变。保留快照不要求保留原准备结果，仍须保证所依赖的类型实现有效。区分独立持有与只读借用的有效期，不强制同时提供两种方式。见[快照不可变性与独立性](../architecture/theme-model.md#快照不可变性与独立性)及 [SNAP-42～48](../validation/scenarios.md#快照不可变性与独立性)。
+
+**交接与副作用。** 快照与变更集安全交接后可并发只读、在非创建线程释放最后一份持有；对共享只读快照的独立比较与串行结果一致。查询、枚举及比较不触发准备、生效、外观写入、业务刷新或持久化。见[差异比较与变更集独立性](../architecture/theme-model.md#差异比较与变更集独立性)及 [DIFF-36～41](../validation/scenarios.md#差异比较与变更集独立性)。
+
+**验收分工。** [SPEC-04 审阅稿](spec-04-review.md#验收与分工)将 48 项快照场景和 41 项差异场景对应到 R1～R7。路径 A 只验证独立的数据操作，DIFF-41 涉及运行时及应用外观的部分另在路径 B 与 SPEC-05、SPEC-06 联合验证。
+
+## SPEC-05 讨论结论
+
+**目标**：应用只提供已就绪的快照和有效外观，就能创建并持有独立的 `ThemeContext`，读取当前完整状态及其版本、提交候选状态，并让消费者从一致的起点接收真实变更。独立运行时不要求主题准备环境、`ThemeManager`、Widgets 或 `QApplication`。见[准备与运行时互不依赖](../validation/scenarios.md#准备与运行时互不依赖)及 [ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)。
+
+**已有依据**：[SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 判断能否取得快照，[SPEC-04](spec-04-review.md) 提供只读查询和直接比较。上下文从显式初始状态和局部版本 `0` 开始，完整状态一次生效，实际变更才增版并通知。[FS-07](../validation/scenarios.md#提交结果与通知验收) 已要求提交者仅凭本次结果区分已变更、无变化和失败。消费者采用及后端应用另行判断，不由提交结果代替。
+
+- [x] **SPEC-05.1 · 就绪快照的接纳边界**。初始快照和后续快照按不同契约或本次必需项准备时，上下文是否沿用首次准备的要求？用同一份空定义对照[显式空快照与未提供快照](../architecture/theme-runtime.md#主题上下文的初始状态)，区分准备失败、提交被拒绝与消费者独立拒绝。
+- [x] **SPEC-05.2 · 完整状态与等值快照**。独立准备的快照解析值相等，分别保持或改变有效外观时，当前状态和通知应反映哪次提交？对照 `Unspecified`、仅换色及两者同时变化。见[无变化提交](../architecture/theme-runtime.md#操作完成与无变化提交)。
+- [x] **SPEC-05.3 · 提交结果与版本**。结合[协调基准对版本的需求](../architecture/theme-coordination.md#配置修改的事务边界)，提交者能否从本次成功结果直接取得对应版本？失败结果与变更通知各须提供哪些信息？对照切回旧状态、内部失败、[重入被拒绝](../architecture/theme-runtime.md#重入提交)及随后独立重试，核对结果、状态和版本的一致性。
+- [x] **SPEC-05.4 · 初始同步与通知交接**。在已有订阅者的同步回调中接入新订阅，或初始同步尚在队列中就连续提交时，每份订阅应从哪个版本开始、按什么次序取得状态？区分单份订阅的交付顺序和不同消费者之间的回调顺序。见[初始状态同步与后续订阅](../architecture/theme-runtime.md#初始状态同步与后续订阅)。
+- [x] **SPEC-05.5 · 取消、销毁与验收复核**。取消或销毁订阅两端后，怎样分别验证已交付的不可变记录、已开始的回调与尚未交付的通知？核对[非阻塞取消](../architecture/theme-runtime.md#取消的生效时点与资源清理)、[线程归属](../architecture/theme-runtime.md#线程归属与跨线程交接)及独立运行时与路径 B、C 的验收分工。
+
+### SPEC-05.1 · 就绪快照的接纳边界
+
+**已确认，采用方案 B。** 初始状态和后续提交都需要显式的就绪快照与有效外观。合法空快照可以初始化或替换非空快照；没有快照不表示清空。首期上下文不绑定契约或历史必需项，只检查完整状态及自身提交条件，不重新解析或校验设计数据。准备方负责当次要求，消费者独立决定是否采用。见[就绪快照的接纳边界](../architecture/theme-runtime.md#就绪快照的接纳边界)及 [CTX-01～13](../validation/scenarios.md#就绪快照的接纳边界)。
+
+### SPEC-05.2 · 完整状态与等值快照
+
+**已确认，采用方案 B。** 成功且无变化时保留原状态和原快照；只要 Token 变更集非空或有效外观改变，提交成功后就采用完整候选状态，通知也携带这份状态。以可观察的值验证，不规定对象身份或复制方式。`Unspecified` 与 `Light`、`Dark` 一样参与比较，不表示沿用旧外观、自动检测或回退。见[完整状态与等值快照](../architecture/theme-runtime.md#完整状态与等值快照)及 [CTX-14～26](../validation/scenarios.md#完整状态与等值快照)。
+
+### SPEC-05.3 · 提交结果与版本
+
+**已确认。** 提交者仅凭本次结果即可区分已变更、无变化和失败。成功时分别确认递增后的新版本或保留的当前版本（含 `0`）；失败说明原因，没有本次确认的生效版本。结果不随之后的提交或重试改写。实际变更时，确认版本与通知的变更后版本、同步回调读取的新版本一致。首期不强制结果附带变更集、完整新状态或前后版本对。见[提交结果与版本](../architecture/theme-runtime.md#提交结果与版本)及 [CTX-27～42](../validation/scenarios.md#提交结果与版本)。
+
+### SPEC-05.4 · 初始同步与通知交接
+
+**已确认。** 每份辅助订阅在正式建立时确定初始完整状态和版本。订阅持续有效且交付条件正常时，先同步一次，再逐次按版本顺序交付真实变化，不遗漏、重复、合并或回放已覆盖的变化。顺序指进入本订阅业务回调的先后；不规定不同订阅的先后或异步任务的完成次序。同一消费者的多份订阅也相互独立。直接连接 Qt 信号不自动获得辅助订阅的交接和生命周期保证。见[初始状态同步与后续订阅](../architecture/theme-runtime.md#初始状态同步与后续订阅)及 [SUB-01～14](../validation/scenarios.md#初始同步与通知交接)。
+
+### SPEC-05.5 · 取消、销毁与验收复核
+
+**已确认。** 取消立即阻止尚未开始及以后的业务回调，不等待、不打断已开始的回调，也不接管消费者的异步任务。句柄不拥有订阅双方，可晚于双方销毁。已独立取得的状态、通知和提交结果按各自的生命周期继续有效。终止行为采用方案 C：不额外发布订阅终止事件，不构造最终状态、不增版、不代选回退主题。见[取消、销毁与结果独立性](../architecture/theme-runtime.md#取消销毁与结果独立性)及 [SUB-15～30](../validation/scenarios.md#取消销毁与结果独立性)。
+
+**验收分工。** [SPEC-05 审阅稿](spec-05-review.md#验收与分工)将 42 项上下文场景和 30 项订阅场景对应到 R1～R7。独立运行时用例不要求 Widgets，也不改变路径 A 不创建上下文的边界。后端应用与消费者独立采用分别在路径 B、C 联合验证。
