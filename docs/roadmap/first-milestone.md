@@ -10,9 +10,9 @@
 
 | 范围 | 首期要求 |
 | --- | --- |
-| 主题准备与快照 | 支持内存定义、有序覆盖、引用解析、缺失和循环检测、可选契约的基本校验、只读快照、类型安全查询与差异比较 |
+| 主题准备与快照 | 支持内存定义、有序覆盖、引用解析、缺失和循环检测、可选契约的基本校验、只读快照、可用项标识枚举、类型安全查询与差异比较 |
 | 设计类型 | 验证[三种内置设计类型](../architecture/token-system.md#内置与自定义设计类型)（`Color`、`Dimension`、`Duration`）、类型注册与查询，以及样式库自定义类型扩展；不要求先制定完整标准契约 |
-| 主题运行时 | 从显式提供的快照创建独立 ThemeContext，验证提交者可[直接区分已变更、无变化和失败](../validation/scenarios.md#提交结果与通知验收)，另行核对状态、版本和变更通知 |
+| 主题运行时 | 从[就绪快照](../validation/scenarios.md#就绪快照的接纳边界)创建独立 ThemeContext，不绑定历史契约或必需项。按[完整状态](../validation/scenarios.md#完整状态与等值快照)提交快照和有效外观，提交者可[直接区分三种结果并取得成功对应的版本](../validation/scenarios.md#提交结果与版本)，另行[核对状态、版本和变更通知](../validation/scenarios.md#提交结果与通知验收) |
 | Widgets 接入 | 按调用者的映射单次应用调色板；两个最小样式分别基于 QCommonStyle 和 QProxyStyle，不依赖 StyleCore 指定的共同基类，验证共享主题、独立绘制、独立采用、拒绝隔离和跨版本恢复。应用或样式库为代理显式提供[独立的基础样式实例](../architecture/style-integration.md#代理样式的基础样式与所有权) |
 
 **暂缓实现**：完整 ThemeManager、ThemeRepository、配置持久化、完整标准设计系统、动态样式插件发现、完整的持续外观管理、完整图标管理及 Qt Quick 后端。首期使用内存数据、示例契约和显式构造的样式，不把上述能力作为示例的隐藏依赖。暂缓交付不撤销对应 ADR，也不意味着先为每项能力建立占位接口。
@@ -43,6 +43,8 @@
 -   引用解析：[引用与设计类型](../validation/scenarios.md#引用与设计类型) · [引用链与不可用依赖](../validation/scenarios.md#引用链与不可用依赖)。
 -   契约校验：[契约与本次使用要求](../validation/scenarios.md#契约与本次使用要求) · [契约的引用约束](../validation/scenarios.md#契约的引用约束)。
 -   准备结果：[主题准备的阶段产物](../validation/scenarios.md#主题准备的阶段产物) · [多处诊断与重试隔离](../validation/scenarios.md#多处诊断与重试隔离)。
+-   快照查询：[快照中的可用项](../validation/scenarios.md#快照中的可用项) · [快照中值的实际类型](../validation/scenarios.md#快照中值的实际类型) · [按预期类型读取](../validation/scenarios.md#按预期类型读取) · [快照不可变性与独立性](../validation/scenarios.md#快照不可变性与独立性)。
+-   快照比较：[比较方向与差异归类](../validation/scenarios.md#比较方向与差异归类) · [变更集的内容](../validation/scenarios.md#变更集的内容) · [差异比较与变更集独立性](../validation/scenarios.md#差异比较与变更集独立性)。
 -   合并与扩展：[三个内置类型的整体替换](../validation/scenarios.md#内置类型的整体替换) · [类型注册与自定义类型](../validation/scenarios.md#类型注册与自定义类型)。
 
 ### B · 保留应用自己的样式
@@ -72,6 +74,7 @@
 | 要验证什么 | 检查依据 |
 | --- | --- |
 | 核心能否在缺少 Widgets 开发组件时构建和运行 | [无 Widgets 的核心接入](../validation/build.md#无-widgets-的核心接入验收)：运行 A，另建独立上下文用例。后者不加入 A。 |
+| 独立运行时如何开始和结束订阅 | [初始同步与通知交接](../validation/scenarios.md#初始同步与通知交接) · [取消、销毁与结果独立性](../validation/scenarios.md#取消销毁与结果独立性)。按每份辅助订阅核对交付起点、顺序和失效时点，另验直接连接 Qt 信号的边界。 |
 | 源码接入和安装包是否遵守同样的依赖边界 | [环境与构建检查](../validation/build.md)：含独立宿主运行 B、可选目标组合、静态与动态链接、公开头文件。 |
 | 输入错误、值语义和诊断是否符合已确认的接口约定 | [接口验收](../validation/api.md)：按接口核对，区分对外行为与内部实现检查。 |
 | 后续功能启用时还要验证什么 | [按能力分组的场景](../validation/scenarios.md)：只在对应能力进入交付范围时适用，不能从清单反推首期必须具备所有能力。 |
