@@ -1,6 +1,6 @@
 # SPEC-05 · 独立主题运行时
 
-> **审阅通过，待发布至 GitHub Issues。** [五项讨论](specification-plan.md#spec-05-讨论结论)已完成。本文沿用[功能规格编制范本](specification-template.md)，验收场景描述预期行为，不代表已实现或已通过测试。
+> **正式规格已发布：[GitHub Issue #5](https://github.com/xialichen/x76c-style-core/issues/5)。** 本页保留发布时的审阅稿，后续变更以 Issue 为准。见[五项讨论结论](specification-plan.md#spec-05-讨论结论)。发布不代表功能已实现或通过验收。
 
 ## 使用场景与目标
 
@@ -22,7 +22,7 @@
 
 ## 使用条件与结果
 
--   **输入与前提**：由外部显式提供就绪快照及对应的有效外观。沿用 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 的准备结果边界及 [SPEC-04](spec-04-review.md) 的只读查询、比较与生命周期规则。设计值所依赖的类型实现须保持可用，直至这些值使用和清理完毕。
+-   **输入与前提**：由外部显式提供就绪快照及对应的有效外观。沿用 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 的准备结果边界及 [SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 的只读查询、比较与生命周期规则。设计值所依赖的类型实现须保持可用，直至这些值使用和清理完毕。
 -   **接入边界**：应用或上层持有上下文，可以按需共享或隔离。独立运行时只需主题核心、Qt Core 和 Qt Gui，不要求原始主题数据、外部类型注册表、解析器、`ThemeManager`、Widgets 或 `QApplication`（[ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)）。
 -   **可观察结果**：创建后立即可读当前完整状态及局部版本。每次提交可直接判断已变更、无变化或失败。初始同步只交付给新订阅者，只有实际生效的变化才发布通知。订阅失效不撤销已独立交付的数据。
 

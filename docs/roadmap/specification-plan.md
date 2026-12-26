@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：[SPEC-04 · 主题快照与差异比较](spec-04-review.md) 和 [SPEC-05 · 独立主题运行时](spec-05-review.md) 均已审阅通过，待发布。** [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1)、[SPEC-02](https://github.com/xialichen/x76c-style-core/issues/2) 和 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 已发布。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：讨论 [SPEC-06 · Widgets 单次调色板应用](#spec-06-待确认问题)，从能否单独取得映射后的调色板开始。** SPEC-01 至 SPEC-05 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -13,9 +13,9 @@
 | SPEC-01 | 设计 Token 与设计类型 | [标识验收](../validation/api.md#tokenid-验收)、[设计类型与注册](../architecture/token-system.md#内置与自定义设计类型)、FS-06 | [已发布 #1](https://github.com/xialichen/x76c-style-core/issues/1) · [审阅稿](spec-01-review.md) |
 | SPEC-02 | 主题定义与组合 | [主题层与编辑目标](../architecture/theme-model.md#主题补丁与修改目标)、FS-04 | [已发布 #2](https://github.com/xialichen/x76c-style-core/issues/2) · [审阅稿](spec-02-review.md) |
 | SPEC-03 | 主题准备与契约校验 | [准备流程](../architecture/theme-model.md#从主题定义到主题快照)、FS-05、FS-06 | [已发布 #3](https://github.com/xialichen/x76c-style-core/issues/3) · [审阅稿](spec-03-review.md) |
-| SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [审阅通过，待发布](spec-04-review.md) · [讨论结论](#spec-04-讨论结论) |
-| SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [审阅通过，待发布](spec-05-review.md) · [讨论结论](#spec-05-讨论结论) |
-| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03 | 待编制 |
+| SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [已发布 #4](https://github.com/xialichen/x76c-style-core/issues/4) · [审阅稿](spec-04-review.md) |
+| SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
+| SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [讨论中（0/5）](#spec-06-待确认问题) |
 | SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | 待编制 |
 | SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
 
@@ -177,13 +177,13 @@
 
 **交接与副作用。** 快照与变更集安全交接后可并发只读、在非创建线程释放最后一份持有；对共享只读快照的独立比较与串行结果一致。查询、枚举及比较不触发准备、生效、外观写入、业务刷新或持久化。见[差异比较与变更集独立性](../architecture/theme-model.md#差异比较与变更集独立性)及 [DIFF-36～41](../validation/scenarios.md#差异比较与变更集独立性)。
 
-**验收分工。** [SPEC-04 审阅稿](spec-04-review.md#验收与分工)将 48 项快照场景和 41 项差异场景对应到 R1～R7。路径 A 只验证独立的数据操作，DIFF-41 涉及运行时及应用外观的部分另在路径 B 与 SPEC-05、SPEC-06 联合验证。
+**验收分工。** [SPEC-04 审阅稿](spec-04-review.md#验收与分工)将 48 项快照场景和 41 项差异场景对应到 R1～R7。路径 A 只验证独立的数据操作，DIFF-41 涉及运行时及应用外观的部分另在路径 B 与 SPEC-05、SPEC-06 联合验证。[正式规格 #4](https://github.com/xialichen/x76c-style-core/issues/4) 已发布，功能实现和验收另行跟踪。
 
 ## SPEC-05 讨论结论
 
 **目标**：应用只提供已就绪的快照和有效外观，就能创建并持有独立的 `ThemeContext`，读取当前完整状态及其版本、提交候选状态，并让消费者从一致的起点接收真实变更。独立运行时不要求主题准备环境、`ThemeManager`、Widgets 或 `QApplication`。见[准备与运行时互不依赖](../validation/scenarios.md#准备与运行时互不依赖)及 [ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)。
 
-**已有依据**：[SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 判断能否取得快照，[SPEC-04](spec-04-review.md) 提供只读查询和直接比较。上下文从显式初始状态和局部版本 `0` 开始，完整状态一次生效，实际变更才增版并通知。[FS-07](../validation/scenarios.md#提交结果与通知验收) 已要求提交者仅凭本次结果区分已变更、无变化和失败。消费者采用及后端应用另行判断，不由提交结果代替。
+**已有依据**：[SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 判断能否取得快照，[SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 提供只读查询和直接比较。上下文从显式初始状态和局部版本 `0` 开始，完整状态一次生效，实际变更才增版并通知。[FS-07](../validation/scenarios.md#提交结果与通知验收) 已要求提交者仅凭本次结果区分已变更、无变化和失败。消费者采用及后端应用另行判断，不由提交结果代替。
 
 - [x] **SPEC-05.1 · 就绪快照的接纳边界**。初始快照和后续快照按不同契约或本次必需项准备时，上下文是否沿用首次准备的要求？用同一份空定义对照[显式空快照与未提供快照](../architecture/theme-runtime.md#主题上下文的初始状态)，区分准备失败、提交被拒绝与消费者独立拒绝。
 - [x] **SPEC-05.2 · 完整状态与等值快照**。独立准备的快照解析值相等，分别保持或改变有效外观时，当前状态和通知应反映哪次提交？对照 `Unspecified`、仅换色及两者同时变化。见[无变化提交](../architecture/theme-runtime.md#操作完成与无变化提交)。
@@ -211,4 +211,16 @@
 
 **已确认。** 取消立即阻止尚未开始及以后的业务回调，不等待、不打断已开始的回调，也不接管消费者的异步任务。句柄不拥有订阅双方，可晚于双方销毁。已独立取得的状态、通知和提交结果按各自的生命周期继续有效。终止行为采用方案 C：不额外发布订阅终止事件，不构造最终状态、不增版、不代选回退主题。见[取消、销毁与结果独立性](../architecture/theme-runtime.md#取消销毁与结果独立性)及 [SUB-15～30](../validation/scenarios.md#取消销毁与结果独立性)。
 
-**验收分工。** [SPEC-05 审阅稿](spec-05-review.md#验收与分工)将 42 项上下文场景和 30 项订阅场景对应到 R1～R7。独立运行时用例不要求 Widgets，也不改变路径 A 不创建上下文的边界。后端应用与消费者独立采用分别在路径 B、C 联合验证。
+**验收分工。** [SPEC-05 审阅稿](spec-05-review.md#验收与分工)将 42 项上下文场景和 30 项订阅场景对应到 R1～R7。独立运行时用例不要求 Widgets，也不改变路径 A 不创建上下文的边界。后端应用与消费者独立采用分别在路径 B、C 联合验证。[正式规格 #5](https://github.com/xialichen/x76c-style-core/issues/5) 已发布，功能实现和验收另行跟踪。
+
+## SPEC-06 待确认问题
+
+**目标**：已有 Widgets 应用保留自己的 `QStyle`、字体和业务配色，只把 `accent` 用于活动窗口的选区背景。应用或样式库提供映射，应用决定是否、何时、在什么范围内允许写入。首期按[路径 B](first-milestone.md#b--保留应用自己的样式)验证，不要求 `ThemeManager`、样式注册表、标准设计系统或持续管理。
+
+**已有依据**：[FS-01～03](specification-review.md#b--保留应用自己的样式)已明确以“颜色组 + 颜色角色”为目标，预检失败整组不写，每次换色保留当时实际调色板中的未映射项。生成调色板不等于获得[写入授权](../architecture/appearance-management.md#按维度授权外观管理)。按 [SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 区分缺值和类型不符；按 [SPEC-05](https://github.com/xialichen/x76c-style-core/issues/5) 与 [FS-07](specification-review.md#b-与-c--独立主题上下文) 分别核对主题提交与后端应用结果。单独换色不增版、不发布主题状态变更。
+
+- [ ] **SPEC-06.1 · 单独生成调色板**。只给出就绪快照、明确映射和一份指定的调色板，调用者能否不接入运行时、不申请全局写入权限，直接取得映射结果或失败诊断？对照[生成调色板与写入应用的区别](../engineering/build-and-platforms.md#qt-模块依赖边界)，核对输入与应用外观均不被改写，以及随后正式换色时未映射项的取值依据。
+- [ ] **SPEC-06.2 · 映射重叠与空映射**。展开[颜色组范围](../validation/scenarios.md#单次换色的映射范围)后，同一个 Token 重复指定同一目标时，合并还是拒绝？用不同 Token 恰好同色的反例核对[来源冲突的整组预检](../validation/scenarios.md#映射整组预检)。显式空映射与遗漏颜色组是否同样处理？
+- [ ] **SPEC-06.3 · 颜色与未映射项的保留**。按 [SPEC-01](https://github.com/xialichen/x76c-style-core/issues/1) 的精度核对半透明色与完全透明色。目标原有渐变或纹理时，哪些内容可以被颜色替换？其他组或角色的画刷如何验证未被改变？
+- [ ] **SPEC-06.4 · 单次授权与等值换色**。预检后、写入前，实际配色、写入范围或授权发生变化时，如何验证本次请求仍有效？若所有映射目标已符合要求，是否仍写入，调用者如何区分没有写入的原因？对照[再次单次换色](../validation/scenarios.md#再次单次换色)和[共享目标协调](../architecture/appearance-management.md#共享外观写入目标的协调)。
+- [ ] **SPEC-06.5 · 后端结果与验收复核**。对照生成结果、主动写入与实际生效的外观，如何报告可确认的[连带变化和来源未明的差异](../architecture/appearance-management.md#后端能力与外观连带变化)？区分单独换色、随主题切换预检失败和提交后写入失败，按[切换顺序](../architecture/appearance-management.md#正常切换的执行顺序)与 [DIFF-41](../validation/scenarios.md#差异比较与变更集独立性)、[CTX-42](../validation/scenarios.md#提交结果与版本) 联合核对状态、版本与通知。
