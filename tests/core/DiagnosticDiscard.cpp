@@ -1,3 +1,4 @@
+#include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
 
 // 每个调用标明独立来源，避免用一条警告代表整组 [[nodiscard]] 接口。
@@ -27,4 +28,17 @@ void discardDiagnosticArguments(const x76c::style::DiagnosticArgumentsCreationRe
     arguments.cbegin();
 #line 1 "DiscardConstEnd"
     arguments.cend();
+}
+
+void discardTokenDiagnostics()
+{
+    using namespace x76c::style::TokenDiagnostics;
+#line 1 "DiscardTokenEmptyIdentifier"
+    emptyIdentifier();
+#line 1 "DiscardTokenEmptySegment"
+    emptySegment();
+#line 1 "DiscardInvalidCharacter"
+    invalidCharacter();
+#line 1 "DiscardUnrepresentableIdentifier"
+    unrepresentableIdentifier();
 }

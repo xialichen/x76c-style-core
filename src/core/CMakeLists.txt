@@ -20,6 +20,7 @@ set_target_properties(X76CStyleCore PROPERTIES
     VISIBILITY_INLINES_HIDDEN YES
 )
 target_sources(X76CStyleCore PRIVATE
+    diagnostics/Diagnostic.cpp
     diagnostics/DiagnosticArguments.cpp
     tokens/TokenId.cpp
 )

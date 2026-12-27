@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，或独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)。动态解析和主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)。动态解析和主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -41,6 +41,21 @@ const auto result = x76c::style::DiagnosticArguments::create({
 ```
 
 成功时从 `result.valueOrNull()` 借用集合，用范围 `for` 枚举，或先 `find(QStringLiteral("radius"))` 再 `getIf<double>()`。前者返回空指针表示缺少名称，后者返回空指针表示类型不符。失败时从 `result.errorOrNull()` 读取 `code()` 和从零开始的 `inputIndex()`，修正后重新提交。保留具名结果供借用，赋值、移动或销毁后不再使用旧借用。见[支持的类型和批量入口](docs/design/diagnostic-arguments.md)及[扩展验收](docs/validation/build.md#诊断参数验收)。
+
+用 `<x76c/style/Diagnostic.h>` 将上例的参数与说明一起交付。诊断副本不依赖输入或报告环境：
+
+```cpp
+using namespace x76c::style;
+const auto id = DiagnosticId::create(QStringLiteral("thirdparty.material"), QStringLiteral("InvalidRadius"));
+std::optional<Diagnostic> report;
+if (id && result.hasValue())
+{
+    report = Diagnostic::create(*id, DiagnosticSeverity::Error,
+                                QStringLiteral("Radius must be nonnegative."), *result.valueOrNull());
+}
+```
+
+若 `report` 有值，消费方用 `report->id()` 比较完整标识，从 `report->arguments()` 严格读取参数，不解析 `report->message()`。见[诊断验收](docs/validation/build.md#独立诊断验收)。
 
 ## 为什么需要它
 
