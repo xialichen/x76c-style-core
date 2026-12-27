@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：[SPEC-07 · 独立样式接入](spec-07-review.md)已审阅通过，待发布。** SPEC-01 至 SPEC-06 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：讨论 [SPEC-08 · 代理样式基础实例交付](#spec-08-待确认问题)，从按当前样式的实现重建时需要保留哪些配置开始。** SPEC-01 至 SPEC-07 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -16,8 +16,8 @@
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [已发布 #4](https://github.com/xialichen/x76c-style-core/issues/4) · [审阅稿](spec-04-review.md) |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
 | SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [已发布 #6](https://github.com/xialichen/x76c-style-core/issues/6) · [审阅稿](spec-06-review.md) |
-| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [审阅通过，待发布](spec-07-review.md) · [讨论结论](#spec-07-讨论结论) |
-| SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
+| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [已发布 #7](https://github.com/xialichen/x76c-style-core/issues/7) · [审阅稿](spec-07-review.md) |
+| SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | [讨论中（0/5）](#spec-08-待确认问题) |
 
 ## SPEC-01 讨论结论
 
@@ -305,4 +305,16 @@
 
 **职责边界已确认。** 不主动改写应用全局外观；代理仍可委托未定制的行为。另用不同名称的契约及对应消费者验证通用基础设施不依赖示例名称。允许代码复用，不强制物理工程划分、统一度量公式或跨平台整图一致。见 [ADOPT-92～97](../validation/scenarios.md#独立接入与职责边界)。
 
-**验收分工。** [SPEC-07 审阅稿](spec-07-review.md#验收与分工)将 97 项场景对应到 R1～R7。与 SPEC-03、SPEC-04、SPEC-05 联验准备、查询、提交和订阅的边界。路径 C 不以 SPEC-06 全局换色为前提，代理基础样式的独立供应、失败及所有权交接由 SPEC-08 负责。
+**验收分工。** [SPEC-07 审阅稿](spec-07-review.md#验收与分工)将 97 项场景对应到 R1～R7。与 SPEC-03、SPEC-04、SPEC-05 联验准备、查询、提交和订阅的边界。路径 C 不以 SPEC-06 全局换色为前提，代理基础样式的独立供应、失败及所有权交接由 SPEC-08 负责。[正式规格 #7](https://github.com/xialichen/x76c-style-core/issues/7) 已发布，功能实现和验收另行跟踪。
+
+## SPEC-08 待确认问题
+
+**目标**：在[路径 C](first-milestone.md#c--两个独立样式共享主题)中，应用已安装样式实例 A。应用或样式库希望为候选代理 P 提供独立的基础样式实例 B。使用者要能确认 B 是否符合本次要求、交接后由谁负责释放，以及供应失败或放弃 P 时哪些状态保持不变。首期验收止于安装前；[SPEC-07](https://github.com/xialichen/x76c-style-core/issues/7) 的 [ADOPT-94](../validation/scenarios.md#独立接入与职责边界) 另验 P 仍能将未定制的行为委托给 B。
+
+**已有依据**：[AR-05](../architecture-review.md#首期问题)、[FS-09](specification-review.md#c--两个独立样式共享主题) 和 [ADR 0064](../adr/0064-proxy-base-style-ownership.md) 已明确选择权与供应责任。首期只验证[显式提供的独立实例](../architecture/style-integration.md#代理样式的基础样式与所有权)，不要求注册表、插件发现或通用样式创建框架。不得接管 A、代选实现或隐式回退。代理接管 B 不等于应用已安装 P。C++ 所有权表达及拦截方式仍列入[工程与详细设计待办](open-questions.md#首期施工前优先确认)。
+
+- [ ] **SPEC-08.1 · 按当前实现重建的等价范围**。A 使用紧凑配置，接入方能创建同一实现的标准配置实例 B。只要求同一实现与另行要求保留紧凑配置时，分别怎样验收？[只能观测 A](../adr/0056-adopt-without-reproducibility.md)、没有可用的重建条件时，哪些内容不能声称已经复现？
+- [ ] **SPEC-08.2 · 指定要求与供应不匹配**。样式库限定基础实现、应用显式选择另一实现、必需输入缺失或实际交付与要求不符时，如何报告冲突？怎样区分[明确选择 Qt 默认代理行为](../architecture/style-integration.md#代理样式的基础样式与所有权)与指定实现失败后的擅自回退？
+- [ ] **SPEC-08.3 · 独立实例与转交资格**。除了核对 B 与 A 不是同一对象，如何区分有权转交的独立实例、仅借用的对象、已知仍有归属的实例和重复交付？结合[实例交付约束](../adr/0065-style-instance-ownership-transfer.md)，明确交付方须保证的事实和接收方可据已知条件拒绝的情形。
+- [ ] **SPEC-08.4 · 交接时点与清理责任**。接管前拒绝、接管后候选准备失败、取消安装和再次尝试时，谁负责 B 与 P 的清理？怎样验证[代理取得所有权](../architecture/style-lifecycle.md#样式实例的交付与所有权)后原持有者不再释放或转交 B，且独立候选各自只清理一次？
+- [ ] **SPEC-08.5 · 失败诊断与验收复核**。如何获知指定要求、失败阶段、是否已交接及责任归属？对照[基础样式供应与交接](../validation/scenarios.md#基础样式供应与交接)，分别验证同次切换在提交前失败与主题已独立生效后供应失败，核对 A、调色板、字体、版本和通知，联验代理委托但不扩大到全局安装流程。
