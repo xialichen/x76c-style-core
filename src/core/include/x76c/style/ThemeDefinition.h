@@ -2,6 +2,7 @@
 #define X76C_STYLE_THEMEDEFINITION_H
 
 #include <x76c/style/Diagnostic.h>
+#include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/StyleCoreExport.h>
 #include <x76c/style/TokenId.h>
@@ -44,6 +45,22 @@ namespace ThemeDiagnostics
  * 构造失败时仅在原失败原因提供 QString 类型的 tokenId 时附带该标识。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
+
+/** 仅在诊断为重复声明且完整标识合法时，返回冲突标识的独立副本。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> duplicateTokenDetails(const Diagnostic &report);
+
+/** 已选输入的错误位置及其原诊断的公开参数。 */
+struct InvalidInputDetails
+{
+    quint64 m_inputIndex;                 ///< 0 为基础定义，其余为从 1 开始的层序号。
+    DiagnosticId m_cause;                 ///< 原始诊断标识。
+    std::optional<TokenId> m_tokenId;     ///< 能定位时提供完整 Token 标识。
+    std::optional<TypeId> m_type;         ///< 字面值检查时的设计类型。
+    DiagnosticArguments m_causeArguments; ///< 去掉 cause. 前缀的原始参数，由对应诊断域解释。
+};
+
+/** 检查完整诊断标识和参数契约，不转换值。缺项、类型错误或标识不合法时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InvalidInputDetails> invalidInputDetails(const Diagnostic &report);
 } // namespace ThemeDiagnostics
 
 namespace detail
