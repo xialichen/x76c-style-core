@@ -31,10 +31,7 @@ class X76C_STYLECORE_EXPORT Duration final
 {
 public:
     /** 接受有限的 double 或至多 64 位的非布尔整数。整数直接按原值舍入，不先转换为浮点数。 */
-    template <typename T,
-              std::enable_if_t<std::is_same_v<T, double> ||
-                                   (std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= sizeof(quint64)),
-                               int> = 0>
+    template <typename T, detail::EnableBinaryNumber<T> = 0>
     [[nodiscard]] static Result<Duration> fromMilliseconds(T milliseconds)
     {
         if constexpr (std::is_same_v<T, double>)

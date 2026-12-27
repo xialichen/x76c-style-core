@@ -17,9 +17,15 @@ struct BinaryInput
 
 namespace detail
 {
+template <typename T>
+inline constexpr bool isBinaryInteger =
+    std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= sizeof(quint64);
+
+template <typename T> using EnableBinaryNumber = std::enable_if_t<std::is_same_v<T, double> || isBinaryInteger<T>, int>;
+
 template <typename T> constexpr BinaryInput integerInput(T value) noexcept
 {
-    static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= sizeof(quint64));
+    static_assert(isBinaryInteger<T>);
     if constexpr (std::is_signed_v<T>)
     {
         if (value < 0)
