@@ -42,15 +42,7 @@ public:
         }
         else
         {
-            if constexpr (std::is_signed_v<T>)
-            {
-                if (pixels < 0)
-                {
-                    // 不直接对最小有符号整数取负。
-                    return fromPixels(BinaryInput{static_cast<quint64>(-(pixels + 1)) + 1, 0, true});
-                }
-            }
-            return fromPixels(BinaryInput{static_cast<quint64>(pixels), 0});
+            return fromPixels(detail::integerInput(pixels));
         }
     }
 

@@ -117,3 +117,7 @@ namespace x76c::style::TokenDiagnostics {
 | `nonFinite()` | `NonFinite` | 输入为 NaN 或正负无穷大。 |
 | `outOfRange()` | `OutOfRange` | 原值的绝对值超过 binary64 最大有限值，即使舍入后可能回到边界。 |
 | `roundsToZero()` | `RoundsToZero` | 非零输入就近舍入、中点取偶后将变成零。显式零不触发此诊断。 |
+
+## 时长输入诊断
+
+[`Duration::fromMilliseconds()`](../../src/core/include/x76c/style/Duration.h) 失败时 `Result<Duration>` 无值，携带一条 `Error`，无公开参数。`DurationDiagnostics` 中的 `nonFinite()`、`outOfRange()` 和 `roundsToZero()` 与[尺寸输入诊断](#尺寸输入诊断)的域内码和触发条件相同，但完整标识使用独立域 `x76c.style.duration`。

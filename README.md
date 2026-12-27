@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)和[逻辑尺寸](#读取和比较逻辑尺寸)。主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -71,6 +71,21 @@ const Result<Dimension> exact = Dimension::fromPixels(BinaryInput{3, -1, true});
 ```
 
 若原值精度高于 `double`，请直接传整数或 `BinaryInput{有效数, 指数, 是否为负}`，不要先转成 `double`。创建时先检查原值范围，再就近舍入到 binary64，中点取偶。失败时用 `failureReason()->id()` 区分[尺寸输入诊断](docs/design/diagnostics.md#尺寸输入诊断)。`==` 精确比较最终尺寸，正负零相等。
+
+## 读取和比较毫秒时长
+
+[`Duration`](src/core/include/x76c/style/Duration.h) 表示有符号的毫秒间隔。`fromMilliseconds()` 与[逻辑尺寸](#读取和比较逻辑尺寸)接受相同的数值输入，遵循相同的范围与舍入规则，但两种设计值不能隐式互换。
+
+```cpp
+#include <x76c/style/Duration.h>
+
+using namespace x76c::style;
+const Result<Duration> offset = Duration::fromMilliseconds(-12.25);
+const Result<Duration> exact = Duration::fromMilliseconds(BinaryInput{49, -2, true});
+// 两者的 value() 相等，milliseconds() 均返回 -12.25。
+```
+
+零和负数不是控制指令。播放速度和计时器取整由消费者处理，`==` 精确比较最终毫秒值：正负零相等，`150.1` 与 `150.2` 不等。创建失败时用 `failureReason()->id()` 区分[时长输入诊断](docs/design/diagnostics.md#时长输入诊断)。
 
 ## 提交一条诊断的参数
 
