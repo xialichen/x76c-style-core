@@ -29,7 +29,7 @@ namespace TypeDiagnostics
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unknownType();
 /** 已知类型不接受这种来源数据。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
-/** 构建时完整标识已被占用。 */
+/** 构建时完整标识已被占用。必需参数 namespace 和 localName 均为 QString，分别保留命名空间和局部名称原文。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateId();
 /** 自定义定义缺少必需的回调。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidDefinition();

@@ -121,3 +121,7 @@ namespace x76c::style::TokenDiagnostics {
 ## 时长输入诊断
 
 [`Duration::fromMilliseconds()`](../../src/core/include/x76c/style/Duration.h) 失败时 `Result<Duration>` 无值，携带一条 `Error`，无公开参数。`DurationDiagnostics` 中的 `nonFinite()`、`outOfRange()` 和 `roundsToZero()` 与[尺寸输入诊断](#尺寸输入诊断)的域内码和触发条件相同，但完整标识使用独立域 `x76c.style.duration`。
+
+## 设计类型注册冲突
+
+[`TypeRegistryBuilder::registerType()`](../../src/core/include/x76c/style/TypeRegistry.h) 拒绝重复注册时，失败原因为 `TypeDiagnostics::duplicateId()`（域 `x76c.style.type`，码 `DuplicateId`，严重程度 `Error`）。无论原定义是内置还是自定义，均提供两个必需的非空 `QString` 参数：`namespace` 是命名空间，`localName` 是局部名称。两者保留原文，不拼接或按点号拆分。

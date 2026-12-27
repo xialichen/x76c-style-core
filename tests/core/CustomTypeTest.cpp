@@ -3,6 +3,8 @@
 
 #include <QtGlobal>
 
+#include <atomic>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -70,6 +72,203 @@ AcrylicInput complete()
 TypeRegistry materialTable()
 {
     return withType(valid(acrylicType()));
+}
+
+void checkConflict(const Result<DesignType> &result, const TypeId &id)
+{
+    rejected(result, TypeDiagnostics::duplicateId());
+    const Diagnostic &reason = *result.failureReason();
+    CHECK(reason.severity() == DiagnosticSeverity::Error);
+    const DiagnosticArgumentValue *scope = reason.arguments().find(QStringLiteral("namespace"));
+    const DiagnosticArgumentValue *name = reason.arguments().find(QStringLiteral("localName"));
+    CHECK(scope && scope->getIf<QString>() && *scope->getIf<QString>() == id.nameSpace());
+    CHECK(name && name->getIf<QString>() && *name->getIf<QString>() == id.localName());
+}
+
+void duplicateRegistration()
+{
+    TypeRegistryBuilder builder;
+    const DesignType original = valid(acrylicType());
+    valid(builder.registerType(original));
+    const TypeRegistry before = builder.build();
+    const DesignValue value = valid(valid(before.find(acrylicId())).parseCustom(complete()));
+    checkConflict(builder.registerType(original), acrylicId());
+    const TypeRegistry repeated = builder.build();
+    checkConflict(builder.registerType(valid(acrylicType())), acrylicId());
+    const TypeRegistry after = builder.build();
+    for (const TypeRegistry &table : {before, repeated, after})
+    {
+        const DesignType found = valid(table.find(acrylicId()));
+        CHECK(found.sameIdentity(original));
+        CHECK(valid(found.parseCustom(complete())) == value);
+    }
+}
+
+DesignValue builtinValue(const DesignType &type)
+{
+    if (type.id().localName() == QStringLiteral("Color"))
+    {
+        return valid(type.parse8Bit({20, 30, 40, 128}));
+    }
+    return valid(type.parseNumber(150));
+}
+
+void reservedIdentifiers()
+{
+    TypeRegistryBuilder builder;
+    const TypeRegistry before = builder.build();
+    for (const QString &name : {QStringLiteral("Color"), QStringLiteral("Dimension"), QStringLiteral("Duration")})
+    {
+        const TypeId id = valid(TypeId::create(QStringLiteral("x76c.style"), name));
+        const DesignType impostor =
+            valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(id, parseAcrylic, equalAcrylic));
+        checkConflict(builder.registerType(impostor), id);
+        const DesignType retained = valid(builder.build().find(id));
+        CHECK(retained.sameIdentity(valid(before.find(id))));
+        CHECK(builtinValue(retained) == builtinValue(valid(TypeRegistry().find(id))));
+    }
+    const TypeRegistry after = builder.build();
+    const DesignType added = valid(builder.registerType(valid(acrylicType())));
+    CHECK(valid(builder.build().find(acrylicId())).sameIdentity(added));
+    rejected(after.find(acrylicId()), TypeDiagnostics::unknownType());
+}
+
+const QString ELEVATION = QStringLiteral("Elevation");
+
+template <typename T> Result<T> accept(const T &value)
+{
+    return Result<T>::success(value);
+}
+
+DesignType levelType(const TypeId &id, std::atomic<int> &calls)
+{
+    const auto equal = [&calls](int left, int right)
+    {
+        ++calls;
+        return left == right;
+    };
+    return valid(DesignType::custom<int, int>(id, accept<int>, equal));
+}
+
+void independentNames()
+{
+    std::atomic<int> calls{0};
+    TypeRegistryBuilder builder;
+    const TypeId modern = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const DesignType first = valid(builder.registerType(levelType(modern, calls)));
+    checkConflict(builder.registerType(levelType(modern, calls)), modern);
+    const TypeRegistry before = builder.build();
+    const TypeId fluent = valid(TypeId::create(QStringLiteral("fluent"), ELEVATION));
+    const DesignType second = valid(builder.registerType(levelType(fluent, calls)));
+    rejected(before.find(fluent), TypeDiagnostics::unknownType());
+    const TypeRegistry table = builder.build();
+    CHECK(valid(table.find(modern)).sameIdentity(first));
+    CHECK(valid(table.find(fluent)).sameIdentity(second));
+    rejected(table.find(valid(TypeId::create(QStringLiteral("Modern"), ELEVATION))), TypeDiagnostics::unknownType());
+    rejected(table.find(valid(TypeId::create(QStringLiteral("modern"), QStringLiteral("elevation")))),
+             TypeDiagnostics::unknownType());
+}
+
+struct Shadow
+{
+    int m_offset;
+    int m_blur;
+};
+
+void isolatedElevations()
+{
+    std::atomic<int> levelCalls{0};
+    std::atomic<int> shadowCalls{0};
+    const TypeId id = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const TypeRegistry levels = withType(levelType(id, levelCalls));
+    TypeRegistry current = levels;
+    const DesignType level = valid(current.find(id));
+    const DesignValue old = valid(level.parseCustom(3));
+    const auto equal = [&shadowCalls](const Shadow &left, const Shadow &right)
+    {
+        ++shadowCalls;
+        return left.m_offset == right.m_offset && left.m_blur == right.m_blur;
+    };
+    current = withType(valid(DesignType::custom<Shadow, Shadow>(id, accept<Shadow>, equal)));
+    const DesignType shadow = valid(current.find(id));
+    const Shadow input{3, 8};
+    const DesignValue value = valid(shadow.parseCustom(input));
+    CHECK(!level.sameIdentity(shadow));
+    rejected(shadow.parseCustom(3), TypeDiagnostics::invalidInput());
+    rejected(level.parseCustom(input), TypeDiagnostics::invalidInput());
+    CHECK(!old.asCustom<Shadow>(shadow) && !value.asCustom<int>(level));
+    CHECK(old != value && value != old);
+    CHECK(levelCalls == 0 && shadowCalls == 0);
+    CHECK(valid(levels.find(id)).sameIdentity(old.type()));
+    CHECK(old.asCustom<int>(level) == 3);
+    const std::optional<Shadow> read = value.asCustom<Shadow>(shadow);
+    CHECK(read && read->m_offset == 3 && read->m_blur == 8);
+    CHECK(old == valid(level.parseCustom(3)));
+    CHECK(value == valid(shadow.parseCustom(input)));
+    CHECK(levelCalls == 1 && shadowCalls == 1);
+}
+
+void matchingSignaturesAreNotIdentity()
+{
+    std::atomic<int> calls{0};
+    const TypeId id = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const DesignType first = valid(withType(levelType(id, calls)).find(id));
+    const DesignType second = valid(withType(levelType(id, calls)).find(id));
+    const DesignValue left = valid(first.parseCustom(3));
+    const DesignValue right = valid(second.parseCustom(3));
+    CHECK(first.id() == second.id() && !first.sameIdentity(second));
+    CHECK(!left.asCustom<int>(second) && !right.asCustom<int>(first));
+    CHECK(!left.asCustom<double>(first));
+    rejected(first.parseCustom(short{3}), TypeDiagnostics::invalidInput());
+    CHECK(left != right && right != left);
+    CHECK(calls == 0);
+    CHECK(left == valid(first.parseCustom(3)) && right == valid(second.parseCustom(3)));
+    CHECK(calls == 2);
+}
+
+void sharedMaterial()
+{
+    std::atomic<int> calls{0};
+    const auto equal = [&calls](const AcrylicMaterial &left, const AcrylicMaterial &right)
+    {
+        ++calls;
+        return equalAcrylic(left, right);
+    };
+    const DesignType definition =
+        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equal));
+    TypeRegistry current = withType(definition);
+    const DesignValue original = valid(valid(current.find(acrylicId())).parseCustom(complete()));
+    current = withType(definition);
+    const DesignType shared = valid(current.find(acrylicId()));
+    CHECK(original.type().sameIdentity(shared));
+    CHECK(original.asCustom<AcrylicMaterial>(shared).has_value());
+    const DesignValue same = valid(shared.parseCustom(complete()));
+    AcrylicInput changed = complete();
+    changed.m_tint = valid(Color::from8Bit({21, 30, 40, 128}));
+    const DesignValue tinted = valid(shared.parseCustom(changed));
+    CHECK(original == same && original != tinted);
+    CHECK(calls == 2);
+
+    struct Interrupted
+    {
+    };
+
+    const auto interrupt = [](const AcrylicMaterial &, const AcrylicMaterial &) -> bool { throw Interrupted{}; };
+    current = withType(valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, interrupt)));
+    const DesignType replacement = valid(current.find(acrylicId()));
+    const DesignValue other = valid(replacement.parseCustom(complete()));
+    CHECK(other != original && original != other);
+    try
+    {
+        (void)(other == valid(replacement.parseCustom(complete())));
+        CHECK(false);
+    }
+    catch (const Interrupted &)
+    {
+        CHECK(other.type().sameIdentity(replacement));
+    }
+    CHECK(original == same && original != tinted);
+    CHECK(calls == 4);
 }
 
 void fields()
@@ -336,6 +535,12 @@ void publishedTables()
 int main()
 {
     registration();
+    duplicateRegistration();
+    reservedIdentifiers();
+    independentNames();
+    isolatedElevations();
+    matchingSignaturesAreNotIdentity();
+    sharedMaterial();
     publishedTables();
     missingOperations();
     fields();
