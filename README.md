@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。动态解析和主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)。主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -26,6 +26,19 @@ const QByteArray bytes = id.toByteArray();
 ```
 
 标识区分大小写。点号分隔的每一段必须非空，只能含 ASCII 字母、数字、下划线和连字符。宏只接受字符串字面量，`"color..primary"` 等非法输入在编译期被拒绝。使用这一能力不需要 Widgets 或应用对象。见[独立宿主](tests/integration/TokenIdHost/)和[构建与验证步骤](docs/validation/build.md#tokenid-首次源码接入)。
+
+运行时使用 `TokenId::parse()`，传入 `QString` 或明确长度的 `QByteArray`。例如，在函数内定位第一个空分段：
+
+```cpp
+const auto parsed = x76c::style::TokenId::parse(QStringLiteral("color..primary"));
+if (const auto *reason = parsed.failureReason())
+{
+    const auto details = x76c::style::TokenDiagnostics::emptySegmentDetails(*reason);
+    // 本例 details 有值，m_offset 为 6，按 UTF-16 代码单元计。
+}
+```
+
+成功时从具名结果的 `value()` 读取标识。失败时不要调用 `value()`；四种错误均可[按完整标识读取详情](docs/design/token-id.md#tokenid-解析诊断的公开参数)。
 
 ## 提交一条诊断的参数
 

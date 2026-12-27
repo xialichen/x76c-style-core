@@ -1,4 +1,5 @@
 #include <x76c/style/Result.h>
+#include <x76c/style/TokenId.h>
 
 #include "DiagnosticReplacement.h"
 
@@ -51,7 +52,7 @@ void recordFatal(QtMsgType type, const QMessageLogContext &, const QString &mess
     }
 }
 
-void checkTermination(bool custom)
+void checkTermination(bool custom, bool parse = false)
 {
     QProcess child;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -59,9 +60,14 @@ void checkTermination(bool custom)
     environment.insert(QStringLiteral("QT_MESSAGE_PATTERN"), QStringLiteral("%{type}: %{message}"));
     child.setProcessEnvironment(environment);
     child.start(QCoreApplication::applicationFilePath(),
-                QStringList{custom ? QStringLiteral("custom") : QStringLiteral("default")});
+                QStringList{custom ? QStringLiteral("custom") : QStringLiteral("default"),
+                            parse ? QStringLiteral("parse") : QStringLiteral("result")});
     CHECK(child.waitForStarted() && child.waitForFinished(10000));
     const QByteArray output = child.readAllStandardError();
+    if (parse)
+    {
+        CHECK(output.contains("EmptySegment confirmed"));
+    }
     CHECK(output.contains(custom ? "QtFatalMsg: Result<T>::value() requires hasValue() == true"
                                  : "fatal: Result<T>::value() requires hasValue() == true"));
     CHECK(!output.contains("continued") && !output.contains("caught"));
@@ -82,10 +88,15 @@ int main(int argc, char **argv)
     CHECK(!failure.hasValue() && !failure.valueOrNull() && failure.failureReason() &&
           failure.failureReason()->id() == id);
     CHECK(failure.diagnostics().size() == 1 && failure.diagnostics().first().id() == id);
+    const auto parsed = TokenId::parse(QStringLiteral("color..primary"));
+    CHECK(!parsed.hasValue() && !parsed.valueOrNull() && parsed.failureReason());
+    CHECK(parsed.failureReason()->id() == TokenDiagnostics::emptySegment());
     if (argc == 1)
     {
         checkTermination(false);
         checkTermination(true);
+        checkTermination(false, true);
+        checkTermination(true, true);
         return 0;
     }
     prepareChild();
@@ -95,7 +106,16 @@ int main(int argc, char **argv)
     }
     try
     {
-        static_cast<void>(failure.value());
+        if (app.arguments().contains(QStringLiteral("parse")))
+        {
+            std::fputs("EmptySegment confirmed\n", stderr);
+            std::fflush(stderr);
+            static_cast<void>(parsed.value());
+        }
+        else
+        {
+            static_cast<void>(failure.value());
+        }
         std::fputs("continued\n", stderr);
     }
     catch (...)

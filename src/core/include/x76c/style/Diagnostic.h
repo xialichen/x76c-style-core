@@ -132,6 +132,42 @@ namespace TokenDiagnostics
 
 /** Token 标识输入无法完整表示。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unrepresentableIdentifier();
+
+/** 空标识或空分段的插入位置，可能位于输入末尾。 */
+struct InsertionDetails
+{
+    DiagnosticInputUnit m_inputUnit; ///< 原始输入的计量单位。
+    quint64 m_offset;                ///< 插入位置之前的单元数，不能直接用于解引用。
+};
+
+/** 首个非法输入单元，不合并代理项，也不解码字节。 */
+struct InvalidCharacterDetails
+{
+    DiagnosticInputUnit m_inputUnit; ///< 原始输入的计量单位。
+    quint64 m_offset;                ///< 从零开始的输入单元位置。
+    quint32 m_offendingUnit;         ///< 无符号原值，零也是有效信息。
+};
+
+/** 无法完整表示的输入，不指定错误位置。 */
+struct UnrepresentableIdentifierDetails
+{
+    DiagnosticInputUnit m_inputUnit; ///< 原始输入的计量单位。
+    quint64 m_inputLength;           ///< 完整输入长度，不是容量上限。
+};
+
+/** 读取空标识详情。完整诊断标识或参数契约不匹配时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InsertionDetails> emptyIdentifierDetails(const Diagnostic &report);
+
+/** 读取空分段详情。完整诊断标识或参数契约不匹配时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InsertionDetails> emptySegmentDetails(const Diagnostic &report);
+
+/** 读取非法字符详情。完整诊断标识或参数契约不匹配时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InvalidCharacterDetails> invalidCharacterDetails(
+    const Diagnostic &report);
+
+/** 读取无法表示的输入详情。完整诊断标识或参数契约不匹配时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<UnrepresentableIdentifierDetails> unrepresentableIdentifierDetails(
+    const Diagnostic &report);
 } // namespace TokenDiagnostics
 } // namespace x76c::style
 
