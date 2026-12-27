@@ -209,3 +209,16 @@ ctest --test-dir build/core -C Debug -R '^Color[.]Value$' --output-on-failure
 覆盖 [C-01～22](scenarios.md#颜色与-alpha) 的内存颜色行为、整值赋值及部分输入拒绝。四个分量分别遍历全部 16 位等级和 8 位映射，另验浮点中点邻域与精确分数。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 并发检查独立输入、共享只读输入和已交接的值，读取结束后由工作线程释放最后一份持有。线程依赖仅链接到测试宿主。主题层组合、契约、快照和差异留待对应能力联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 34 项、Qt 6 每配置 33 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## 逻辑尺寸的独立验收
+
+[施工工单 #18](https://github.com/xialichen/x76c-style-core/issues/18) 使用[无应用对象的独立宿主](../../tests/core/DimensionTest.cpp)。启用核心测试后，仅构建和运行尺寸目标：
+
+```sh
+cmake --build build/core --config Debug --target X76CDimensionTest
+ctest --test-dir build/core -C Debug -R '^Dimension[.]Value$' --output-on-failure
+```
+
+覆盖 [DIM-01～22](scenarios.md#尺寸的值语义与设备缩放) 的独立设计值行为、消费者局部缩放与取整、整值赋值及[精确二进制输入边界](../../tests/core/Binary64Cases.h)。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 对独立输入、共享只读输入和已交接的值并发验证，读取结束后在非创建线程释放最后一份持有。实际层覆盖、原生值、跨类型比较、快照差异和设备变化时的版本与通知留待对应能力联验。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 35 项、Qt 6 每配置 34 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
