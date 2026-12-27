@@ -100,6 +100,7 @@ set_tests_properties(Result.RejectExclusive PROPERTIES RESOURCE_LOCK X76CBuildTr
 
 core_test(X76CResultFatalTest Result.Fatal ResultFatalTest.cpp)
 core_test(X76CTokenParseTest TokenId.Parse TokenParseTest.cpp)
+core_test(X76CTokenKeyTest TokenId.Keys TokenKeyTest.cpp)
 
 function(parse_probe name expression expected)
     set(target X76CParse${name})

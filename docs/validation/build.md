@@ -185,3 +185,14 @@ ctest --test-dir build/core -C Debug -R '^Result[.]' --output-on-failure
 [施工工单 #15](https://github.com/xialichen/x76c-style-core/issues/15) 用 `ctest -R 'TokenId.Parse|Result.Fatal'` 验证两种输入、受控表示上限、四类错误、编译反例和误取失败值的独立进程。实际时间样本见[接口验收](api.md)。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 32 项、Qt 6 每配置 31 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## TokenId 作为容器键
+
+[施工工单 #16](https://github.com/xialichen/x76c-style-core/issues/16) 按[核心测试配置](#tokenid-首次源码接入)验证四种容器的双向查询和更新、ASCII 排序、碰撞及名称边界。容量测试单独编译同一实现，验证无法表示的输入不会覆盖短前缀。各 Qt 套件分别执行，Release 替换配置名。
+
+```sh
+cmake --build build/core --config Debug --target X76CTokenKeyTest X76CTokenCapacityTest
+ctest --test-dir build/core -C Debug -R '^TokenId\.(Keys|Parse\.Capacity)$' --output-on-failure
+```
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 33 项、Qt 6 每配置 32 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。

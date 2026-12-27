@@ -1,5 +1,7 @@
 #include <x76c/style/TokenId.h>
 
+#include <QHashFunctions>
+
 namespace x76c::style
 {
 TokenId::TokenId(const char *name, QByteArray::size_type length) : m_name(name, length) {}
@@ -77,6 +79,26 @@ Result<TokenId> TokenId::parse(const QString &text)
         return syntaxFailure(check, DiagnosticInputUnit::Utf16CodeUnit);
     }
     return Result<TokenId>::success(TokenId(text.toLatin1().constData(), text.size()));
+}
+
+bool TokenId::operator==(const TokenId &other) const noexcept
+{
+    return m_name == other.m_name;
+}
+
+bool TokenId::operator!=(const TokenId &other) const noexcept
+{
+    return !(*this == other);
+}
+
+bool TokenId::operator<(const TokenId &other) const noexcept
+{
+    return m_name < other.m_name;
+}
+
+detail::TokenHash qHash(const TokenId &id, detail::TokenHash seed) noexcept
+{
+    return ::qHash(id.m_name, seed);
 }
 
 QString TokenId::toString() const

@@ -8,6 +8,7 @@
 #include <QString>
 
 #include <cstddef>
+#include <functional>
 #include <limits>
 
 namespace x76c::style
@@ -15,6 +16,11 @@ namespace x76c::style
 namespace detail
 {
 struct TokenIdLiteral;
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+using TokenHash = uint;
+#else
+using TokenHash = std::size_t;
+#endif
 } // namespace detail
 
 /**
@@ -43,12 +49,25 @@ public:
     /** 按值返回原始 ASCII 名称，不含末尾终止符。 */
     [[nodiscard]] QByteArray toByteArray() const;
 
+    /** 按区分大小写的完整名称判等，不区分创建入口。 */
+    bool operator==(const TokenId &other) const noexcept;
+
+    /** 完整名称不同时返回真。 */
+    bool operator!=(const TokenId &other) const noexcept;
+
+    /** 按完整名称的 ASCII 字典序排序，点号参与比较，公共前缀相同时短者在前。 */
+    bool operator<(const TokenId &other) const noexcept;
+
 private:
     friend struct detail::TokenIdLiteral;
+    friend X76C_STYLECORE_EXPORT detail::TokenHash qHash(const TokenId &id, detail::TokenHash seed) noexcept;
     TokenId(const char *name, QByteArray::size_type length);
 
     QByteArray m_name;
 };
+
+/** 使用 Qt 的种子散列完整名称。同一种子下等值标识的哈希相同，不可用哈希值代替标识或持久化。 */
+X76C_STYLECORE_EXPORT detail::TokenHash qHash(const TokenId &id, detail::TokenHash seed = 0) noexcept;
 
 namespace detail
 {
@@ -132,6 +151,16 @@ struct TokenIdLiteral
 };
 } // namespace detail
 } // namespace x76c::style
+
+/** 供标准库无序容器使用的 Token 标识哈希，不保证与 Qt 哈希值一致。 */
+template <> struct std::hash<x76c::style::TokenId>
+{
+    /** 相等标识得到相同结果，碰撞时仍须比较完整标识。 */
+    std::size_t operator()(const x76c::style::TokenId &id) const noexcept
+    {
+        return x76c::style::qHash(id);
+    }
+};
 
 /**
  * 编译期检查非空的 ASCII 点分段名称，按值生成 TokenId。分段只允许字母、数字、下划线和连字符。

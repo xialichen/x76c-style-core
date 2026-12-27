@@ -2,6 +2,10 @@
 
 #include "DiagnosticReplacement.h"
 
+#ifdef X76C_TEST_SMALL_STORAGE
+#include <QHash>
+#endif
+
 #include <limits>
 #include <type_traits>
 #include <utility>
@@ -69,11 +73,18 @@ void both(QByteArray bytes, const DiagnosticId &id, quint64 offset, std::optiona
 #ifdef X76C_TEST_SMALL_STORAGE
 void capacity()
 {
+    const TokenId prefix = X76C_TOKEN_ID("abc");
+    QHash<TokenId, int> values{{prefix, 1}};
     for (const QByteArray &name : {QByteArray("abcd"), QByteArray(".abc"), QByteArray(100000, '!')})
     {
         for (Unit unit : {Unit::Byte, Unit::Utf16CodeUnit})
         {
             const Parsed result = unit == Unit::Byte ? TokenId::parse(name) : TokenId::parse(QString::fromLatin1(name));
+            if (const TokenId *key = result.valueOrNull())
+            {
+                values[*key] = 2;
+            }
+            CHECK(values.size() == 1 && values.value(prefix) == 1);
             const Diagnostic report = failure(result, td::unrepresentableIdentifier(), unit);
             CHECK(report.arguments().size() == 2);
             const auto details = td::unrepresentableIdentifierDetails(report);
