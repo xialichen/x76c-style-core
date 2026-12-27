@@ -43,13 +43,18 @@ ThemeDefinition baseTheme(const TokenId &target = ACCENT)
                                           {RADIUS, TokenDefinition::literal(6, DIMENSION)}}));
 }
 
-template <typename Theme>
-void checkTheme(const Theme &theme, const Color &color, int pixels, const TokenId &target = ACCENT)
+template <typename Theme> void checkLiterals(const Theme &theme, const Color &color, int pixels)
 {
     const std::optional<TokenDefinition> accent = theme.find(ACCENT);
     CHECK(accent && accent->declaredType() == COLOR && accent->literalValue<Color>() == color);
     const std::optional<TokenDefinition> radius = theme.find(RADIUS);
     CHECK(radius && radius->declaredType() == DIMENSION && radius->literalValue<int>() == pixels);
+}
+
+template <typename Theme>
+void checkTheme(const Theme &theme, const Color &color, int pixels, const TokenId &target = ACCENT)
+{
+    checkLiterals(theme, color, pixels);
     const std::optional<TokenDefinition> background = theme.find(BACKGROUND);
     CHECK(background && background->declaredType() == COLOR && background->referenceTarget() == target);
 }
@@ -100,10 +105,7 @@ void orderedOverridesAndReuse()
     checkTheme(valid(EffectiveThemeDefinition::compose(base, {user, radiusOnly})), purple, 8);
 
     const EffectiveThemeDefinition partial = valid(EffectiveThemeDefinition::compose(empty, {brand, user}));
-    const std::optional<TokenDefinition> accent = partial.find(ACCENT);
-    const std::optional<TokenDefinition> radius = partial.find(RADIUS);
-    CHECK(accent && accent->declaredType() == COLOR && accent->literalValue<Color>() == purple);
-    CHECK(radius && radius->declaredType() == DIMENSION && radius->literalValue<int>() == 8);
+    checkLiterals(partial, purple, 8);
     CHECK(!partial.find(BACKGROUND));
 
     checkTheme(first, purple, 8);
