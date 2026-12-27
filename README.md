@@ -187,7 +187,7 @@ if (preview.hasValue())
 
 任何输入失败都不交付有效定义。用 `failureReason()` 读取原始主因，遍历 `diagnostics()` 查看原诊断和 `ThemeDiagnostics::invalidInput()` 定位信息：`inputIndex` 为 0 表示基础定义，层从 1 开始；`tokenId` 是完整标识，字面值错误另有 `namespace`、`localName`。`causeDomain` 和 `causeCode` 指明原失败种类。定位记录把原诊断的参数按原类型保存在 `cause.` 加原名的键下，例如 `cause.radius`，不需要按排列顺序配对。也可直接用 `ThemeDiagnostics::invalidInputDetails()` 取得层序号、完整标识、类型和原名参数，用 `duplicateTokenDetails()` 读取冲突标识。
 
-全部通过后，同名项由后层整体替换，保留未知类型和引用，不求值引用或执行专用合并。更换层序或取消选择时重新调用即可，原输入和此前的结果不变。见[层序组合](docs/validation/build.md#主题层序组合的独立验收)和[已选输入检查](docs/validation/build.md#已选输入检查的独立验收)。
+全部通过后，后层缺项保留原定义，同名项则由后层整体替换。例如用未声明类型的整数 `8` 覆盖 `Dimension(6)`，得到的仍是未声明类型的整数 `8`。引用只保留直接目标和自身声明，未知类型保留类型标识和原始数据。组合不求值引用或执行专用合并。更换层序或取消选择时重新调用即可，原输入和此前的结果不变。见[层序组合](docs/validation/build.md#主题层序组合的独立验收)和[已选输入检查](docs/validation/build.md#已选输入检查的独立验收)。
 
 ## 提交一条诊断的参数
 

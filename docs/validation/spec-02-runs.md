@@ -14,3 +14,4 @@
 | [#25](https://github.com/xialichen/x76c-style-core/issues/25) 自定义设计类型可以独立校验局部字面输入 | 39 | 38 | 通过 | 11 |
 | [#26](https://github.com/xialichen/x76c-style-core/issues/26) 按使用者选择的层序组合主题 | 40 | 39 | 通过 | 11 |
 | [#27](https://github.com/xialichen/x76c-style-core/issues/27) 拒绝已选输入中的错误，不允许后层覆盖掩盖问题 | 41 | 40 | 通过 | 11 |
+| [#28](https://github.com/xialichen/x76c-style-core/issues/28) 整体替换时保留上层真实表达与类型声明 | 41 | 40 | 通过 | 11 |

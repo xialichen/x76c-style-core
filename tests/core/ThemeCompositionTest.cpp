@@ -5,6 +5,7 @@
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
+#include <QJsonObject>
 #include <QString>
 #include <QtGlobal>
 
@@ -34,6 +35,7 @@ const TokenId BACKGROUND = X76C_TOKEN_ID("button.background");
 const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
 const TypeId COLOR = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color")));
 const TypeId DIMENSION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension")));
+const TypeId DURATION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration")));
 const Color BLUE = valid(Color::from8Bit({0, 0, 255}));
 
 ThemeDefinition baseTheme(const TokenId &target = ACCENT)
@@ -117,6 +119,109 @@ void orderedOverridesAndReuse()
     CHECK(brandColor && brandColor->literalValue<Color>() == green && !brand.find(BACKGROUND));
     CHECK(userColor && userColor->literalValue<Color>() == purple && !user.find(RADIUS) && !user.find(BACKGROUND));
 }
+
+void undeclaredOverridesStayNative()
+{
+    const ThemeLayer upper = valid(ThemeLayer::create(
+        {{RADIUS, TokenDefinition::literal(8)}, {ACCENT, TokenDefinition::literal(QStringLiteral("#8B5CF6"))}}));
+    const ThemeDefinition timed = valid(ThemeDefinition::create(
+        {{RADIUS, TokenDefinition::literal(8, DURATION)}, {ACCENT, TokenDefinition::literal(150, DURATION)}}));
+    const ThemeDefinition empty = valid(ThemeDefinition::create({}));
+    for (const ThemeDefinition &base : {baseTheme(), timed, empty})
+    {
+        const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(base, {upper}));
+        const std::optional<TokenDefinition> radius = result.find(RADIUS);
+        CHECK(radius && !radius->declaredType() && radius->literalValue<int>() == 8);
+        const std::optional<TokenDefinition> accent = result.find(ACCENT);
+        CHECK(accent && !accent->declaredType() && accent->literalValue<QString>() == QStringLiteral("#8B5CF6"));
+    }
+    const ThemeLayer sameValue = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(6)}}));
+    const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(baseTheme(), {sameValue}));
+    const std::optional<TokenDefinition> radius = result.find(RADIUS);
+    CHECK(radius && !radius->declaredType() && radius->literalValue<int>() == 6);
+}
+
+void explicitNumericReplacements()
+{
+    const TokenId delay = X76C_TOKEN_ID("animation.delay");
+    const TokenId amount = X76C_TOKEN_ID("amount");
+    const EffectiveThemeDefinition result =
+        valid(EffectiveThemeDefinition::composeDeclarations({{amount, TokenDefinition::literal(150.0, DIMENSION)},
+                                                             {RADIUS, TokenDefinition::literal(6, DIMENSION)},
+                                                             {delay, TokenDefinition::literal(200, DURATION)}},
+                                                            {{{amount, TokenDefinition::literal(150, DURATION)},
+                                                              {RADIUS, TokenDefinition::literal(2, DIMENSION)},
+                                                              {delay, TokenDefinition::literal(50, DURATION)}}}));
+    const std::optional<TokenDefinition> retyped = result.find(amount);
+    CHECK(retyped && retyped->declaredType() == DURATION && retyped->literalValue<int>() == 150);
+    const std::optional<TokenDefinition> radius = result.find(RADIUS);
+    CHECK(radius && radius->declaredType() == DIMENSION && radius->literalValue<int>() == 2);
+    const std::optional<TokenDefinition> duration = result.find(delay);
+    CHECK(duration && duration->declaredType() == DURATION && duration->literalValue<int>() == 50);
+}
+
+void completeColorReplacements()
+{
+    const Color translucentBlue = valid(Color::from8Bit({0, 0, 255, 128}));
+    const Color white = valid(Color::from8Bit({255, 255, 255}));
+    const Color red = valid(Color::from8Bit({255, 0, 0}));
+    const Color transparentRed = valid(Color::from8Bit({255, 0, 0, 0}));
+    const ThemeDefinition base =
+        valid(ThemeDefinition::create({{ACCENT, TokenDefinition::literal(translucentBlue, COLOR)},
+                                       {BACKGROUND, TokenDefinition::literal(white, COLOR)}}));
+    const ThemeLayer upper = valid(ThemeLayer::create({{ACCENT, TokenDefinition::literal(red, COLOR)},
+                                                       {BACKGROUND, TokenDefinition::literal(transparentRed, COLOR)}}));
+    const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(base, {upper}));
+    const std::optional<TokenDefinition> accent = result.find(ACCENT);
+    CHECK(accent && accent->declaredType() == COLOR && accent->literalValue<Color>() == red);
+    const std::optional<TokenDefinition> background = result.find(BACKGROUND);
+    CHECK(background && background->declaredType() == COLOR && background->literalValue<Color>() == transparentRed);
+
+    const ColorInput<ColorInteger> alphaOnly{{}, {}, {}, 128};
+    const ThemeLayer partial = valid(ThemeLayer::create({{BACKGROUND, TokenDefinition::literal(alphaOnly, COLOR)}}));
+    const Result<EffectiveThemeDefinition> rejected = EffectiveThemeDefinition::compose(base, {partial});
+    CHECK(!rejected.hasValue() && rejected.failureReason()->id() == ColorDiagnostics::missingRgb());
+}
+
+void referenceReplacements()
+{
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const TokenId secondary = X76C_TOKEN_ID("color.secondary");
+    const TokenId border = X76C_TOKEN_ID("button.border");
+    const Color purple = valid(Color::from8Bit({139, 92, 246}));
+    const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::composeDeclarations(
+        {{primary, TokenDefinition::literal(purple, COLOR)},
+         {secondary, TokenDefinition::literal(purple, COLOR)},
+         {BACKGROUND, TokenDefinition::literal(BLUE, COLOR)},
+         {ACCENT, TokenDefinition::reference(primary)},
+         {border, TokenDefinition::reference(X76C_TOKEN_ID("missing.color"))}},
+        {{{BACKGROUND, TokenDefinition::reference(secondary)},
+          {ACCENT, TokenDefinition::reference(secondary, COLOR)},
+          {border, TokenDefinition::literal(BLUE, COLOR)}}}));
+    const std::optional<TokenDefinition> background = result.find(BACKGROUND);
+    CHECK(background && !background->storageType() && !background->declaredType() &&
+          background->referenceTarget() == secondary);
+    const std::optional<TokenDefinition> accent = result.find(ACCENT);
+    CHECK(accent && !accent->storageType() && accent->declaredType() == COLOR &&
+          accent->referenceTarget() == secondary);
+    const std::optional<TokenDefinition> fixed = result.find(border);
+    CHECK(fixed && !fixed->referenceTarget() && fixed->declaredType() == COLOR && fixed->literalValue<Color>() == BLUE);
+}
+
+void unknownMaterialReplacesAllFields()
+{
+    const TokenId material = X76C_TOKEN_ID("window.material");
+    const TypeId type = valid(TypeId::create(QStringLiteral("vendor"), QStringLiteral("Material")));
+    const QJsonObject original{{QStringLiteral("radius"), 6},
+                               {QStringLiteral("tint"), QJsonObject{{QStringLiteral("alpha"), 128}}}};
+    const QJsonObject replacement{
+        {QStringLiteral("tint"), QJsonObject{{QStringLiteral("color"), QStringLiteral("#8B5CF6")}}}};
+    const EffectiveThemeDefinition result = valid(
+        EffectiveThemeDefinition::composeDeclarations({{material, TokenDefinition::literal(original, type)}},
+                                                      {{{material, TokenDefinition::literal(replacement, type)}}}));
+    const std::optional<TokenDefinition> effective = result.find(material);
+    CHECK(effective && effective->declaredType() == type && effective->literalValue<QJsonObject>() == replacement);
+}
 } // namespace
 
 int main()
@@ -124,4 +229,9 @@ int main()
     baseWithoutOverrides();
     selectedAdditionsOnly();
     orderedOverridesAndReuse();
+    undeclaredOverridesStayNative();
+    explicitNumericReplacements();
+    completeColorReplacements();
+    referenceReplacements();
+    unknownMaterialReplacesAllFields();
 }
