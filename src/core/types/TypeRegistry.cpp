@@ -1,6 +1,6 @@
 #include <x76c/style/TypeRegistry.h>
 
-#include <array>
+#include <vector>
 
 namespace x76c::style
 {
@@ -41,22 +41,55 @@ DesignType::DesignType(Kind kind, const QString &name) : m_kind(kind), m_id(QStr
 
 struct TypeRegistry::Data
 {
+    const DesignType *find(const TypeId &id) const
+    {
+        for (const DesignType &type : m_types)
+        {
+            if (type.m_id == id)
+            {
+                return &type;
+            }
+        }
+        return nullptr;
+    }
+
     using Kind = DesignType::Kind;
-    std::array<DesignType, 3> m_types{{{Kind::Color, QStringLiteral("Color")},
-                                       {Kind::Dimension, QStringLiteral("Dimension")},
-                                       {Kind::Duration, QStringLiteral("Duration")}}};
+    std::vector<DesignType> m_types{{Kind::Color, QStringLiteral("Color")},
+                                    {Kind::Dimension, QStringLiteral("Dimension")},
+                                    {Kind::Duration, QStringLiteral("Duration")}};
 };
 
 TypeRegistry::TypeRegistry() : m_data(std::make_shared<const Data>()) {}
 
+DiagnosticId TypeDiagnostics::invalidDefinition()
+{
+    return diagnosticId(QStringLiteral("InvalidDefinition"));
+}
+
+DiagnosticId TypeDiagnostics::duplicateId()
+{
+    return diagnosticId(QStringLiteral("DuplicateId"));
+}
+
+Result<DesignType> TypeRegistryBuilder::registerType(const DesignType &definition)
+{
+    if (m_table.m_data->find(definition.id()))
+    {
+        return Result<DesignType>::failure(
+            error(TypeDiagnostics::duplicateId(), QStringLiteral("Duplicate design type identifier.")));
+    }
+    const Result<DesignType> added = Result<DesignType>::success(definition);
+    const auto data = std::make_shared<TypeRegistry::Data>(*m_table.m_data);
+    data->m_types.push_back(definition);
+    m_table = TypeRegistry(data);
+    return added;
+}
+
 Result<DesignType> TypeRegistry::find(const TypeId &id) const
 {
-    for (const DesignType &type : m_data->m_types)
+    if (const DesignType *type = m_data->find(id))
     {
-        if (type.m_id == id)
-        {
-            return Result<DesignType>::success(type);
-        }
+        return Result<DesignType>::success(*type);
     }
     return Result<DesignType>::failure(
         error(TypeDiagnostics::unknownType(), QStringLiteral("No definition for this design type.")));

@@ -11,9 +11,12 @@
 
 #include <QString>
 
+#include <any>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace x76c::style
@@ -26,6 +29,10 @@ namespace TypeDiagnostics
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unknownType();
 /** 已知类型不接受这种来源数据。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
+/** 构建时完整标识已被占用。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateId();
+/** 自定义定义缺少必需的回调。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidDefinition();
 } // namespace TypeDiagnostics
 
 /** 设计类型的完整查找键，不代表类型身份。 */
@@ -81,22 +88,41 @@ class DesignValue;
 
 /**
  * 可复制的不可变设计类型定义，不借用注册表。可并发解析独立或共享只读输入。
- * 不匹配的输入种类报告 TypeDiagnostics::invalidInput()，内容非法则保留对应内置规则的诊断。
+ * 不匹配的输入种类报告 TypeDiagnostics::invalidInput()，内容非法则保留对应定义的诊断。
  */
 class DesignType final
 {
 public:
+    /**
+     * 创建独立的自定义定义，不自动注册。空回调报告 TypeDiagnostics::invalidDefinition()。
+     * parse 借用 Input，须校验并返回完整、可复制的 Value 或失败诊断；equal 只比较同一定义的值。
+     * 两者须支持独立及共享只读输入的并发调用；回调异常原样传播，不代替可预期失败。
+     * 定义持有回调。提供者须保证捕获的依赖有效、值及嵌套数据稳定，支持并发读取和任意线程清理。
+     */
+    template <typename Input, typename Value>
+    [[nodiscard]] static Result<DesignType> custom(const TypeId &id,
+                                                   std::function<Result<Value>(const Input &)> parse,
+                                                   std::function<bool(const Value &, const Value &)> equal);
+
+    /** 复制或移动共享同一定义，源定义仍可用。 */
+    DesignType(const DesignType &) = default;
+    /** 整体替换定义，不清空源定义。 */
+    DesignType &operator=(const DesignType &) = default;
+
     /** 返回查找此定义所用的完整标识。 */
     [[nodiscard]] TypeId id() const
     {
         return m_id;
     }
 
-    /** 按定义确认身份。同一内置种类跨表一致，不比较名称或地址。 */
+    /** 按定义确认身份。同一内置种类跨表一致；自定义类型须共享同一定义。 */
     [[nodiscard]] bool sameIdentity(const DesignType &other) const noexcept
     {
-        return m_kind == other.m_kind;
+        return m_kind == other.m_kind && m_custom == other.m_custom;
     }
+
+    /** 按自定义规则同步解析。保留主因和附加诊断；输入类型不符或定义为内置时报告 TypeDiagnostics::invalidInput()。 */
+    template <typename Input> [[nodiscard]] Result<DesignValue> parseCustom(const Input &input) const;
 
     /** 按当前定义解析数值。只接受 double 或至多 64 位的非布尔整数，不先转为浮点数。
      * 尺寸按逻辑像素、时长按毫秒解释，保留对应类型的失败原因。其他类型报告 TypeDiagnostics::invalidInput()。 */
@@ -120,25 +146,60 @@ private:
     template <typename T> Result<DesignValue> quantity(T input) const;
     X76C_STYLECORE_EXPORT Result<DesignValue> parseDouble(double input) const;
     friend class TypeRegistry;
+    friend class DesignValue;
     enum class Kind
     {
         Color,
         Dimension,
-        Duration
+        Duration,
+        Custom
     };
     DesignType(Kind kind, const QString &name);
+    struct Operations;
+
+    DesignType(const TypeId &id, const std::shared_ptr<const Operations> &operations)
+        : m_kind(Kind::Custom), m_id(id), m_custom(operations)
+    {
+    }
+
     Kind m_kind;
     TypeId m_id;
+    std::shared_ptr<const Operations> m_custom;
 };
 
 /** 通过定义校验的设计值，持有实际定义。安全交接后可并发读取和异线程销毁。 */
 class DesignValue final
 {
 public:
+    /** 复制或移动均共享不可变载荷，源值仍可用。 */
+    DesignValue(const DesignValue &) = default;
+
+    /** 整体替换；先释放旧载荷，保证清理期间其类型实现仍存活。 */
+    DesignValue &operator=(const DesignValue &other)
+    {
+        m_value = other.m_value;
+        m_type = other.m_type;
+        return *this;
+    }
+
     /** 取得解析时的定义，不依赖原表。 */
     [[nodiscard]] DesignType type() const
     {
         return m_type;
+    }
+
+    /** 仅在预期的自定义类型身份与 Value 均匹配时返回副本，不做隐式转换。 */
+    template <typename Value> [[nodiscard]] std::optional<Value> asCustom(const DesignType &expected) const
+    {
+        const auto *payload = std::get_if<Payload>(&m_value);
+        if (payload && m_type.sameIdentity(expected))
+        {
+            if (const Value *value = std::any_cast<Value>(payload->get()))
+            {
+                return *value;
+            }
+        }
+        return std::nullopt;
     }
 
     /** 仅内置颜色返回副本，不匹配时返回空。 */
@@ -159,11 +220,8 @@ public:
         return read<Duration>();
     }
 
-    /** 先确认身份一致，再按类型规则精确比较。 */
-    bool operator==(const DesignValue &other) const
-    {
-        return m_type.sameIdentity(other.m_type) && m_value == other.m_value;
-    }
+    /** 先确认身份一致，再按类型规则比较；自定义比较器的异常原样传播。 */
+    bool operator==(const DesignValue &other) const;
 
     /** 类型身份或值不同均不等。 */
     bool operator!=(const DesignValue &other) const
@@ -185,9 +243,79 @@ private:
         return std::nullopt;
     }
 
+    using Payload = std::shared_ptr<const std::any>;
     DesignType m_type;
-    std::variant<Color, Dimension, Duration> m_value;
+    std::variant<Color, Dimension, Duration, Payload> m_value;
 };
+
+struct DesignType::Operations
+{
+    template <typename Input> using Parser = std::function<Result<DesignValue>(const DesignType &, const Input &)>;
+    std::any m_parser;
+    std::function<bool(const std::any &, const std::any &)> m_equal;
+};
+
+inline bool DesignValue::operator==(const DesignValue &other) const
+{
+    if (!m_type.sameIdentity(other.m_type))
+    {
+        return false;
+    }
+    if (m_type.m_custom)
+    {
+        // 直到回调返回或异常展开完毕才释放双方载荷，最后释放实现。
+        const auto operations = m_type.m_custom;
+        const Payload left = std::get<Payload>(m_value);
+        const Payload right = std::get<Payload>(other.m_value);
+        return operations->m_equal(*left, *right);
+    }
+    return m_value == other.m_value;
+}
+
+template <typename Input, typename Value>
+Result<DesignType> DesignType::custom(const TypeId &id,
+                                      std::function<Result<Value>(const Input &)> parse,
+                                      std::function<bool(const Value &, const Value &)> equal)
+{
+    if (!parse || !equal)
+    {
+        return Result<DesignType>::failure(
+            Diagnostic::create(TypeDiagnostics::invalidDefinition(),
+                               DiagnosticSeverity::Error,
+                               QStringLiteral("Both parser and equality predicate are required."))
+                .value());
+    }
+    Operations::Parser<Input> parser = [parse = std::move(parse)](const DesignType &type, const Input &input)
+    {
+        const Result<Value> result = parse(input);
+        if (!result.hasValue())
+        {
+            return Result<DesignValue>::failure(*result.failureReason(), result.diagnostics().mid(1));
+        }
+        const auto payload = std::make_shared<const std::any>(std::in_place_type<Value>, result.value());
+        return Result<DesignValue>::success(DesignValue(type, payload), result.diagnostics());
+    };
+    Operations operations{std::move(parser),
+                          [equal = std::move(equal)](const std::any &left, const std::any &right)
+                          { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); }};
+    return Result<DesignType>::success(DesignType(id, std::make_shared<const Operations>(std::move(operations))));
+}
+
+template <typename Input> Result<DesignValue> DesignType::parseCustom(const Input &input) const
+{
+    if (m_custom)
+    {
+        if (const auto *parser = std::any_cast<Operations::Parser<Input>>(&m_custom->m_parser))
+        {
+            // 回调可能替换调用方手中的定义；结果始终绑定开始解析时的实现。
+            return (*parser)(DesignType(*this), input);
+        }
+    }
+    return Result<DesignValue>::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
+                                                           DiagnosticSeverity::Error,
+                                                           QStringLiteral("Unexpected custom input type."))
+                                            .value());
+}
 
 template <typename T, detail::EnableBinaryNumber<T>> Result<DesignValue> DesignType::parseNumber(T input) const
 {
@@ -215,8 +343,29 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<DesignType> find(const TypeId &id) const;
 
 private:
+    friend class TypeRegistryBuilder;
     struct Data;
+
+    explicit TypeRegistry(const std::shared_ptr<const Data> &data) : m_data(data) {}
+
     std::shared_ptr<const Data> m_data;
+};
+
+/** 在单一线程汇集定义，不要求 GUI 线程。初始包含三种内置类型。 */
+class TypeRegistryBuilder final
+{
+public:
+    /** 注册并返回共享身份的定义。完整标识已占用时报告 TypeDiagnostics::duplicateId()，不替换原定义。 */
+    [[nodiscard]] X76C_STYLECORE_EXPORT Result<DesignType> registerType(const DesignType &definition);
+
+    /** 取得当前只读表。后续注册不改变已交付的表。 */
+    [[nodiscard]] TypeRegistry build() const
+    {
+        return m_table;
+    }
+
+private:
+    TypeRegistry m_table;
 };
 } // namespace x76c::style
 #endif // X76C_STYLE_TYPEREGISTRY_H
