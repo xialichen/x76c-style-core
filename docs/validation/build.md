@@ -311,3 +311,11 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Input$' --output-on-
 按 [DEF-01～05、09～11](scenarios.md#同一份输入中的重复定义) 检查完整标识、重复拒绝与结构化诊断；另核对空输入、缺项、原生存储类型、未知类型、未求值引用、数据所有权及复制异常。跨层覆盖与补丁编辑另验。
 
 在 #24 的验收版本上，以 C++17 在 Windows x64 MSVC 19.44（Qt 5.15.2 / 6.5.3）和 Ubuntu x64 WSL2 GCC 13.3（Qt 5.15.16 / 6.5.3）分别验证 Debug、Release。每配置源码宿主 1 项，Qt 5 核心测试 39 项、Qt 6 核心测试 38 项，均通过。另在 Linux 两套迁移后的 Release 安装包逐个编译 11 个公开头文件。
+
+## 局部字面输入的独立验收
+
+[施工工单 #25](https://github.com/xialichen/x76c-style-core/issues/25) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，构建和运行命令同[自定义类型合并验收](#自定义类型合并的独立验收)。
+
+对照 [DECL-14、16、17](scenarios.md#引用与专用合并) 和 [TYPE-15](scenarios.md#类型注册与自定义类型)，分别检查完整、局部、非法和种类不符的输入，核对默认严格检查、已存字面值、回调诊断、异常、重入替换及独立和共享只读输入的并发结果。此处只验证类型规则，不选择合并策略；逐层检查、引用和实际组合留待联验。
+
+各项实测版本及增量结果见 [SPEC-02 独立施工验证](spec-02-runs.md)。

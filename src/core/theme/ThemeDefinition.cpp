@@ -4,6 +4,18 @@
 
 namespace x76c::style
 {
+InputValidation DesignType::validateCustomLiteral(const TokenDefinition &definition) const
+{
+    const TokenDefinition::Literal *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
+    if (!m_custom || !literal)
+    {
+        return InputValidation::failure(unexpectedInput());
+    }
+    // 扩展回调可能重入替换原始定义，借用期间保留字面值。
+    const TokenDefinition::Literal owner = *literal;
+    return m_custom->m_validateLiteral(*this, *owner);
+}
+
 DiagnosticId ThemeDiagnostics::duplicateToken()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("DuplicateToken")).value();

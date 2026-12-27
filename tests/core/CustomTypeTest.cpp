@@ -1,6 +1,8 @@
 #include "AcrylicMaterial.h"
 #include "ConcurrentOperations.h"
 
+#include <x76c/style/ThemeDefinition.h>
+
 #include <QtGlobal>
 
 #include <atomic>
@@ -295,6 +297,152 @@ void fields()
     CHECK(!value.asCustom<AcrylicMaterial>(valid(acrylicType())));
     rejected(type.parseCustom(12), TypeDiagnostics::invalidInput());
     rejected(type.parseNumber(12), TypeDiagnostics::invalidInput());
+}
+
+void strictInputValidation()
+{
+    const AcrylicInput partial{valid(Dimension::fromPixels(16)), {}, {}};
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    for (const DesignType &type : {valid(acrylicType()), valid(mergeableAcrylicType())})
+    {
+        valid(type.validateCustom(complete()));
+        rejected(type.validateCustom(partial), missing.id());
+        rejected(type.validateCustom(16), TypeDiagnostics::invalidInput());
+    }
+    const TypeId id = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension")));
+    const DesignType dimension = valid(TypeRegistry().find(id));
+    rejected(dimension.validateCustom(16), TypeDiagnostics::invalidInput());
+    CHECK(valid(dimension.parseNumber(16)).asDimension() == partial.m_radius);
+}
+
+void independentInputValidation()
+{
+    const Diagnostic detail =
+        Diagnostic::create(DiagnosticId::create(QStringLiteral("example.acrylic"), QStringLiteral("Checked")).value(),
+                           DiagnosticSeverity::Info,
+                           QStringLiteral("Checked input."))
+            .value();
+    const Diagnostic refused = acrylicError(QStringLiteral("Refused"));
+    const auto check = [detail, refused](const AcrylicInput &input)
+    { return input.m_tint ? InputValidation::failure(refused, {detail}) : InputValidation::success({}, {detail}); };
+    std::atomic<int> calls{0};
+    const auto parse = [&calls](const AcrylicInput &input)
+    {
+        ++calls;
+        return parseAcrylic(input);
+    };
+    const auto merge = [&calls](const AcrylicInput &lower, const AcrylicInput &upper)
+    {
+        ++calls;
+        return mergeAcrylic(lower, upper);
+    };
+    const DesignType type =
+        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parse, equalAcrylic, merge, check));
+    rejected(type.validateCustom(1), TypeDiagnostics::invalidInput());
+    const InputValidation passed = type.validateCustom(AcrylicInput{valid(Dimension::fromPixels(0)), {}, {}});
+    CHECK(passed.hasValue() && passed.diagnostics().size() == 1 && passed.diagnostics().first().id() == detail.id());
+    const InputValidation failed = type.validateCustom(complete());
+    rejected(failed, refused.id());
+    CHECK(failed.diagnostics().size() == 2 && failed.diagnostics().last().id() == detail.id());
+    CHECK(calls == 0);
+    valid(type.parseCustom(valid(type.mergeCustom(complete(), complete()))));
+    CHECK(calls == 2);
+}
+
+void validationCallbackLifetime()
+{
+    struct Interrupted
+    {
+    };
+
+    const DesignType replacement = valid(acrylicType());
+    DesignType current = replacement;
+    std::weak_ptr<int> observer;
+    const auto install = [&current, &replacement, &observer]()
+    {
+        const std::shared_ptr<int> marker = std::make_shared<int>(0);
+        observer = marker;
+        const auto check = [marker, &current, &replacement](const AcrylicInput &input)
+        {
+            const std::weak_ptr<int> lifetime = marker;
+            current = replacement;
+            CHECK(!lifetime.expired());
+            if (!input.m_radius)
+            {
+                throw Interrupted{};
+            }
+            return InputValidation::success({});
+        };
+        current = valid(
+            DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, {}, check));
+    };
+    install();
+    valid(current.validateCustom(complete()));
+    CHECK(current.sameIdentity(replacement) && observer.expired());
+    install();
+    try
+    {
+        (void)current.validateCustom(AcrylicInput{});
+        CHECK(false);
+    }
+    catch (const Interrupted &)
+    {
+        CHECK(current.sameIdentity(replacement) && observer.expired());
+    }
+}
+
+void partialMaterialValidation()
+{
+    const DesignType type = valid(withType(valid(partialAcrylicType())).find(acrylicId()));
+    const AcrylicInput base = complete();
+    valid(type.validateCustom(base));
+    valid(type.parseCustom(base));
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    const Diagnostic negative = acrylicError(QStringLiteral("NegativeRadius"));
+    const auto verify = [&type, &missing, &negative](const AcrylicInput &update, const AcrylicInput &invalid)
+    {
+        valid(type.validateCustom(update));
+        rejected(type.parseCustom(update), missing.id());
+        rejected(type.validateCustom(invalid), negative.id());
+        rejected(type.parseCustom(invalid), missing.id());
+    };
+    const AcrylicInput radius{valid(Dimension::fromPixels(16)), {}, {}};
+    const AcrylicInput invalid{valid(Dimension::fromPixels(-1)), {}, {}};
+    const AcrylicInput tint{{}, tintedInput().m_tint, {}};
+    const AcrylicInput incomplete{invalid.m_radius, base.m_tint, {}};
+    verify(radius, invalid);
+    verify(tint, incomplete);
+    runTogether(
+        [&verify, &radius, &invalid, &tint, &incomplete]()
+        {
+            verify(radius, invalid);
+            const AcrylicInput localTint = tint;
+            const AcrylicInput localInvalid = incomplete;
+            verify(localTint, localInvalid);
+        });
+    const AcrylicInput merged = valid(type.mergeCustom(base, radius));
+    CHECK(merged.m_radius == radius.m_radius && merged.m_noise == base.m_noise && merged.m_tint == base.m_tint);
+    valid(type.parseCustom(merged));
+}
+
+void storedLiteralValidation()
+{
+    const DesignType type = valid(partialAcrylicType());
+    const TokenDefinition update = TokenDefinition::literal(AcrylicInput{{}, tintedInput().m_tint, {}}, acrylicId());
+    const TokenDefinition invalid = TokenDefinition::literal(AcrylicInput{valid(Dimension::fromPixels(-2)), {}, {}});
+    const Diagnostic negative = acrylicError(QStringLiteral("NegativeRadius"));
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    const auto verify = [&type, &update, &invalid, &negative]()
+    {
+        valid(type.validateCustomLiteral(update));
+        rejected(type.validateCustomLiteral(invalid), negative.id());
+    };
+    verify();
+    runTogether(verify);
+    rejected(valid(acrylicType()).validateCustomLiteral(update), missing.id());
+    rejected(type.validateCustomLiteral(TokenDefinition::literal(1, acrylicId())), TypeDiagnostics::invalidInput());
+    rejected(type.validateCustomLiteral(TokenDefinition::reference(X76C_TOKEN_ID("base"), acrylicId())),
+             TypeDiagnostics::invalidInput());
 }
 
 void wholeReplacement()
@@ -695,6 +843,11 @@ int main()
     publishedTables();
     missingOperations();
     fields();
+    strictInputValidation();
+    independentInputValidation();
+    validationCallbackLifetime();
+    partialMaterialValidation();
+    storedLiteralValidation();
     wholeReplacement();
     fieldMerge();
     invalidFieldMerge();
