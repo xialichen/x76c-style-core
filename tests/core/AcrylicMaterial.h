@@ -97,7 +97,7 @@ inline Result<DesignType> partialAcrylicType()
         }
         return InputValidation::success({});
     };
-    return DesignType::custom<AcrylicInput, AcrylicMaterial>(
+    return DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
         acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic, validate);
 }
 } // namespace x76c::style::tests

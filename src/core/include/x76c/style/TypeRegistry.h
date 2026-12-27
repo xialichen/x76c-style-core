@@ -10,6 +10,7 @@
 #include <x76c/style/StyleCoreExport.h>
 
 #include <QString>
+#include <QVector>
 
 #include <any>
 #include <functional>
@@ -101,7 +102,7 @@ public:
      * 创建独立的自定义定义，不自动注册。parse 或 equal 为空时报告 TypeDiagnostics::invalidDefinition()。
      * parse 借用 Input，须校验并返回完整、可复制的 Value 或失败诊断；equal 只比较同一定义的值。
      * merge 可省略或传空，表示整体替换；否则按下层、上层顺序借用输入，返回可独立使用的原始输入或失败诊断。
-     * validate 可独立指定，须检查已提供的字段并自行决定是否允许缺项；省略或传空时按完整解析检查。
+     * 字面输入检查使用完整解析。如需单独检查已提供的字段，请使用 customWithValidation()。
      * 所有回调须支持独立及共享只读输入的并发调用；回调异常原样传播，不代替可预期失败。
      * 定义持有回调。提供者须保证捕获的依赖有效、值及嵌套数据稳定，支持并发读取和任意线程清理。
      */
@@ -110,8 +111,22 @@ public:
         const TypeId &id,
         std::function<Result<Value>(const Input &)> parse,
         std::function<bool(const Value &, const Value &)> equal,
-        std::function<Result<Input>(const Input &, const Input &)> merge = {},
-        std::function<InputValidation(const Input &)> validate = {});
+        std::function<Result<Input>(const Input &, const Input &)> merge = {})
+    {
+        return customWithValidation<Input, Value>(id, std::move(parse), std::move(equal), std::move(merge), {});
+    }
+
+    /**
+     * 与 custom() 的输入、生命期和并发约束相同，另可提供局部检查规则。
+     * validate 须检查已提供的字段并决定是否允许缺项；传空时按完整解析检查。
+     */
+    template <typename Input, typename Value>
+    [[nodiscard]] static Result<DesignType> customWithValidation(
+        const TypeId &id,
+        std::function<Result<Value>(const Input &)> parse,
+        std::function<bool(const Value &, const Value &)> equal,
+        std::function<Result<Input>(const Input &, const Input &)> merge,
+        std::function<InputValidation(const Input &)> validate);
 
     /** 复制或移动共享同一定义，源定义仍可用。 */
     DesignType(const DesignType &) = default;
@@ -321,12 +336,30 @@ inline bool DesignValue::operator==(const DesignValue &other) const
     return m_value == other.m_value;
 }
 
+namespace detail
+{
+// 只排除本次指定的主因本身，不能按诊断的排列位置或标识筛选。
+template <typename To, typename From> Result<To> propagateFailure(const Result<From> &result)
+{
+    const Diagnostic *reason = result.failureReason();
+    QVector<Diagnostic> others;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (&report != reason)
+        {
+            others.append(report);
+        }
+    }
+    return Result<To>::failure(*reason, others);
+}
+} // namespace detail
+
 template <typename Input, typename Value>
-Result<DesignType> DesignType::custom(const TypeId &id,
-                                      std::function<Result<Value>(const Input &)> parse,
-                                      std::function<bool(const Value &, const Value &)> equal,
-                                      std::function<Result<Input>(const Input &, const Input &)> merge,
-                                      std::function<InputValidation(const Input &)> validate)
+Result<DesignType> DesignType::customWithValidation(const TypeId &id,
+                                                    std::function<Result<Value>(const Input &)> parse,
+                                                    std::function<bool(const Value &, const Value &)> equal,
+                                                    std::function<Result<Input>(const Input &, const Input &)> merge,
+                                                    std::function<InputValidation(const Input &)> validate)
 {
     if (!parse || !equal)
     {
@@ -341,7 +374,7 @@ Result<DesignType> DesignType::custom(const TypeId &id,
         const Result<Value> result = parse(input);
         if (!result.hasValue())
         {
-            return Result<DesignValue>::failure(*result.failureReason(), result.diagnostics().mid(1));
+            return detail::propagateFailure<DesignValue>(result);
         }
         const auto payload = std::make_shared<const std::any>(std::in_place_type<Value>, result.value());
         return Result<DesignValue>::success(DesignValue(type, payload), result.diagnostics());
@@ -400,7 +433,7 @@ template <typename Input> InputValidation DesignType::validateCustom(const Input
     const Result<DesignValue> result = parseCustom<Input>(input);
     if (!result.hasValue())
     {
-        return InputValidation::failure(*result.failureReason(), result.diagnostics().mid(1));
+        return detail::propagateFailure<std::monostate>(result);
     }
     return InputValidation::success({}, result.diagnostics());
 }
