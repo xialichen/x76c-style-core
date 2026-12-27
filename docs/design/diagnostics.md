@@ -97,3 +97,13 @@ namespace x76c::style::TokenDiagnostics {
 以上面的 `MissingReference` 为例，假设将 `sourceToken` 和 `targetToken` 声明为必需字符串，分别表示引用方和缺失目标。即使诊断码未变，把 `sourceToken` 改名为 `tokenName`、省略 `targetToken` 或对调两个字符串的含义，都会破坏已有契约。
 
 解析深度、内部类型名称等辅助诊断上下文可以增删或调整。稳定的程序判断和消息模板不能依赖这些信息，也不能依赖英文说明的具体措辞。首期通过公开文档和自动化测试维护诊断参数契约，不要求独立的诊断 Schema、注册中心或特定的底层容器。
+
+## 颜色输入诊断
+
+[`Color`](../../src/core/include/x76c/style/Color.h) 的创建入口按下列顺序校验。失败时 `Result<Color>` 无值，携带一条 `Error`，域为 `x76c.style.color`，无公开参数。用 `ColorDiagnostics` 的具名函数取得完整标识。
+
+| 入口 | 域内码 | 条件 |
+| --- | --- | --- |
+| `unsupportedSpace()` | `UnsupportedSpace` | 输入空间不是 sRGB，须由调用者先行适配。 |
+| `missingRgb()` | `MissingRgb` | 红、绿、蓝至少缺一项，包括只提供 Alpha。 |
+| `invalidComponent()` | `InvalidComponent` | 分量越界、非有限或分数不合法。归一化范围在量化前检查。 |

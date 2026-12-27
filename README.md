@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)。主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -39,6 +39,23 @@ if (const auto *reason = parsed.failureReason())
 ```
 
 成功时从具名结果的 `value()` 读取标识。失败时不要调用 `value()`；四种错误均可[按完整标识读取详情](docs/design/token-id.md#tokenid-解析诊断的公开参数)。
+
+## 读取和比较 sRGB 颜色
+
+[`Color`](src/core/include/x76c/style/Color.h) 的四个创建入口均返回 `Result<Color>`。按红、绿、蓝、Alpha 的顺序传入分量。省略 Alpha 即完全不透明；即使 Alpha 为零，比较时也会检查 RGB。
+
+```cpp
+#include <x76c/style/Color.h>
+
+using namespace x76c::style;
+const Result<Color> red = Color::from8Bit({255, 0, 0, 128});
+const Result<Color> half = Color::fromNormalized({1.0, 0.0, 0.0, 0.5});
+// red.value().alpha() 为 32896，half.value().alpha() 为 32768，两者不相等。
+```
+
+`from16Bit()` 直接读取 0～65535 的整数等级。`fromNormalized()` 按实际二进制浮点值就近量化，中点取偶。需要精确分数时使用 `fromRatios()`，例如 `ColorRatio{3, 10}` 对应等级 19660。分子、分母均须在 `quint32` 范围内，分母非零。
+
+动态输入可先用 `ColorInput<T>` 保存缺项或标记 `ColorSpace::DisplayP3` 等尚未适配的空间。失败时比较 `failureReason()->id()` 与 `ColorDiagnostics` 下的 `unsupportedSpace()`、`missingRgb()` 或 `invalidComponent()`；不要读取 `value()`。颜色类型本身不转换色彩空间，也不从其他颜色补齐字段。
 
 ## 提交一条诊断的参数
 
