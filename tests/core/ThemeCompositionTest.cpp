@@ -85,8 +85,7 @@ void selectedAdditionsOnly()
     const ThemeLayer draft = valid(ThemeLayer::create({{target, TokenDefinition::literal(BLUE, COLOR)}}));
     const EffectiveThemeDefinition preview = valid(EffectiveThemeDefinition::compose(base, {draft}));
     const EffectiveThemeDefinition mainTheme = valid(EffectiveThemeDefinition::compose(base));
-    const std::optional<TokenDefinition> selected = preview.find(target);
-    CHECK(selected && selected->declaredType() == COLOR && selected->literalValue<Color>() == BLUE);
+    checkLiteral(preview, target, COLOR, BLUE);
     CHECK(!mainTheme.find(target));
     checkTheme(preview, BLUE, 6, target);
     checkTheme(mainTheme, BLUE, 6, target);
@@ -203,8 +202,7 @@ void referenceReplacements()
     const std::optional<TokenDefinition> accent = result.find(ACCENT);
     CHECK(accent && !accent->storageType() && accent->declaredType() == COLOR &&
           accent->referenceTarget() == secondary);
-    const std::optional<TokenDefinition> fixed = result.find(border);
-    CHECK(fixed && !fixed->referenceTarget() && fixed->declaredType() == COLOR && fixed->literalValue<Color>() == BLUE);
+    checkLiteral(result, border, COLOR, BLUE);
 }
 
 void unknownMaterialReplacesAllFields()
@@ -218,8 +216,7 @@ void unknownMaterialReplacesAllFields()
     const EffectiveThemeDefinition result = valid(
         EffectiveThemeDefinition::composeDeclarations({{material, TokenDefinition::literal(original, type)}},
                                                       {{{material, TokenDefinition::literal(replacement, type)}}}));
-    const std::optional<TokenDefinition> effective = result.find(material);
-    CHECK(effective && effective->declaredType() == type && effective->literalValue<QJsonObject>() == replacement);
+    checkLiteral(result, material, type, replacement);
 }
 } // namespace
 
