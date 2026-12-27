@@ -149,3 +149,16 @@ ctest --test-dir build/core -C Debug -R '^DiagnosticArguments[.]' --output-on-fa
 具体内置诊断的必需参数、域识别和强类型读取随相应诊断联合验证。
 
 沿用 #9 的四组 x64 套件，C++17 的 Debug 和 Release 均通过上述三组检查。Linux 两套 Release 另在迁移后的安装前缀中逐个独立编译公开头文件，并仅通过导入目标构建和运行扩展用例；未将这项额外的迁移测试计入 Windows 结果。
+
+## 独立诊断验收
+
+[施工工单 #13](https://github.com/xialichen/x76c-style-core/issues/13) 沿用上述核心测试配置，按套件和配置分别执行：
+
+```sh
+cmake --build build/core --config Debug --target X76CDiagnosticTest
+ctest --test-dir build/core -C Debug -R '^(Diagnostic[.]Extension|DiagnosticArguments[.]Nodiscard)$' --output-on-failure
+```
+
+[材质扩展](../../tests/core/DiagnosticTest.cpp)只链接核心库，验证[完整诊断](api.md#诊断及参数契约)的受检创建、标识、复制替换、外部缓冲区释放和[领域契约及双语提示](api.md#领域契约诊断标识和本地化)。四个内置标识分别核对返回类型和公开文本；`Nodiscard` 另查丢弃各返回值的编译诊断。随单值结果联验从失败主因复制诊断，随解析能力联验实际输入、参数与强类型读取。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 20 项、Qt 6 每配置 19 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。

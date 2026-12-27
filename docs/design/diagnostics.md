@@ -8,6 +8,17 @@
 
 诊断自身须保有读取所需的全部数据，包括已提供的参数、涉及对象的标识和来源位置。不得依赖调用方继续保留输入缓冲区、文件、解析器或管理器；可以共享具有独立生命周期的不可变数据，不要求复制整份输入。`Result<T>::failureReason()` 返回的指针仍是借用：若要在结果销毁后使用该诊断，应在借用有效时复制诊断值。
 
+## 创建与只读访问
+
+[工单 #13](https://github.com/xialichen/x76c-style-core/issues/13) 的公共入口见 [`<x76c/style/Diagnostic.h>`](../../src/core/include/x76c/style/Diagnostic.h)。仅链接 `X76C::StyleCore` 即可使用。两个 `create()` 均一次提交，结构不合法返回 `std::nullopt`，不递归创建失败诊断，也不把分配异常当成输入错误。
+
+-   `DiagnosticId::create(domain, code)` 返回 `std::optional<DiagnosticId>`。两个 `QString` 各自非空，不含空白（`QChar::isSpace()`）或控制字符（`QChar::Other_Control`，包括内嵌零）。允许非 ASCII，不裁剪、不规范化、不拆分或推断。`domain()`、`code()` 按值取回原文；用 `==`、`!=` 比较完整标识。
+-   `Diagnostic::create(id, severity, message, arguments, context)` 返回 `std::optional<Diagnostic>`。前三项必填，分别是完整标识、下述三级严重程度之一和非空白英文说明。后两项默认是空的 `DiagnosticArguments` 和 `DiagnosticContext`。通用入口不检查语种或领域参数契约。
+-   `severity()` 按值返回。`id()`、`message()`、`arguments()`、`context()` 从左值只读借用，借用不跨赋值、移动或销毁。标识和诊断均无默认构造，复制和移动保留源内容。诊断副本可共享不可变数据，整体替换不抛出，不影响其他副本。
+
+`DiagnosticContext` 的三个 `QString` 字段彼此独立，`isNull()` 表示未提供。`subject` 是涉及对象的标识，如 `panel.surface`；`location` 是供人定位的来源文本，如 `theme.json:3:7` 或 `memory:offset=12`；`additional` 是可变的排查信息，如 `depth=2`。不要求有文件或保存整份输入。需要程序稳定读取的坐标应作为领域参数公布，不解析位置文本。创建返回后，扩展即可改写或释放原始缓冲区，包括 `QString::fromRawData()` 引用的存储。
+
+例如，[测试材质扩展](../../tests/core/DiagnosticTest.cpp) 为 `thirdparty.material` 域的 `InvalidRadius` 约定两个必需参数：`material`（非空 `QString`，材质名称）和 `radius`（`double`，本次提供的半径）。展示层核对完整标识，按名称查找并严格读取参数，再选择中英文模板。该约定不成为核心的材质规则。
 
 ## 诊断标识与扩展边界
 

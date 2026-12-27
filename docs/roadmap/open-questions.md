@@ -53,8 +53,8 @@
 
 - [ ] 主题文件格式、公开 API 与 ABI 稳定策略。
 - [ ] 按[已确认的结果选型原则](../design/operation-results.md#操作结果与结构化诊断)，其余首期操作各自适用哪种结果表示？
-- [ ] `Diagnostic` 和 `DiagnosticId` 的构造与读取接口如何表达？诊断域和域内码的文本有哪些命名约束？
+- [x] `Diagnostic` 和 `DiagnosticId` 的[受检创建、只读访问与域及码的文本约束](../design/diagnostics.md#创建与只读访问)。
 - [ ] 内置诊断的[强类型参数读取](../design/diagnostic-arguments.md#诊断参数集合与严格读取)用参数键、专用详情值还是具名函数？这与已确定的[标识获取入口](../design/diagnostics.md#内置诊断标识的具名函数)不同。
-- [ ] 辅助诊断上下文、涉及对象和来源位置如何表示？
+- [x] [辅助诊断上下文、涉及对象和来源位置](../design/diagnostics.md#创建与只读访问)由 `DiagnosticContext` 分别提供。
 - [ ] 公共接口中的容器、共享所有权和类型擦除如何按场景选择？
 - [ ] 开源许可证、发布平台、仓库名称可用性。

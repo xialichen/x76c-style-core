@@ -57,6 +57,7 @@ else()
     find_package(Qt6 6.5 CONFIG REQUIRED COMPONENTS Core)
 endif()
 
+core_test(X76CDiagnosticTest Diagnostic.Extension DiagnosticTest.cpp)
 core_test(X76CDiagnosticArgumentsTest DiagnosticArguments.Extension DiagnosticArgumentsTest.cpp)
 
 # 私有检查单独编译同一份实现，模拟边界不进入核心库或扩展测试。
