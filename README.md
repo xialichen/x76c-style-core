@@ -199,6 +199,27 @@ if (created.hasValue())
 
 `apply()` 成功只表示草稿已接受这次编辑。例如，声明为 `Color` 的 `"not-a-color"` 可以写入，但随后调用 `EffectiveThemeDefinition::compose()` 会失败，即使上层提供了合法覆盖。草稿不会回滚，另用一份补丁只修正错误项即可重试。编辑和组合都不会提交主题、写文件或改变外观。见[草稿验收](docs/validation/build.md#主题草稿的独立验收)。
 
+### 用同一补丁预览和正式覆盖
+
+[ThemePatchHost](tests/integration/ThemePatchHost/main.cpp) 先对预览层调用 `fixBlue.apply(&preview)`，再对用户层调用 `fixBlue.apply(&user)`。两次都是 `Changed`。只组合基础主题和用户层时，预览不会影响主界面。正式覆盖后，即使 `accent` 改为紫色，`button.background` 仍是固定蓝色。移除用户层的背景定义再组合，得到的是指向 `accent` 的引用，而非历史颜色。
+
+在仓库根目录执行以下单配置 Release 命令。`QT_PREFIX` 指向 Qt 套件，`STYLE_PREFIX` 指向与之匹配的已迁移安装前缀。两种方式可独立运行，均无需 Widgets 或显示服务。
+
+```sh
+# 源码接入
+cmake -S tests/integration/ThemePatchHost -B build/patch-source -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/patch-source --target ThemePatchHost
+(cd build/patch-source && ctest -V)
+
+# 安装包接入
+cmake -S tests/integration/ThemePatchHost -B build/patch-package -DCMAKE_BUILD_TYPE=Release \
+    -DTHEME_PATCH_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build build/patch-package --target ThemePatchHost
+(cd build/patch-package && ctest -V)
+```
+
+见[源码与迁移安装包验收](docs/validation/build.md#主题补丁宿主的源码与迁移安装包验收)，包括在源码树外单独构建宿主的步骤。
+
 ## 按指定层序组合主题
 
 同一头文件提供 `EffectiveThemeDefinition::compose()`。显式传入基础定义，可以为空；省略层列表时只用基础定义。以下 `base`、`brand` 和 `user` 是已创建的定义和层，调用期间须保持有效。

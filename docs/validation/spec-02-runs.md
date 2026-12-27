@@ -21,3 +21,4 @@
 | [#32](https://github.com/xialichen/x76c-style-core/issues/32) 在缺少类型实现时安全编辑未知和不可比较的原始数据 | 43 | 42 | 通过 | 11 |
 | [#33](https://github.com/xialichen/x76c-style-core/issues/33) 原子地应用多项主题补丁 | 43 | 42 | 通过 | 11 |
 | [#34](https://github.com/xialichen/x76c-style-core/issues/34) 保留尚未通过校验的草稿，并允许独立修正和重试 | 44 | 43 | 通过 | 11 |
+| [#35](https://github.com/xialichen/x76c-style-core/issues/35) 使用同一补丁完成预览、正式覆盖和移除恢复 | 44 | 43 | 通过 | 11 |
