@@ -7,6 +7,8 @@
 #include <QString>
 #include <QtGlobal>
 
+#include <optional>
+
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -34,10 +36,18 @@ const QString PURPLE = QStringLiteral("#800080");
 const QString BLUE = QStringLiteral("#0000ff");
 const QString INVALID_COLOR = QStringLiteral("not-a-color");
 
-void checkColor(const TokenDefinition &definition, const QString &raw)
+void checkColor(const std::optional<TokenDefinition> &definition, const QString &raw)
 {
-    CHECK(definition.declaredType() == COLOR);
-    CHECK(definition.literalValue<QString>() == raw);
+    CHECK(definition.has_value());
+    CHECK(definition->declaredType() == COLOR);
+    CHECK(definition->literalValue<QString>() == raw);
+}
+
+void checkReference(const std::optional<TokenDefinition> &definition, const TokenId &target)
+{
+    CHECK(definition.has_value());
+    CHECK(!definition->declaredType());
+    CHECK(definition->referenceTarget() == target);
 }
 
 void checkInvalidPrimary(const Composition &result, quint64 inputIndex)
@@ -59,6 +69,12 @@ void checkInvalidPrimary(const Composition &result, quint64 inputIndex)
     CHECK(located);
 }
 
+void checkInvalidDraft(const ThemeDefinition &draft)
+{
+    checkColor(draft.find(ACCENT), PURPLE);
+    checkColor(draft.find(PRIMARY), INVALID_COLOR);
+}
+
 void repairOnlyInvalidColor()
 {
     ThemeDefinition draft = valid(ThemeDefinition::create({}));
@@ -66,19 +82,17 @@ void repairOnlyInvalidColor()
         ThemePatch::batch({ThemePatch::set(ACCENT, TokenDefinition::literal(PURPLE, COLOR)),
                            ThemePatch::set(PRIMARY, TokenDefinition::literal(INVALID_COLOR, COLOR))});
     CHECK(valid(edit.apply(&draft)) == PatchChange::Changed);
-    checkColor(draft.find(ACCENT).value(), PURPLE);
-    checkColor(draft.find(PRIMARY).value(), INVALID_COLOR);
+    checkInvalidDraft(draft);
 
     const Composition rejected = EffectiveThemeDefinition::compose(draft);
     checkInvalidPrimary(rejected, 0);
-    checkColor(draft.find(ACCENT).value(), PURPLE);
-    checkColor(draft.find(PRIMARY).value(), INVALID_COLOR);
+    checkInvalidDraft(draft);
 
     const ThemePatch repair = ThemePatch::set(PRIMARY, TokenDefinition::literal(BLUE, COLOR));
     CHECK(valid(repair.apply(&draft)) == PatchChange::Changed);
     const EffectiveThemeDefinition repaired = valid(EffectiveThemeDefinition::compose(draft));
-    checkColor(repaired.find(ACCENT).value(), PURPLE);
-    checkColor(repaired.find(PRIMARY).value(), BLUE);
+    checkColor(repaired.find(ACCENT), PURPLE);
+    checkColor(repaired.find(PRIMARY), BLUE);
     checkInvalidPrimary(rejected, 0);
 }
 
@@ -91,11 +105,11 @@ void upperColorCannotHideInvalidDraft()
     const ThemePatch cover = ThemePatch::set(PRIMARY, TokenDefinition::literal(BLUE, COLOR));
     CHECK(valid(invalid.apply(&lower)) == PatchChange::Changed);
     CHECK(valid(cover.apply(&upper)) == PatchChange::Changed);
-    checkColor(valid(EffectiveThemeDefinition::compose(base, {upper})).find(PRIMARY).value(), BLUE);
+    checkColor(valid(EffectiveThemeDefinition::compose(base, {upper})).find(PRIMARY), BLUE);
 
     checkInvalidPrimary(EffectiveThemeDefinition::compose(base, {lower, upper}), 1);
-    checkColor(lower.find(PRIMARY).value(), INVALID_COLOR);
-    checkColor(upper.find(PRIMARY).value(), BLUE);
+    checkColor(lower.find(PRIMARY), INVALID_COLOR);
+    checkColor(upper.find(PRIMARY), BLUE);
 }
 
 void moveReferenceInThreeEdits()
@@ -105,26 +119,29 @@ void moveReferenceInThreeEdits()
     ThemeDefinition draft = valid(ThemeDefinition::create(
         {{PRIMARY, TokenDefinition::literal(BLUE, COLOR)}, {background, TokenDefinition::reference(PRIMARY)}}));
     CHECK(valid(ThemePatch::remove(PRIMARY).apply(&draft)) == PatchChange::Changed);
-    CHECK(!draft.find(PRIMARY) && draft.find(background).value().referenceTarget() == PRIMARY);
+    CHECK(!draft.find(PRIMARY));
+    checkReference(draft.find(background), PRIMARY);
     const EffectiveThemeDefinition removed = valid(EffectiveThemeDefinition::compose(draft));
 
     const ThemePatch add = ThemePatch::set(replacement, TokenDefinition::literal(PURPLE, COLOR));
     CHECK(valid(add.apply(&draft)) == PatchChange::Changed);
-    checkColor(draft.find(replacement).value(), PURPLE);
-    CHECK(draft.find(background).value().referenceTarget() == PRIMARY);
+    checkColor(draft.find(replacement), PURPLE);
+    checkReference(draft.find(background), PRIMARY);
     const EffectiveThemeDefinition added = valid(EffectiveThemeDefinition::compose(draft));
 
     const ThemePatch redirect = ThemePatch::set(background, TokenDefinition::reference(replacement));
     CHECK(valid(redirect.apply(&draft)) == PatchChange::Changed);
-    CHECK(draft.find(background).value().referenceTarget() == replacement);
+    checkReference(draft.find(background), replacement);
     const EffectiveThemeDefinition redirected = valid(EffectiveThemeDefinition::compose(draft));
 
     CHECK(!removed.find(PRIMARY) && !removed.find(replacement));
-    CHECK(removed.find(background).value().referenceTarget() == PRIMARY);
-    CHECK(!added.find(PRIMARY) && added.find(background).value().referenceTarget() == PRIMARY);
-    checkColor(added.find(replacement).value(), PURPLE);
-    CHECK(!redirected.find(PRIMARY) && redirected.find(background).value().referenceTarget() == replacement);
-    checkColor(redirected.find(replacement).value(), PURPLE);
+    checkReference(removed.find(background), PRIMARY);
+    CHECK(!added.find(PRIMARY));
+    checkReference(added.find(background), PRIMARY);
+    checkColor(added.find(replacement), PURPLE);
+    CHECK(!redirected.find(PRIMARY));
+    checkReference(redirected.find(background), replacement);
+    checkColor(redirected.find(replacement), PURPLE);
 }
 
 void retainReferenceCycle()
@@ -133,11 +150,11 @@ void retainReferenceCycle()
         {{ACCENT, TokenDefinition::reference(PRIMARY)}, {PRIMARY, TokenDefinition::literal(BLUE, COLOR)}}));
     const ThemePatch closeCycle = ThemePatch::set(PRIMARY, TokenDefinition::reference(ACCENT));
     CHECK(valid(closeCycle.apply(&draft)) == PatchChange::Changed);
-    CHECK(draft.find(PRIMARY).value().referenceTarget() == ACCENT);
-    CHECK(draft.find(ACCENT).value().referenceTarget() == PRIMARY);
+    checkReference(draft.find(PRIMARY), ACCENT);
+    checkReference(draft.find(ACCENT), PRIMARY);
     const EffectiveThemeDefinition effective = valid(EffectiveThemeDefinition::compose(draft));
-    CHECK(effective.find(PRIMARY).value().referenceTarget() == ACCENT);
-    CHECK(effective.find(ACCENT).value().referenceTarget() == PRIMARY);
+    checkReference(effective.find(PRIMARY), ACCENT);
+    checkReference(effective.find(ACCENT), PRIMARY);
 }
 
 void removeRequiredAccent()
@@ -157,11 +174,11 @@ void replaceDimensionWithDuration()
     ThemeDefinition draft = valid(ThemeDefinition::create({{radius, TokenDefinition::literal(6, dimension)}}));
     const ThemePatch retype = ThemePatch::set(radius, TokenDefinition::literal(150, duration));
     CHECK(valid(retype.apply(&draft)) == PatchChange::Changed);
-    CHECK(draft.find(radius).value().declaredType() == duration);
-    CHECK(draft.find(radius).value().literalValue<int>() == 150);
+    const std::optional<TokenDefinition> edited = draft.find(radius);
+    CHECK(edited && edited->declaredType() == duration && edited->literalValue<int>() == 150);
     const EffectiveThemeDefinition effective = valid(EffectiveThemeDefinition::compose(draft));
-    CHECK(effective.find(radius).value().declaredType() == duration);
-    CHECK(effective.find(radius).value().literalValue<int>() == 150);
+    const std::optional<TokenDefinition> retained = effective.find(radius);
+    CHECK(retained && retained->declaredType() == duration && retained->literalValue<int>() == 150);
 }
 } // namespace
 
