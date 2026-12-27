@@ -1,6 +1,7 @@
 #ifndef X76C_STYLE_TOKEN_ID_H
 #define X76C_STYLE_TOKEN_ID_H
 
+#include <x76c/style/Result.h>
 #include <x76c/style/StyleCoreExport.h>
 
 #include <QByteArray>
@@ -27,6 +28,15 @@ public:
     TokenId(const TokenId &) = default;
     TokenId &operator=(const TokenId &) = default;
 
+    /** 按完整 UTF-16 文本创建标识，不裁剪或规范化。失败只交付一条错误，偏移按代码单元计。 */
+    [[nodiscard]] static Result<TokenId> parse(const QString &text);
+
+    /** 按完整字节序列创建标识，内嵌零也参与检查。失败只交付一条错误，偏移按字节计。 */
+    [[nodiscard]] static Result<TokenId> parse(const QByteArray &bytes);
+
+    /** 必须显式提供长度，不能隐式扫描终止符。 */
+    static Result<TokenId> parse(const char *) = delete;
+
     /** 按值返回完整名称，修改返回值不影响标识。 */
     [[nodiscard]] QString toString() const;
 
@@ -42,36 +52,74 @@ private:
 
 namespace detail
 {
-template <std::size_t N> constexpr bool isValidTokenIdLiteral(const char (&name)[N])
+// 首期 x64：Qt 5.15 / 6.5 的连续存储块分别预留 24 / 16 字节管理空间。
+// 同一名称还必须能导出 QString，UTF-16 数据及其终止符比 ASCII 存储更严格。
+constexpr std::size_t tokenCapacity(std::size_t blockBytes)
 {
-    if (name[N - 1] != '\0' || N - 1 > static_cast<std::size_t>((std::numeric_limits<QByteArray::size_type>::max)()))
-    {
-        return false;
-    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    constexpr std::size_t header = 24;
+#else
+    constexpr std::size_t header = 16;
+#endif
+    return blockBytes < header + sizeof(QChar) ? 0 : (blockBytes - header) / sizeof(QChar) - 1;
+}
 
-    bool emptySegment = true;
-    for (std::size_t i = 0; i < N - 1; ++i)
+constexpr std::size_t TOKEN_CAPACITY = tokenCapacity((std::numeric_limits<QByteArray::size_type>::max)());
+
+struct TokenSyntax
+{
+    enum Status
     {
-        const char ch = name[i];
+        Valid,
+        Empty,
+        MissingSegment,
+        Invalid
+    } m_status;
+
+    std::size_t m_offset = 0;
+    quint32 m_unit = 0;
+};
+
+constexpr bool isSegmentCharacter(quint32 ch)
+{
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+}
+
+template <typename Read> constexpr TokenSyntax checkTokenSyntax(std::size_t size, Read read)
+{
+    if (size == 0)
+    {
+        return {TokenSyntax::Empty};
+    }
+    bool emptySegment = true;
+    for (std::size_t i = 0; i < size; ++i)
+    {
+        const quint32 ch = read(i);
         if (ch == '.')
         {
             if (emptySegment)
             {
-                return false;
+                return {TokenSyntax::MissingSegment, i};
             }
             emptySegment = true;
         }
-        else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' ||
-                 ch == '-')
+        else if (isSegmentCharacter(ch))
         {
             emptySegment = false;
         }
         else
         {
-            return false;
+            return {TokenSyntax::Invalid, i, ch};
         }
     }
-    return !emptySegment;
+    return {emptySegment ? TokenSyntax::MissingSegment : TokenSyntax::Valid, size};
+}
+
+template <std::size_t N> constexpr bool isValidTokenIdLiteral(const char (&name)[N])
+{
+    return name[N - 1] == '\0' && N - 1 <= TOKEN_CAPACITY &&
+           checkTokenSyntax(N - 1, [&name](std::size_t i) { return static_cast<unsigned char>(name[i]); }).m_status ==
+               TokenSyntax::Valid;
 }
 
 struct TokenIdLiteral

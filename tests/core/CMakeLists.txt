@@ -99,3 +99,53 @@ add_test(NAME Result.RejectExclusive
 set_tests_properties(Result.RejectExclusive PROPERTIES RESOURCE_LOCK X76CBuildTree)
 
 core_test(X76CResultFatalTest Result.Fatal ResultFatalTest.cpp)
+core_test(X76CTokenParseTest TokenId.Parse TokenParseTest.cpp)
+
+function(parse_probe name expression expected)
+    set(target X76CParse${name})
+    configure_file(TokenParseProbe.cpp.in "${target}.cpp" @ONLY)
+    add_library(${target} OBJECT EXCLUDE_FROM_ALL "${CMAKE_CURRENT_BINARY_DIR}/${target}.cpp")
+    set_target_properties(${target} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    target_link_libraries(${target} PRIVATE X76C::StyleCore)
+    if(name MATCHES "^Discard")
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /we4834)
+        else()
+            target_compile_options(${target} PRIVATE -Werror=unused-result)
+        endif()
+    endif()
+    add_test(NAME TokenId.Parse.${name}
+        COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" "-Dtarget=${target}" "-Dexpected=${expected}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckRejection.cmake"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    set_tests_properties(TokenId.Parse.${name} PROPERTIES RESOURCE_LOCK X76CBuildTree)
+endfunction()
+
+if(MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set(deletedParse "C2280|deleted.*parse|parse.*deleted")
+    parse_probe(RejectLiteral [["ok"]] "${deletedParse}")
+    parse_probe(RejectArray array "${deletedParse}")
+    parse_probe(RejectPointer pointer "${deletedParse}")
+    parse_probe(RejectConstPointer constant "${deletedParse}")
+    parse_probe(RejectNull nullptr "${deletedParse}")
+    parse_probe(DiscardText "QString{}" "C4834|unused-result")
+    parse_probe(DiscardBytes "QByteArray{}" "C4834|unused-result")
+endif()
+
+# 只在独立副本上缩小存储预算，不向调用者开放配置入口。
+add_executable(X76CTokenCapacityTest TokenParseTest.cpp
+    "${PROJECT_SOURCE_DIR}/src/core/tokens/TokenId.cpp"
+    "${PROJECT_SOURCE_DIR}/src/core/diagnostics/Diagnostic.cpp"
+    "${PROJECT_SOURCE_DIR}/src/core/diagnostics/DiagnosticArguments.cpp")
+target_compile_features(X76CTokenCapacityTest PRIVATE cxx_std_17)
+target_compile_definitions(X76CTokenCapacityTest PRIVATE X76C_STYLECORE_STATIC X76C_TEST_SMALL_STORAGE)
+target_include_directories(X76CTokenCapacityTest PRIVATE "${PROJECT_SOURCE_DIR}/src/core/include")
+target_link_libraries(X76CTokenCapacityTest PRIVATE Qt${X76CStyleCore_QtMajor}::Core)
+add_test(NAME TokenId.Parse.Capacity COMMAND X76CTokenCapacityTest)
+
+# 手动运行，测量不作为通过条件。
+add_executable(X76CTokenParseBenchmark EXCLUDE_FROM_ALL TokenParseBenchmark.cpp)
+target_link_libraries(X76CTokenParseBenchmark PRIVATE X76C::StyleCore)
+if(WIN32 AND X76C_STYLECORE_BUILD_SHARED)
+    set_target_properties(X76CTokenParseBenchmark PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:X76CStyleCore>")
+endif()

@@ -1,0 +1,9 @@
+#include <x76c/style/TokenId.h>
+
+void probe()
+{
+    [[maybe_unused]] char array[] = "ok";
+    [[maybe_unused]] char *pointer = array;
+    [[maybe_unused]] const char *constant = array;
+    x76c::style::TokenId::parse(@expression@);
+}

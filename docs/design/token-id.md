@@ -79,6 +79,8 @@ const auto byteResult = x76c::style::TokenId::parse(bytes);
 
 若仅凭已有的输入长度和表示边界就能安全确定输入无法完整表示，优先报告 `UnrepresentableIdentifier`，即使首个单元也违反语法。不能为了预检先复制、转换或扫描整份输入，不为此设置固定的长度上限（[ADR 0133](../adr/0133-token-id-representation-precheck.md)）。
 
+静态和动态入口共用容量计算和语法检查。首期 x64 按 Qt 5.15 的 `int` 或 Qt 6.5 的 `qsizetype` 可表示的最大块字节数计算，分别预留 24 或 16 字节管理空间，再按 `QChar` 大小换算并扣除终止符。这样既能保存 ASCII 字节，也能完整导出占用更大的 `QString`。这是针对目标版本的存储估算，不使用 Qt 私有接口；升级时需复核。通过预检不保证实际有足够内存。
+
 未被预检拒绝时，先判断整个输入是否为空，再从左向右检查语法，发现首个确定的错误就停止。例如，`color..pri mary.` 只报告 `EmptySegment`，而 `color pri..mary.` 只报告 `InvalidCharacter`。单次解析失败时，`failureReason()` 指向该次失败的唯一诊断，`diagnostics()` 只收录这一条。主题解析器仍可汇总不同标识的问题（[ADR 0131](../adr/0131-token-id-first-error.md)）。
 
 诊断默认只保存解释和定位问题所需的信息，不附上整段非法输入，不要求先取得有效的 `TokenId`，也不伪造占位标识。需要展示原文的编辑器可自行保留输入。`X76C_TOKEN_ID` 仍在编译期拒绝非法字面量。
@@ -106,6 +108,16 @@ const auto byteResult = x76c::style::TokenId::parse(bytes);
 
 例如，`color..primary` 和 `color.` 都在偏移 6 缺少分段。前者可在第二个点之前补入内容，后者只能在末尾追加。`a\0b` 的偏移为 1，`offendingUnit` 是数值 0，不能省略。
 
+
+在 `<x76c/style/Diagnostic.h>` 中，`x76c::style::TokenDiagnostics` 提供以下[强类型读取函数](diagnostic-arguments.md#诊断参数集合与严格读取)。传入 `const Diagnostic &`，成功时 `std::optional` 内的详情不借用诊断。完整标识、参数集合、精确类型、单位或可判定的取值范围不匹配时返回空，不按严重程度或说明文字匹配。
+
+| 函数 | 详情类型 | 成员 |
+| --- | --- | --- |
+| `emptyIdentifierDetails`、`emptySegmentDetails` | `InsertionDetails` | `m_inputUnit`、`m_offset` |
+| `invalidCharacterDetails` | `InvalidCharacterDetails` | `m_inputUnit`、`m_offset`、`m_offendingUnit` |
+| `unrepresentableIdentifierDetails` | `UnrepresentableIdentifierDetails` | `m_inputUnit`、`m_inputLength` |
+
+空标识偏移必须为零。插入位置可达表示边界，非法单元位置必须在边界内，单元不能是合法分段字符或点号。无法表示时长度须非零；读取方不靠本机容量倒推产生方的限制，也无法在没有原文时验证实际位置。
 
 ## TokenId 的显式文本转换
 
