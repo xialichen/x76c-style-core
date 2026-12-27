@@ -2,9 +2,9 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：首期八份功能规格均已审阅通过。** SPEC-01 至 SPEC-07 已发布，[SPEC-08 · 代理样式基础实例交付](spec-08-review.md)待发布，工单见[编制顺序](#编制顺序)。各份规格沿用[功能规格编制范本](specification-template.md)。
+**当前：首期八份功能规格均已审阅通过并发布。** 正式工单见[编制顺序](#编制顺序)。各份规格沿用[功能规格编制范本](specification-template.md)。
 
-本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
+本页保留编制与审阅记录。正式规格在 GitHub Issues 维护。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
 ## 编制顺序
 
@@ -17,7 +17,7 @@
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
 | SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [已发布 #6](https://github.com/xialichen/x76c-style-core/issues/6) · [审阅稿](spec-06-review.md) |
 | SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [已发布 #7](https://github.com/xialichen/x76c-style-core/issues/7) · [审阅稿](spec-07-review.md) |
-| SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | [审阅通过，待发布](spec-08-review.md) · [讨论结论](#spec-08-讨论结论) |
+| SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | [已发布 #8](https://github.com/xialichen/x76c-style-core/issues/8) · [审阅稿](spec-08-review.md) |
 
 ## SPEC-01 讨论结论
 
@@ -349,4 +349,4 @@
 
 **交接与主题提交分别判断。** 在接管前后分别验证同次切换未提交时保留版本 `5`、主题已独立生效时保留版本 `6`。不临时改写全局外观，不靠重新提交主题恢复候选。另核对初始同步、其他消费者、实际委托和独立清理。见[主题状态与应用外观隔离](../architecture/style-integration.md#主题状态与应用外观隔离)及 [BASE-71～78](../validation/scenarios.md#主题状态与应用外观隔离)。
 
-**验收分工。** [SPEC-08 审阅稿](spec-08-review.md#验收与分工)将 78 项场景对应到 R1～R7。与 SPEC-03 至 SPEC-05 联验准备、独立数据和提交边界，与 SPEC-06、SPEC-07 联验外观隔离和代理委托。首期验收止于安装前。审阅已通过，待发布至 GitHub Issues，功能实现和验收另行跟踪。
+**验收分工。** [SPEC-08 审阅稿](spec-08-review.md#验收与分工)将 78 项场景对应到 R1～R7。与 SPEC-03 至 SPEC-05 联验准备、独立数据和提交边界，与 SPEC-06、SPEC-07 联验外观隔离和代理委托。首期验收止于安装前。[正式规格 #8](https://github.com/xialichen/x76c-style-core/issues/8) 已发布，功能实现和验收另行跟踪。
