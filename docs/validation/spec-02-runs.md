@@ -12,3 +12,4 @@
 | --- | ---: | ---: | --- | ---: |
 | [#24](https://github.com/xialichen/x76c-style-core/issues/24) 内存主题定义与主题层 | 39 | 38 | 通过 | 11 |
 | [#25](https://github.com/xialichen/x76c-style-core/issues/25) 自定义设计类型可以独立校验局部字面输入 | 39 | 38 | 通过 | 11 |
+| [#26](https://github.com/xialichen/x76c-style-core/issues/26) 按使用者选择的层序组合主题 | 40 | 39 | 通过 | 11 |

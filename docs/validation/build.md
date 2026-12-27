@@ -312,6 +312,17 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Input$' --output-on-
 
 在 #24 的验收版本上，以 C++17 在 Windows x64 MSVC 19.44（Qt 5.15.2 / 6.5.3）和 Ubuntu x64 WSL2 GCC 13.3（Qt 5.15.16 / 6.5.3）分别验证 Debug、Release。每配置源码宿主 1 项，Qt 5 核心测试 39 项、Qt 6 核心测试 38 项，均通过。另在 Linux 两套迁移后的 Release 安装包逐个编译 11 个公开头文件。
 
+## 主题层序组合的独立验收
+
+[施工工单 #26](https://github.com/xialichen/x76c-style-core/issues/26) 的[独立宿主](../../tests/core/ThemeCompositionTest.cpp)只链接 `X76C::StyleCore`，可单独复制到源码外使用，无需 Widgets、应用对象或文件。源码构建运行：
+
+```sh
+cmake --build build/core --config Debug --target X76CThemeCompositionTest
+ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Composition$' --output-on-failure
+```
+
+对照 [DEF-06](scenarios.md#同一份输入中的重复定义) 和 [LAYER-01～11、14](scenarios.md#层的选择与顺序)，核对空输入、覆盖顺序、输入复用、未选层隔离和有效定义中的原始声明。契约必需项、引用求值和旧快照留待联验。
+
 ## 局部字面输入的独立验收
 
 [施工工单 #25](https://github.com/xialichen/x76c-style-core/issues/25) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，构建和运行命令同[自定义类型合并验收](#自定义类型合并的独立验收)。

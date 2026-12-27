@@ -49,4 +49,18 @@ std::optional<TokenDefinition> ThemeDefinition::find(const TokenId &id) const
     }
     return entry->second;
 }
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(
+    const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers)
+{
+    std::shared_ptr<ThemeDefinition> definition = std::make_shared<ThemeDefinition>(base);
+    for (const ThemeLayer &layer : layers)
+    {
+        for (const auto &[id, item] : layer.m_entries)
+        {
+            definition->m_entries.insert_or_assign(id, item);
+        }
+    }
+    return Result<EffectiveThemeDefinition>::success(EffectiveThemeDefinition(std::move(definition)));
+}
 } // namespace x76c::style
