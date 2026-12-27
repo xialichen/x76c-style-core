@@ -41,7 +41,7 @@ namespace ThemeDiagnostics
  * 已选输入的失败位置。必需参数 inputIndex（quint64）为基础定义 0 或从 1 开始的层序号，
  * causeDomain、causeCode（QString）标明原失败原因的诊断域和码。
  * 本次原诊断的各参数以 cause. 加原名提供，值和类型不变，可直接按输入位置区分同码问题。
- * 字面值失败另含 tokenId、namespace、localName（QString），分别为完整 Token 标识和类型标识的两个字段。
+ * 字面值检查或专用合并失败另含 tokenId、namespace、localName（QString），分别为完整 Token 标识和类型标识的两个字段。
  * 构造失败时仅在原失败原因提供合法的 QString 类型 tokenId 时附带该标识；非法原文仅保留在 cause.tokenId。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
@@ -55,7 +55,7 @@ struct InvalidInputDetails
     quint64 m_inputIndex;                 ///< 0 为基础定义，其余为从 1 开始的层序号。
     DiagnosticId m_cause;                 ///< 原始诊断标识。
     std::optional<TokenId> m_tokenId;     ///< 能定位时提供完整 Token 标识。
-    std::optional<TypeId> m_type;         ///< 字面值检查时的设计类型。
+    std::optional<TypeId> m_type;         ///< 字面值检查或合并时的设计类型。
     DiagnosticArguments m_causeArguments; ///< 去掉 cause. 前缀的原始参数，由对应诊断域解释。
 };
 
@@ -95,15 +95,7 @@ public:
                                int> = 0>
     [[nodiscard]] static TokenDefinition literal(const T &value, std::optional<TypeId> type = {})
     {
-        if constexpr (std::is_same_v<T, QString> || std::is_same_v<T, QByteArray>)
-        {
-            if (!value.isNull())
-            {
-                return TokenDefinition(
-                    std::make_shared<const std::any>(std::in_place_type<T>, value.constData(), value.size()), type);
-            }
-        }
-        return TokenDefinition(std::make_shared<const std::any>(std::in_place_type<T>, value), type);
+        return TokenDefinition(detail::copyLiteral(value), type);
     }
 
     /** 保留直接引用目标，不要求目标已存在，也不检查引用链。 */
@@ -204,22 +196,25 @@ public:
     /**
      * 在显式基础定义上按顺序叠加所选层，同名项以后层的完整定义为准。允许空输入，不添加默认项。
      * 采用内置注册表。先逐份检查显式声明已知类型的字面值，全部通过才组合；未知类型、引用和
-     * 未声明类型的值按原样保留。不求值引用，不检查契约，不调用专用合并策略。
+     * 未声明类型的值按原样保留。不求值引用，不检查契约。内置类型均无专用合并策略。
      * 失败不返回部分定义。保留原诊断，每处失败另报 ThemeDiagnostics::invalidInput()。
      */
     [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
         const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers = {});
 
     /**
-     * 使用指定注册表，按 DesignType::validateLiteral() 检查。调用扩展前保留本次输入与注册表，
-     * 不改写原输入。回调异常原样传播，不作为普通校验失败处理。
+     * 使用指定注册表，先按 DesignType::validateLiteral() 逐份检查。覆盖默认整体替换；仅当当前下层和
+     * 新上层均为字面值、各自显式声明同一身份的已知类型且该类型有专用策略时，才调用 mergeCustom()。
+     * 策略产物按原始字面值保留声明并参与后续覆盖，不要求已是完整设计值。契约不参与组合。
+     * 保留成功及失败诊断；策略失败立即停止，按新上层索引报告 ThemeDiagnostics::invalidInput()，
+     * 不回退、不交付部分定义。调用扩展前保留本次输入与注册表，不改写原输入，回调异常原样传播。
      */
     [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
         const ThemeDefinition &base,
         const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
         TypeRegistry registry);
 
-    /** 直接传入各份创建结果，默认使用内置注册表。保留构造诊断；任一构造失败仍检查其余输入，但不组合。 */
+    /** 直接传入各份创建结果，默认使用内置注册表。保留构造诊断；构造失败仍检查其余输入，但不组合。成功时沿用上述合并规则。 */
     [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
         const Result<ThemeDefinition> &base,
         const std::vector<Result<ThemeLayer>> &layers = {},

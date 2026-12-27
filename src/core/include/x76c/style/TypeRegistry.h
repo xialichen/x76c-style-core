@@ -9,6 +9,7 @@
 #include <x76c/style/Result.h>
 #include <x76c/style/StyleCoreExport.h>
 
+#include <QByteArray>
 #include <QString>
 #include <QVector>
 
@@ -200,6 +201,8 @@ private:
     template <typename T> Result<DesignValue> checked(const Result<T> &result) const;
     template <typename T> Result<DesignValue> quantity(T input) const;
     X76C_STYLECORE_EXPORT Result<DesignValue> parseDouble(double input) const;
+    Result<TokenDefinition> mergeLiterals(const TokenDefinition &lower, const TokenDefinition &upper) const;
+    friend class EffectiveThemeDefinition;
     friend class TypeRegistry;
     friend class DesignValue;
     enum class Kind
@@ -316,9 +319,11 @@ private:
 struct DesignType::Operations
 {
     template <typename Input> using Parser = std::function<Result<DesignValue>(const DesignType &, const Input &)>;
+    using Literal = std::shared_ptr<const std::any>;
     std::any m_parser;
     std::function<bool(const std::any &, const std::any &)> m_equal;
     std::any m_merge;
+    Result<Literal> (*m_mergeLiteral)(const DesignType &, const std::any &, const std::any &);
     std::any m_validate;
     InputValidation (*m_validateLiteral)(const DesignType &, const std::any &);
 };
@@ -347,6 +352,19 @@ inline bool DesignValue::operator==(const DesignValue &other) const
 
 namespace detail
 {
+// 直接声明和专用合并产物使用相同的所有权规则，隔离 Qt 的外部缓冲区。
+template <typename T> std::shared_ptr<const std::any> copyLiteral(const T &value)
+{
+    if constexpr (std::is_same_v<T, QString> || std::is_same_v<T, QByteArray>)
+    {
+        if (!value.isNull())
+        {
+            return std::make_shared<const std::any>(std::in_place_type<T>, value.constData(), value.size());
+        }
+    }
+    return std::make_shared<const std::any>(std::in_place_type<T>, value);
+}
+
 // 只排除本次指定的主因本身，不能按诊断的排列位置或标识筛选。
 template <typename To, typename From> Result<To> propagateFailure(const Result<From> &result)
 {
@@ -392,6 +410,7 @@ Result<DesignType> DesignType::customWithValidation(const TypeId &id,
                           [equal = std::move(equal)](const std::any &left, const std::any &right)
                           { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); },
                           {},
+                          nullptr,
                           std::move(validate),
                           [](const DesignType &type, const std::any &literal)
                           {
@@ -404,6 +423,17 @@ Result<DesignType> DesignType::customWithValidation(const TypeId &id,
     if (merge)
     {
         operations.m_merge = std::move(merge);
+        // 组合前已按本定义检查双方的原生类型，后续层得到的合并产物仍为 Input。
+        operations.m_mergeLiteral = [](const DesignType &type, const std::any &lower, const std::any &upper)
+        {
+            const Result<Input> merged =
+                type.mergeCustom<Input>(std::any_cast<const Input &>(lower), std::any_cast<const Input &>(upper));
+            if (!merged.hasValue())
+            {
+                return detail::propagateFailure<Operations::Literal>(merged);
+            }
+            return Result<Operations::Literal>::success(detail::copyLiteral(merged.value()), merged.diagnostics());
+        };
     }
     return Result<DesignType>::success(DesignType(id, std::make_shared<const Operations>(std::move(operations))));
 }
