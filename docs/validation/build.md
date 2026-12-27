@@ -274,3 +274,5 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.](Builtins|Custom)$' --o
 ```
 
 按 [TYPE-04～07、10、14](scenarios.md#类型注册与自定义类型) 检查完整标识、冲突诊断、拒绝前后建表及继续注册，验证同表不同命名空间与跨表同名 `Elevation` 的隔离。对照共享材质定义和独立创建的同名定义，检查双向读取限制、比较器调用、异常传播及换表后的旧值。这里仅验证设计值；实际快照的类型不符、`Modified` 和空变更集留给 SPEC-04 联验。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
