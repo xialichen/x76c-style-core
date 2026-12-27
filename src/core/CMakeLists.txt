@@ -24,6 +24,7 @@ target_sources(X76CStyleCore PRIVATE
     diagnostics/DiagnosticArguments.cpp
     tokens/TokenId.cpp
     types/Color.cpp
+    types/Dimension.cpp
 )
 target_compile_features(X76CStyleCore PUBLIC cxx_std_17)
 target_include_directories(X76CStyleCore PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")

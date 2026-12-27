@@ -88,6 +88,8 @@ endif()
 find_package(Threads REQUIRED)
 core_test(X76CColorTest Color.Value ColorTest.cpp)
 target_link_libraries(X76CColorTest PRIVATE Threads::Threads)
+core_test(X76CDimensionTest Dimension.Value DimensionTest.cpp)
+target_link_libraries(X76CDimensionTest PRIVATE Threads::Threads)
 
 core_test(X76CResultTest Result.Extension ResultTest.cpp)
 target_link_libraries(X76CResultTest PRIVATE Threads::Threads)

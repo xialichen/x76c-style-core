@@ -107,3 +107,13 @@ namespace x76c::style::TokenDiagnostics {
 | `unsupportedSpace()` | `UnsupportedSpace` | 输入空间不是 sRGB，须由调用者先行适配。 |
 | `missingRgb()` | `MissingRgb` | 红、绿、蓝至少缺一项，包括只提供 Alpha。 |
 | `invalidComponent()` | `InvalidComponent` | 分量越界、非有限或分数不合法。归一化范围在量化前检查。 |
+
+## 尺寸输入诊断
+
+[`Dimension::fromPixels()`](../../src/core/include/x76c/style/Dimension.h) 失败时 `Result<Dimension>` 无值，携带一条 `Error`，域为 `x76c.style.dimension`，无公开参数。用 `DimensionDiagnostics` 的具名函数取得完整标识。
+
+| 入口 | 域内码 | 条件 |
+| --- | --- | --- |
+| `nonFinite()` | `NonFinite` | 输入为 NaN 或正负无穷大。 |
+| `outOfRange()` | `OutOfRange` | 原值的绝对值超过 binary64 最大有限值，即使舍入后可能回到边界。 |
+| `roundsToZero()` | `RoundsToZero` | 非零输入就近舍入、中点取偶后将变成零。显式零不触发此诊断。 |
