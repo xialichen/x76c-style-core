@@ -119,9 +119,9 @@ template <typename T> const T *argument(const Diagnostic &report, const QString 
     return value ? value->getIf<T>() : nullptr;
 }
 
-std::optional<TokenId> reportedToken(const Diagnostic &report)
+std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &key = QStringLiteral("tokenId"))
 {
-    if (const QString *text = argument<QString>(report, QStringLiteral("tokenId")))
+    if (const QString *text = argument<QString>(report, key))
     {
         const Result<TokenId> id = TokenId::parse(*text);
         if (id.hasValue())
@@ -173,6 +173,10 @@ std::optional<ThemeDiagnostics::InvalidInputDetails> ThemeDiagnostics::invalidIn
             return std::nullopt;
         }
         type = id.value();
+    }
+    else if (token != reportedToken(report, QStringLiteral("cause.tokenId")))
+    {
+        return std::nullopt;
     }
     const QString prefix = QStringLiteral("cause.");
     QVector<DiagnosticArgumentEntry> fields;
@@ -290,6 +294,24 @@ struct InputReports
         }
     }
 
+    template <typename Entries> void check(const Entries &entries, quint64 index, const TypeRegistry &registry)
+    {
+        for (const auto &[id, item] : entries)
+        {
+            const std::optional<TypeId> type = item.declaredType();
+            if (!type || item.referenceTarget())
+            {
+                continue;
+            }
+            const Result<DesignType> known = registry.find(*type);
+            if (!known.hasValue())
+            {
+                continue;
+            }
+            collect(known.value().validateLiteral(item), {index, &id, &*type});
+        }
+    }
+
     void addLocation(const Diagnostic &reason, InputPosition position)
     {
         const auto &[index, token, type] = position;
@@ -324,6 +346,33 @@ struct InputReports
 };
 } // namespace
 
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeDeclarations(
+    std::vector<ThemeDefinition::Entry> base, std::vector<std::vector<ThemeLayer::Entry>> layers, TypeRegistry registry)
+{
+    const Result<ThemeDefinition> foundation = ThemeDefinition::create(base);
+    std::vector<Result<ThemeLayer>> selected;
+    selected.reserve(layers.size());
+    InputReports reports;
+    reports.collect(foundation, {0});
+    for (const std::vector<ThemeLayer::Entry> &layer : layers)
+    {
+        selected.push_back(ThemeLayer::create(layer));
+        reports.collect(selected.back(), {selected.size()});
+    }
+    if (!reports.m_failure)
+    {
+        return compose(foundation, selected, registry);
+    }
+
+    // 失败的创建结果不含原始声明；不从部分映射猜测覆盖关系。
+    reports.check(base, 0, registry);
+    for (std::size_t i = 0; i < layers.size(); ++i)
+    {
+        reports.check(layers[i], i + 1, registry);
+    }
+    return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
+}
+
 Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<ThemeDefinition> &base,
                                                                    const std::vector<Result<ThemeLayer>> &layers,
                                                                    TypeRegistry registry)
@@ -340,20 +389,7 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
         {
             continue;
         }
-        for (const auto &[id, item] : input.value().m_entries)
-        {
-            const std::optional<TypeId> type = item.declaredType();
-            if (!type || item.referenceTarget())
-            {
-                continue;
-            }
-            const Result<DesignType> known = registry.find(*type);
-            if (!known.hasValue())
-            {
-                continue;
-            }
-            reports.collect(known.value().validateLiteral(item), {index, &id, &*type});
-        }
+        reports.check(input.value().m_entries, index, registry);
     }
     if (reports.m_failure)
     {
