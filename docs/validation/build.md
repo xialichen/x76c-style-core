@@ -245,7 +245,7 @@ cmake --build build/core --config Debug --target X76CTypeRegistryTest
 ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Builtins$' --output-on-failure
 ```
 
-按 [TYPE-01、TYPE-15](scenarios.md#类型注册与自定义类型) 检查完整标识与原始缓冲区隔离、独立建表和复制共享、跨表身份和精确比较、未知类型与非法输入、按实际类型读取，以及独立和共享只读输入的并发解析、比较、交接后读取和异线程最后释放。自定义类型与专用合并随 #21～#23 验证；原生值保留、契约、引用、实际依赖和快照差异随 SPEC-03、04 联验。
+按 [TYPE-01、TYPE-15](scenarios.md#类型注册与自定义类型) 检查完整标识与原始缓冲区隔离、独立建表和复制共享、跨表身份和精确比较、未知类型与非法输入、按实际类型读取，以及独立和共享只读输入的并发解析、比较、交接后读取和异线程最后释放。自定义类型与专用合并见下文各节；原生值保留、契约、引用、实际依赖和快照差异随 SPEC-03、04 联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 37 项、Qt 6 每配置 36 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -260,7 +260,7 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-fa
 
 安装包消费时用同一份源文件和两个辅助头，按 C++17 构建可执行程序，链接 `X76C::StyleCore` 和 `Threads::Threads`，无需应用对象、图形上下文或插件。
 
-按 [TYPE-02～03、08～09、15](scenarios.md#类型注册与自定义类型) 检查注册、共享与独立建表、材质三个字段、仅染色变化、负半径和缺字段的诊断、独立与共享只读输入的并发操作、旧值的使用和异线程最后清理。冲突与跨表身份见下节，专用合并随 #23 核对；原始数据和实际依赖、按预期类型读取快照与快照跨线程使用随 SPEC-03、04 联验。
+按 [TYPE-02～03、08～09、15](scenarios.md#类型注册与自定义类型) 检查注册、共享与独立建表、材质三个字段、仅染色变化、负半径和缺字段的诊断、独立与共享只读输入的并发操作、旧值的使用和异线程最后清理。冲突与跨表身份见下节，专用合并见[合并验收](#自定义类型合并的独立验收)；原始数据和实际依赖、按预期类型读取快照与快照跨线程使用随 SPEC-03、04 联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -274,5 +274,18 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.](Builtins|Custom)$' --o
 ```
 
 按 [TYPE-04～07、10、14](scenarios.md#类型注册与自定义类型) 检查完整标识、冲突诊断、拒绝前后建表及继续注册，验证同表不同命名空间与跨表同名 `Elevation` 的隔离。对照共享材质定义和独立创建的同名定义，检查双向读取限制、比较器调用、异常传播及换表后的旧值。这里仅验证设计值；实际快照的类型不符、`Modified` 和空变更集留给 SPEC-04 联验。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## 自定义类型合并的独立验收
+
+[施工工单 #23](https://github.com/xialichen/x76c-style-core/issues/23) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，安装包接入方式同[自定义设计类型](#自定义设计类型的独立验收)。源码构建运行：
+
+```sh
+cmake --build build/core --config Debug --target X76CCustomTypeTest
+ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-failure
+```
+
+按 [TYPE-11、12、15](scenarios.md#类型注册与自定义类型) 对照整体替换和显式字段合并，分别核对原始输入、策略诊断和解析结果。覆盖不相容输入、完整上层被拒绝时不回退、重入替换定义、异常传播及独立与共享只读输入的并发调用。这里由调用方确认同一类型身份；实际层组合、引用及仅由契约提供类型时的[策略选择](scenarios.md#引用与专用合并)随 SPEC-02 联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。

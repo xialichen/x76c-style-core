@@ -297,6 +297,137 @@ void fields()
     rejected(type.parseNumber(12), TypeDiagnostics::invalidInput());
 }
 
+void wholeReplacement()
+{
+    const TypeRegistry table = materialTable();
+    for (const QString &name : {QStringLiteral("Color"), QStringLiteral("Dimension"), QStringLiteral("Duration")})
+    {
+        const DesignType builtin = valid(table.find(valid(TypeId::create(QStringLiteral("x76c.style"), name))));
+        CHECK(!builtin.hasMergePolicy());
+        rejected(builtin.mergeCustom(complete(), complete()), TypeDiagnostics::invalidInput());
+    }
+    const DesignType type = valid(table.find(acrylicId()));
+    CHECK(!type.hasMergePolicy());
+    rejected(type.mergeCustom(1, 2), TypeDiagnostics::invalidInput());
+    const AcrylicInput lower = complete();
+    const AcrylicInput upper{valid(Dimension::fromPixels(16)), tintedInput().m_tint, 0};
+    const AcrylicInput replaced = valid(type.mergeCustom(lower, upper));
+    CHECK(valid(type.parseCustom(replaced)) == valid(type.parseCustom(upper)));
+    const AcrylicInput partial = valid(type.mergeCustom(lower, AcrylicInput{upper.m_radius, {}, {}}));
+    CHECK(partial.m_radius == upper.m_radius && !partial.m_tint && !partial.m_noise);
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    rejected(type.parseCustom(partial), missing.id());
+    CHECK(valid(type.parseCustom(valid(type.mergeCustom(partial, upper)))) == valid(type.parseCustom(upper)));
+}
+
+void fieldMerge()
+{
+    const DesignType definition =
+        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic));
+    const TypeRegistry table = withType(definition);
+    const DesignType lowerType = valid(table.find(acrylicId()));
+    const DesignType upperType = valid(table.find(acrylicId()));
+    CHECK(lowerType.sameIdentity(upperType) && lowerType.hasMergePolicy());
+    CHECK(!lowerType.sameIdentity(valid(acrylicType())));
+    const AcrylicInput lower = complete();
+    const AcrylicInput upper{valid(Dimension::fromPixels(16)), {}, {}};
+    const AcrylicInput expected{upper.m_radius, lower.m_tint, lower.m_noise};
+    const DesignValue value = valid(lowerType.parseCustom(expected));
+    const auto verify = [&lowerType, &value](const AcrylicInput &base, const AcrylicInput &update)
+    {
+        const AcrylicInput merged = valid(lowerType.mergeCustom(base, update));
+        CHECK(valid(lowerType.parseCustom(merged)) == value);
+    };
+    verify(lower, upper);
+    runTogether(
+        [&verify, &lower, &upper]()
+        {
+            verify(lower, upper);
+            verify(complete(), AcrylicInput{upper.m_radius, {}, {}});
+        });
+    CHECK(lower.m_radius->pixels() == 8.5 && !upper.m_tint && !upper.m_noise);
+}
+
+void invalidFieldMerge()
+{
+    const DesignType type =
+        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic));
+    const AcrylicInput lower = complete();
+    const AcrylicInput negative{valid(Dimension::fromPixels(-1)), {}, {}};
+    const Diagnostic badRadius = acrylicError(QStringLiteral("NegativeRadius"));
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    rejected(type.mergeCustom(lower, negative), badRadius.id());
+    const AcrylicInput update{valid(Dimension::fromPixels(0)), {}, {}};
+    rejected(type.mergeCustom(AcrylicInput{{}, lower.m_tint, {}}, update), missing.id());
+    CHECK(negative.m_radius->pixels() == -1 && !negative.m_noise && !negative.m_tint);
+    CHECK(valid(type.parseCustom(lower)) == valid(type.parseCustom(complete())));
+    CHECK(valid(type.mergeCustom(lower, update)).m_radius == update.m_radius);
+}
+
+void mergeCallbackLifetime()
+{
+    struct Interrupted
+    {
+    };
+
+    const DesignType replacement = valid(acrylicType());
+    DesignType current = replacement;
+    const Diagnostic refused = acrylicError(QStringLiteral("OverrideRefused"));
+    const Diagnostic detail = acrylicError(QStringLiteral("Locked"));
+    std::weak_ptr<int> observer;
+    const auto install = [&current, &replacement, &observer, &refused, &detail]()
+    {
+        const std::shared_ptr<int> implementation = std::make_shared<int>(0);
+        observer = implementation;
+        const auto merge =
+            [implementation, &current, &replacement, &refused, &detail](const AcrylicInput &, const AcrylicInput &upper)
+        {
+            const std::weak_ptr<int> lifetime = implementation;
+            current = replacement;
+            CHECK(!lifetime.expired());
+            if (!upper.m_radius)
+            {
+                throw Interrupted{};
+            }
+            if (upper.m_tint)
+            {
+                return Result<AcrylicInput>::failure(refused, {detail});
+            }
+            return Result<AcrylicInput>::success(upper);
+        };
+        current =
+            valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, merge));
+    };
+    install();
+    rejected(current.mergeCustom(1, 2), TypeDiagnostics::invalidInput());
+    rejected(current.mergeCustom<const AcrylicInput>(complete(), complete()), TypeDiagnostics::invalidInput());
+    CHECK(current.hasMergePolicy() && !observer.expired());
+    const AcrylicInput upper = tintedInput();
+    valid(current.parseCustom(upper));
+    const Result<AcrylicInput> failure = current.mergeCustom(complete(), upper);
+    CHECK(current.sameIdentity(replacement) && observer.expired());
+    rejected(failure, refused.id());
+    CHECK(failure.diagnostics().size() == 2 && failure.diagnostics().last().id() == detail.id());
+    valid(current.parseCustom(upper));
+
+    install();
+    const AcrylicInput partial = valid(current.mergeCustom(complete(), AcrylicInput{upper.m_radius, {}, {}}));
+    CHECK(observer.expired() && partial.m_radius == upper.m_radius);
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    rejected(current.parseCustom(partial), missing.id());
+
+    install();
+    try
+    {
+        (void)current.mergeCustom(complete(), AcrylicInput{});
+        CHECK(false);
+    }
+    catch (const Interrupted &)
+    {
+        CHECK(current.sameIdentity(replacement) && observer.expired());
+    }
+}
+
 void concurrentOperations()
 {
     const TypeRegistry table = materialTable();
@@ -554,6 +685,10 @@ int main()
     publishedTables();
     missingOperations();
     fields();
+    wholeReplacement();
+    fieldMerge();
+    invalidFieldMerge();
+    mergeCallbackLifetime();
     concurrentOperations();
     validation();
     lifetime();
