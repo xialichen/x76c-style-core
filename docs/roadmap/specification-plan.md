@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：讨论 [SPEC-07 · 独立样式接入](#spec-07-待确认问题)，从首次接入时没有兼容状态的情形开始。** SPEC-01 至 SPEC-06 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
+**当前：[SPEC-07 · 独立样式接入](spec-07-review.md)已审阅通过，待发布。** SPEC-01 至 SPEC-06 已发布，工单见[编制顺序](#编制顺序)。后续规格沿用[功能规格编制范本](specification-template.md)。
 
 本页跟踪编制与审阅。正式规格放在 GitHub Issues，发布后在对应行补链接。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 
@@ -16,7 +16,7 @@
 | SPEC-04 | 主题快照与差异比较 | [变更集](../architecture/theme-model.md#主题变更集)、FS-04、FS-05 | [已发布 #4](https://github.com/xialichen/x76c-style-core/issues/4) · [审阅稿](spec-04-review.md) |
 | SPEC-05 | 独立主题运行时 | [提交结果与通知](../validation/scenarios.md#提交结果与通知验收)、FS-07 | [已发布 #5](https://github.com/xialichen/x76c-style-core/issues/5) · [审阅稿](spec-05-review.md) |
 | SPEC-06 | Widgets 单次调色板应用 | [路径 B](first-milestone.md#b--保留应用自己的样式)、FS-01–03、FS-07 | [已发布 #6](https://github.com/xialichen/x76c-style-core/issues/6) · [审阅稿](spec-06-review.md) |
-| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [讨论中（0/5）](#spec-07-待确认问题) |
+| SPEC-07 | 独立样式接入 | [独立采用与恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)、FS-08 | [审阅通过，待发布](spec-07-review.md) · [讨论结论](#spec-07-讨论结论) |
 | SPEC-08 | 代理样式基础实例交付 | [供应与交接](../validation/scenarios.md#基础样式供应与交接)、FS-09 | 待编制 |
 
 ## SPEC-01 讨论结论
@@ -259,14 +259,50 @@
 
 **验收分工。** [SPEC-06 审阅稿](spec-06-review.md#验收与分工)将 107 项场景对应到 R1～R7。纯映射独立验证；路径 B 与 SPEC-03、SPEC-04、SPEC-05 联合核对准备、查询、比较、提交及后端操作的边界。不要求完整管理器或持续外观管理。[正式规格 #6](https://github.com/xialichen/x76c-style-core/issues/6) 已发布，功能实现和验收另行跟踪。
 
-## SPEC-07 待确认问题
+## SPEC-07 讨论结论
 
 **目标**：在[路径 C](first-milestone.md#c--两个独立样式共享主题)中，填充样式（`QCommonStyle`）与描边样式（`QProxyStyle`）共享一个 `ThemeContext`。两者都使用 `color.accent`，但分别决定如何绘制按钮、能否采用每份状态。示例契约由两方约定，不是 StyleCore 对其他样式库的要求。代理的[基础样式供应与交接](../validation/scenarios.md#基础样式供应与交接)另由 SPEC-08 验证。
 
 **已有依据**：[FS-08](specification-review.md#c--两个独立样式共享主题) 已确认[独立采用、拒绝隔离和跨版本恢复](../validation/scenarios.md#路径-c-的独立采用与恢复)。按 [SPEC-03](https://github.com/xialichen/x76c-style-core/issues/3) 区分共享契约与消费者的私有要求，按 [SPEC-04](https://github.com/xialichen/x76c-style-core/issues/4) 查询快照并比较实际差异，按 [SPEC-05](https://github.com/xialichen/x76c-style-core/issues/5) 区分上下文生效、订阅交付和消费者采用。不要求统一样式基类、注册表、主题管理器或同时安装两个应用级样式。
 
-- [ ] **SPEC-07.1 · 首次接入与首次采用**。版本 `2` 缺少 `border.width` 时，新接入的描边实例没有最近有效状态。如何区分[初始同步](../architecture/theme-runtime.md#初始状态同步与后续订阅)、首次拒绝和[安装就绪](../architecture/style-lifecycle.md#安装就绪性)？若宿主保留实例及有效订阅，是否验收仅补回宽度后用版本 `3` 的完整状态首次初始化？
-- [ ] **SPEC-07.2 · 局部要求与拒绝诊断**。同一份快照对不同样式可用性不同时，调用者如何确认哪一方拒绝了哪个版本、缺值或类型不符、拒绝后实际采用哪份状态？对照 [REQ-13](../validation/scenarios.md#契约与本次使用要求) 和 [CTX-12](../validation/scenarios.md#就绪快照的接纳边界)，核对绘制、度量和有效外观不混用新旧状态。
-- [ ] **SPEC-07.3 · 版本衔接与刷新范围**。若只改变无关 Token、只改变有效外观，或拒绝期间错过了多次变化，怎样验证已采用版本与实际刷新内容？[状态衔接辅助](../architecture/style-integration.md#版本连续性与差异恢复)首期需支持哪些判断，哪些刷新策略仍由样式决定？
-- [ ] **SPEC-07.4 · 来源切换与结果存活期**。取消后重新订阅、更换上下文或上下文销毁时，哪些[已采用状态](../architecture/style-integration.md#消费者保留最近有效主题状态)仍能用于绘制和度量？结合 [SUB-23、24](../validation/scenarios.md#取消销毁与结果独立性)，区分被拦截的通知和[已经开始的业务任务](../architecture/style-integration.md#异步结果的适用性)，核对迟到结果的适用性。
-- [ ] **SPEC-07.5 · 独立呈现与验收复核**。分别渲染同一按钮时，如何证明两种样式确实采用了共享的语义色，且各自保留[绘制和度量策略](../architecture/style-integration.md#通用计算与视觉策略)？如何区分示例约定与通用接入能力，不以 [SPEC-06 的全局换色](https://github.com/xialichen/x76c-style-core/issues/6)或另一种样式的实现为前提？
+- [x] **SPEC-07.1 · 首次接入与首次采用**。版本 `2` 缺少 `border.width` 时，新接入的描边实例没有最近有效状态。如何区分[初始同步](../architecture/theme-runtime.md#初始状态同步与后续订阅)、首次拒绝和[安装就绪](../architecture/style-lifecycle.md#安装就绪性)？若宿主保留实例及有效订阅，是否验收仅补回宽度后用版本 `3` 的完整状态首次初始化？
+- [x] **SPEC-07.2 · 局部要求与拒绝诊断**。同一份快照对不同样式可用性不同时，调用者如何确认哪一方拒绝了哪个版本、缺值或类型不符、拒绝后实际采用哪份状态？对照 [REQ-13](../validation/scenarios.md#契约与本次使用要求) 和 [CTX-12](../validation/scenarios.md#就绪快照的接纳边界)，核对绘制、度量和有效外观不混用新旧状态。
+- [x] **SPEC-07.3 · 版本衔接与刷新范围**。若只改变无关 Token、只改变有效外观，或拒绝期间错过了多次变化，怎样验证已采用版本与实际刷新内容？[状态衔接辅助](../architecture/style-integration.md#版本连续性与差异恢复)首期需支持哪些判断，哪些刷新策略仍由样式决定？
+- [x] **SPEC-07.4 · 来源切换与结果存活期**。取消后重新订阅、更换上下文或上下文销毁时，哪些[已采用状态](../architecture/style-integration.md#消费者保留最近有效主题状态)仍能用于绘制和度量？结合 [SUB-23、24](../validation/scenarios.md#取消销毁与结果独立性)，区分被拦截的通知和[已经开始的业务任务](../architecture/style-integration.md#异步结果的适用性)，核对迟到结果的适用性。
+- [x] **SPEC-07.5 · 独立呈现与验收复核**。分别渲染同一按钮时，如何证明两种样式确实采用了共享的语义色，且各自保留[绘制和度量策略](../architecture/style-integration.md#通用计算与视觉策略)？如何区分示例约定与通用接入能力，不以 [SPEC-06 的全局换色](https://github.com/xialichen/x76c-style-core/issues/6)或另一种样式的实现为前提？
+
+### SPEC-07.1 · 首次接入与首次采用
+
+**已确认，采用方案 B。** 首次拒绝不等于订阅失败。宿主可以保留实例和有效订阅，后续通过原订阅首次采用兼容的完整状态，也可以取消订阅并放弃候选。首次采用前没有最近有效主题状态或已采用版本；`0` 是合法版本，收到的版本也不代表已采用。
+
+**首次采用与安装分开判断。** 即使通知连续交付，也不能只靠差异初始化未采用过状态的实例。尚无首绘所需数据时不得安装，不补默认值、不阻塞等待；采用成功也不授予安装权限。见[首次接入与首次采用](../architecture/style-integration.md#首次接入与首次采用)及 [ADOPT-01～14](../validation/scenarios.md#首次接入与首次采用)。
+
+### SPEC-07.2 · 局部要求与拒绝诊断
+
+**局部要求已确认，采用方案 B。** 消费者可检查可用性、类型及自己的使用条件，区分没有可用值、类型要求未满足和局部限制未满足。不猜测缺值原因、不隐式转换，不改写共享契约或通用类型规则。见[局部要求与拒绝诊断](../architecture/style-integration.md#局部要求与拒绝诊断)及 [ADOPT-15～21](../validation/scenarios.md#消费者局部要求与兼容性)。
+
+**结果归属与多处诊断均采用方案 B。** 实例或接入机制独立提供采用结果和结构化诊断，可关联消费者、状态来源、尝试的版本和实际保留的状态（如有）。通用检查保留具备可靠前提的独立问题，不推测依赖检查的结论。拒绝后，绘制、度量、有效外观与使用中的缓存不混用新旧状态。上下文不汇总或等待采用反馈，所有消费者拒绝也不撤销提交。见 [ADOPT-22～33](../validation/scenarios.md#拒绝诊断与状态隔离)。
+
+### SPEC-07.3 · 版本衔接与刷新范围
+
+**采用与刷新分离，采用方案 B。** 消费者决定采用兼容的新状态时，即使只改变无关值也推进已采用版本。Token 变更集与有效外观变化分别判断；具体样式按实际依赖决定重绘、度量、布局和缓存失效，不按设计类型或名称统一分类。见 [ADOPT-34～39](../validation/scenarios.md#状态采用与刷新分离)。
+
+**跨版本恢复允许方案 B 和 C。** 重新比较实际采用与目标状态，或根据完整新状态刷新，不简单累计中间通知。两端内容相同时也可采用新版本并复用仍适用的呈现结果。恢复后从新版本继续判断连续性。见 [ADOPT-40～48](../validation/scenarios.md#版本连续性与跨版本恢复)。
+
+**状态衔接辅助采用方案 B。** 首期提供可选的[来源、版本衔接与端点差异判断](../architecture/style-integration.md#版本连续性与差异恢复)，不引入统一的消费者状态管理器，不代替消费者采用或强制刷新。见 [ADOPT-49～53](../validation/scenarios.md#状态衔接辅助能力与责任边界)。
+
+### SPEC-07.4 · 来源切换与结果存活期
+
+**来源切换采用方案 B。** 当前接收来源与已采用状态来源分别判断。新状态尚未交付或不兼容时，允许保留仍可安全使用的旧状态，不恢复旧订阅。不同上下文的版本不比较大小，也不凭相同版本推断连续。重新订阅须重新初始同步，条件未变时不强制刷新。见 [ADOPT-54～63](../validation/scenarios.md#来源切换与重新订阅)。
+
+**异步结果复用采用方案 B。** 旧状态操作不能重新生效。独立计算资源在确认全部实际输入、权限和运行条件仍适用后，可由消费者决定复用或丢弃。见 [ADOPT-64～70](../validation/scenarios.md#迟到业务任务与计算结果适用性)。
+
+**状态存活期已确认。** 推荐接入方式下，上下文销毁后仍可按最近成功采用的完整状态绘制和度量，不自动改绑或回退。已持有的状态和结果不延长其他运行时依赖的生命周期。见 [ADOPT-71～77](../validation/scenarios.md#上下文销毁与状态存活期)。
+
+### SPEC-07.5 · 独立呈现与验收复核
+
+**独立接入、真实呈现和主题驱动的度量均采用方案 B。** 两个样式分别能独立工作。通过只改主题、只改应用调色板及只改文字色的对照，验证实际绘制部位和数据来源。描边示例明确一项受宽度驱动的度量规则，在正常采用、拒绝和恢复时核对。见[独立接入与实际呈现](../architecture/style-integration.md#独立接入与实际呈现)、[ADOPT-78～85](../validation/scenarios.md#独立样式与真实呈现) 和 [ADOPT-86～91](../validation/scenarios.md#拒绝隔离与度量恢复)。
+
+**职责边界已确认。** 不主动改写应用全局外观；代理仍可委托未定制的行为。另用不同名称的契约及对应消费者验证通用基础设施不依赖示例名称。允许代码复用，不强制物理工程划分、统一度量公式或跨平台整图一致。见 [ADOPT-92～97](../validation/scenarios.md#独立接入与职责边界)。
+
+**验收分工。** [SPEC-07 审阅稿](spec-07-review.md#验收与分工)将 97 项场景对应到 R1～R7。与 SPEC-03、SPEC-04、SPEC-05 联验准备、查询、提交和订阅的边界。路径 C 不以 SPEC-06 全局换色为前提，代理基础样式的独立供应、失败及所有权交接由 SPEC-08 负责。
