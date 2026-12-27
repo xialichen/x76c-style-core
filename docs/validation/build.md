@@ -327,6 +327,17 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Composition$' --outp
 
 [施工工单 #25](https://github.com/xialichen/x76c-style-core/issues/25) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，构建和运行命令同[自定义类型合并验收](#自定义类型合并的独立验收)。
 
-对照 [DECL-14、16、17](scenarios.md#引用与专用合并) 和 [TYPE-15](scenarios.md#类型注册与自定义类型)，分别检查完整、局部、非法和种类不符的输入，核对默认严格检查、已存字面值、回调诊断、异常、重入替换及独立和共享只读输入的并发结果。此处只验证类型规则，不选择合并策略；逐层检查、引用和实际组合留待联验。
+对照 [DECL-14、16、17](scenarios.md#引用与专用合并) 和 [TYPE-15](scenarios.md#类型注册与自定义类型)，分别检查完整、局部、非法和种类不符的输入，核对默认严格检查、已存字面值、回调诊断、异常、重入替换及独立和共享只读输入的并发结果。此处只验证类型规则，不选择合并策略；逐层检查见下节，引用和专用合并留待联验。
 
 各项实测版本及增量结果见 [SPEC-02 独立施工验证](spec-02-runs.md)。
+
+## 已选输入检查的独立验收
+
+[施工工单 #27](https://github.com/xialichen/x76c-style-core/issues/27) 的[独立宿主](../../tests/core/ThemeValidationTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。源码构建运行：
+
+```sh
+cmake --build build/core --config Debug --target X76CThemeValidationTest
+ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Validation$' --output-on-failure
+```
+
+对照 [DEF-08](scenarios.md#同一份输入中的重复定义)、[LAYER-12～13](scenarios.md#层的选择与顺序)、[DECL-09](scenarios.md#字面值覆盖与类型声明) 和 [PREP-05、15](scenarios.md#主题准备的阶段产物) 的逐份检查部分，核对重复草稿的选择、覆盖前拒绝非法值、跨输入诊断及失败无有效定义。另验内置输入边界、未知类型保留、严格与局部检查、回调重入和异常传播。引用、契约及候选快照留待主题准备联验。

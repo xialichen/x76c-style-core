@@ -36,6 +36,13 @@ namespace ThemeDiagnostics
 {
 /** 同一份输入重复声明 Token。必需参数 tokenId（QString）是冲突的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateToken();
+/**
+ * 已选输入的失败位置。必需参数 inputIndex（quint64）为基础定义 0 或从 1 开始的层序号，
+ * causeDomain、causeCode（QString）标明原失败原因的诊断域和码。
+ * 字面值失败另含 tokenId、namespace、localName（QString），分别为完整 Token 标识和类型标识的两个字段。
+ * 构造失败时仅在原失败原因提供 QString 类型的 tokenId 时附带该标识。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
 } // namespace ThemeDiagnostics
 
 namespace detail
@@ -178,11 +185,27 @@ class EffectiveThemeDefinition final
 public:
     /**
      * 在显式基础定义上按顺序叠加所选层，同名项以后层的完整定义为准。允许空输入，不添加默认项。
-     * 仅在调用期间借用各层，不改写输入或先前结果。请提供合法输入；当前不查类型注册表，
-     * 不校验字面值，也不调用专用合并策略。
+     * 采用内置注册表。先逐份检查显式声明已知类型的字面值，全部通过才组合；未知类型、引用和
+     * 未声明类型的值按原样保留。不求值引用，不检查契约，不调用专用合并策略。
+     * 失败不返回部分定义。保留原诊断，每处失败另报 ThemeDiagnostics::invalidInput()。
      */
     [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
         const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers = {});
+
+    /**
+     * 使用指定注册表，按 DesignType::validateLiteral() 检查。调用扩展前保留本次输入与注册表，
+     * 不改写原输入。回调异常原样传播，不作为普通校验失败处理。
+     */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
+        const ThemeDefinition &base,
+        const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
+        TypeRegistry registry);
+
+    /** 直接传入各份创建结果，默认使用内置注册表。保留构造诊断；任一构造失败仍检查其余输入，但不组合。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
+        const Result<ThemeDefinition> &base,
+        const std::vector<Result<ThemeLayer>> &layers = {},
+        TypeRegistry registry = {});
 
     /** 按区分大小写的完整标识读取原始定义副本，缺项时返回空，不求值引用。 */
     [[nodiscard]] std::optional<TokenDefinition> find(const TokenId &id) const

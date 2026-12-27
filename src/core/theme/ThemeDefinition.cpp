@@ -16,6 +16,96 @@ InputValidation DesignType::validateCustomLiteral(const TokenDefinition &definit
     return m_custom->m_validateLiteral(*this, *owner);
 }
 
+namespace
+{
+InputValidation validation(const Result<DesignValue> &parsed)
+{
+    if (!parsed.hasValue())
+    {
+        return detail::propagateFailure<std::monostate>(parsed);
+    }
+    return InputValidation::success({}, parsed.diagnostics());
+}
+
+bool isRgbText(const QString &text)
+{
+    if (text.size() != 7 || text.front() != QLatin1Char('#'))
+    {
+        return false;
+    }
+    for (int i = 1; i < 7; ++i)
+    {
+        const char c = text.at(i).toLatin1();
+        if (!(('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename... T> bool isInteger(const std::type_index &type)
+{
+    return ((detail::isBinaryInteger<T> && type == typeid(T)) || ...);
+}
+} // namespace
+
+InputValidation DesignType::validateLiteral(const TokenDefinition &definition) const
+{
+    if (m_custom)
+    {
+        return validateCustomLiteral(definition);
+    }
+    const std::optional<std::type_index> storage = definition.storageType();
+    if (m_kind == Kind::Color)
+    {
+        if (storage == typeid(Color))
+        {
+            return InputValidation::success({});
+        }
+        if (const std::optional<QString> text = definition.literalValue<QString>(); text && isRgbText(*text))
+        {
+            return InputValidation::success({});
+        }
+        if (const auto levels = definition.literalValue<ColorInput<ColorInteger>>())
+        {
+            return validation(parse8Bit(*levels));
+        }
+        if (const auto normalized = definition.literalValue<ColorInput<long double>>())
+        {
+            return validation(parseNormalized(*normalized));
+        }
+        if (const auto ratios = definition.literalValue<ColorInput<ColorRatio>>())
+        {
+            return validation(parseRatios(*ratios));
+        }
+    }
+    else if (storage)
+    {
+        // 所有至多 64 位的整数都在两种量的合法范围内，检查时不转换原值。
+        if ((m_kind == Kind::Dimension && *storage == typeid(Dimension)) ||
+            (m_kind == Kind::Duration && *storage == typeid(Duration)) ||
+            isInteger<char, signed char, unsigned char, wchar_t, char16_t, char32_t>(*storage) ||
+            isInteger<short, unsigned short, int, unsigned int>(*storage) ||
+            isInteger<long, unsigned long, long long, unsigned long long>(*storage))
+        {
+            return InputValidation::success({});
+        }
+        if (const std::optional<double> number = definition.literalValue<double>())
+        {
+            return validation(parseNumber(*number));
+        }
+        if (const std::optional<BinaryInput> binary = definition.literalValue<BinaryInput>())
+        {
+            return validation(parseNumber(*binary));
+        }
+    }
+    return InputValidation::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
+                                                       DiagnosticSeverity::Error,
+                                                       QStringLiteral("Invalid literal for this design type."))
+                                        .value());
+}
+
 DiagnosticId ThemeDiagnostics::duplicateToken()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("DuplicateToken")).value();
@@ -53,14 +143,124 @@ std::optional<TokenDefinition> ThemeDefinition::find(const TokenId &id) const
 Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(
     const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers)
 {
-    std::shared_ptr<ThemeDefinition> definition = std::make_shared<ThemeDefinition>(base);
+    return compose(base, layers, TypeRegistry{});
+}
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(
+    const ThemeDefinition &base,
+    const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
+    TypeRegistry registry)
+{
+    std::vector<Result<ThemeLayer>> selected;
+    selected.reserve(layers.size());
     for (const ThemeLayer &layer : layers)
     {
-        for (const auto &[id, item] : layer.m_entries)
+        selected.push_back(Result<ThemeLayer>::success(layer));
+    }
+    return compose(Result<ThemeDefinition>::success(base), selected, registry);
+}
+
+DiagnosticId ThemeDiagnostics::invalidInput()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("InvalidInput")).value();
+}
+
+namespace
+{
+struct InputReports
+{
+    template <typename T>
+    void collect(const Result<T> &result, quint64 index, const TokenId *token = nullptr, const TypeId *type = nullptr)
+    {
+        const Diagnostic *reason = result.failureReason();
+        const bool primary = reason && !m_failure;
+        for (const Diagnostic &report : result.diagnostics())
+        {
+            if (!primary || &report != reason)
+            {
+                m_others.append(report);
+            }
+        }
+        if (!reason)
+        {
+            return;
+        }
+        if (primary)
+        {
+            m_failure = *reason;
+        }
+        QVector<DiagnosticArgumentEntry> entries{{QStringLiteral("inputIndex"), index},
+                                                 {QStringLiteral("causeDomain"), reason->id().domain()},
+                                                 {QStringLiteral("causeCode"), reason->id().code()}};
+        if (token && type)
+        {
+            entries.append({QStringLiteral("tokenId"), token->toString()});
+            entries.append({QStringLiteral("namespace"), type->nameSpace()});
+            entries.append({QStringLiteral("localName"), type->localName()});
+        }
+        else if (const DiagnosticArgumentValue *id = reason->arguments().find(QStringLiteral("tokenId")))
+        {
+            if (const QString *name = id->getIf<QString>())
+            {
+                entries.append({QStringLiteral("tokenId"), *name});
+            }
+        }
+        const DiagnosticArgumentsCreationResult args = DiagnosticArguments::create(entries);
+        m_others.append(Diagnostic::create(ThemeDiagnostics::invalidInput(),
+                                           DiagnosticSeverity::Error,
+                                           QStringLiteral("Selected theme input failed."),
+                                           *args.valueOrNull())
+                            .value());
+    }
+
+    std::optional<Diagnostic> m_failure;
+    QVector<Diagnostic> m_others;
+};
+} // namespace
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<ThemeDefinition> &base,
+                                                                   const std::vector<Result<ThemeLayer>> &layers,
+                                                                   TypeRegistry registry)
+{
+    // 回调可能重入并释放调用方持有的整批输入。检查和覆盖必须使用同一批只读数据。
+    std::vector<Result<ThemeDefinition>> inputs{base};
+    inputs.insert(inputs.end(), layers.begin(), layers.end());
+    InputReports reports;
+    for (std::size_t index = 0; index < inputs.size(); ++index)
+    {
+        const Result<ThemeDefinition> &input = inputs[index];
+        reports.collect(input, index);
+        if (!input.hasValue())
+        {
+            continue;
+        }
+        for (const auto &[id, item] : input.value().m_entries)
+        {
+            const std::optional<TypeId> type = item.declaredType();
+            if (!type || item.referenceTarget())
+            {
+                continue;
+            }
+            const Result<DesignType> known = registry.find(*type);
+            if (!known.hasValue())
+            {
+                continue;
+            }
+            reports.collect(known.value().validateLiteral(item), index, &id, &*type);
+        }
+    }
+    if (reports.m_failure)
+    {
+        return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
+    }
+    std::shared_ptr<ThemeDefinition> definition = std::make_shared<ThemeDefinition>(inputs.front().value());
+    for (std::size_t index = 1; index < inputs.size(); ++index)
+    {
+        for (const auto &[id, item] : inputs[index].value().m_entries)
         {
             definition->m_entries.insert_or_assign(id, item);
         }
     }
-    return Result<EffectiveThemeDefinition>::success(EffectiveThemeDefinition(std::move(definition)));
+    return Result<EffectiveThemeDefinition>::success(EffectiveThemeDefinition(std::move(definition)), reports.m_others);
 }
 } // namespace x76c::style
