@@ -191,8 +191,10 @@ public:
     /** 仅在预期的自定义类型身份与 Value 均匹配时返回副本，不做隐式转换。 */
     template <typename Value> [[nodiscard]] std::optional<Value> asCustom(const DesignType &expected) const
     {
-        const auto *payload = std::get_if<Payload>(&m_value);
-        if (payload && m_type.sameIdentity(expected))
+        // 扩展的复制构造可能释放调用方最后一个值，保留载荷和定义直至复制结束。
+        const DesignValue owner(*this);
+        const Payload *payload = std::get_if<Payload>(&owner.m_value);
+        if (payload && owner.m_type.sameIdentity(expected))
         {
             if (const Value *value = std::any_cast<Value>(payload->get()))
             {

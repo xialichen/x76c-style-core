@@ -134,32 +134,33 @@ void validation()
     const DesignType type = valid(table.find(acrylicId()));
     AcrylicInput negative = complete();
     negative.m_radius = valid(Dimension::fromPixels(-1));
-    const auto check = [&type, &detail](const AcrylicInput &input, const QString &code)
+    const auto check = [&type, &detail](const AcrylicInput &input, const std::optional<DiagnosticId> &error)
     {
         const Result<DesignValue> result = type.parseCustom(input);
-        if (code.isEmpty())
+        if (!error)
         {
             CHECK(result.hasValue() && result.diagnostics().size() == 1);
         }
         else
         {
-            const Diagnostic reason = acrylicError(code);
-            rejected(result, reason.id());
+            rejected(result, *error);
             CHECK(result.diagnostics().size() == 2);
         }
         CHECK(result.diagnostics().last().id() == detail.id());
     };
-    check(negative, QStringLiteral("NegativeRadius"));
+    const Diagnostic invalidRadius = acrylicError(QStringLiteral("NegativeRadius"));
+    const Diagnostic missingField = acrylicError(QStringLiteral("MissingField"));
+    check(negative, invalidRadius.id());
     const AcrylicInput input = complete();
-    check({{}, input.m_tint, input.m_noise}, QStringLiteral("MissingField"));
-    check({input.m_radius, {}, input.m_noise}, QStringLiteral("MissingField"));
-    check({input.m_radius, input.m_tint, {}}, QStringLiteral("MissingField"));
-    check({valid(Dimension::fromPixels(0)), input.m_tint, 0}, {});
+    check({{}, input.m_tint, input.m_noise}, missingField.id());
+    check({input.m_radius, {}, input.m_noise}, missingField.id());
+    check({input.m_radius, input.m_tint, {}}, missingField.id());
+    check({valid(Dimension::fromPixels(0)), input.m_tint, 0}, std::nullopt);
     runTogether(
-        [&check, &negative]()
+        [&check, &negative, &invalidRadius, &missingField]()
         {
-            check(negative, QStringLiteral("NegativeRadius"));
-            check({}, QStringLiteral("MissingField"));
+            check(negative, invalidRadius.id());
+            check({}, missingField.id());
         });
 }
 
@@ -174,7 +175,7 @@ DesignValue trackedValue(std::weak_ptr<int> &observer, std::thread::id &released
     // 只有解析回调强持有实现；返回表后，构建者和最初的定义都已销毁。
     const TypeRegistry table = [&observer, &released]()
     {
-        const auto implementation = std::make_shared<int>(12);
+        const std::shared_ptr<int> implementation = std::make_shared<int>(12);
         observer = implementation;
         const auto parse = [implementation, &released](const AcrylicInput &input)
         {
@@ -287,6 +288,36 @@ void comparisonLifetime()
     CHECK(!current);
 }
 
+struct ReadProbe
+{
+    explicit ReadProbe(std::optional<DesignValue> &owner) : m_owner(owner) {}
+
+    ReadProbe(const ReadProbe &other) : m_owner(other.m_owner)
+    {
+        if (m_owner)
+        {
+            // 释放后只检查源对象的独立寿命标记，不再访问 other。
+            const std::weak_ptr<int> source = other.m_lifetime;
+            m_owner.reset();
+            CHECK(!source.expired());
+        }
+    }
+
+    std::optional<DesignValue> &m_owner;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
+};
+
+void readLifetime()
+{
+    std::optional<DesignValue> owner;
+    const auto parse = [&owner](int) { return Result<ReadProbe>::success(ReadProbe(owner)); };
+    const auto equal = [](const ReadProbe &, const ReadProbe &) { return true; };
+    const DesignType type = valid(DesignType::custom<int, ReadProbe>(acrylicId(), parse, equal));
+    owner = valid(type.parseCustom(1));
+    CHECK(owner->asCustom<ReadProbe>(type).has_value());
+    CHECK(!owner);
+}
+
 void publishedTables()
 {
     TypeRegistryBuilder builder;
@@ -313,4 +344,5 @@ int main()
     lifetime();
     callbackLifetime();
     comparisonLifetime();
+    readLifetime();
 }
