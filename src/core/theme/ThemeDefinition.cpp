@@ -114,18 +114,32 @@ DiagnosticId ThemeDiagnostics::duplicateToken()
 Result<ThemeDefinition> ThemeDefinition::create(const std::vector<Entry> &entries)
 {
     ThemeDefinition definition;
+    std::optional<Diagnostic> first;
+    QVector<Diagnostic> additional;
     for (const Entry &entry : entries)
     {
         if (!definition.m_entries.insert(entry).second)
         {
             const DiagnosticArgumentsCreationResult arguments =
                 DiagnosticArguments::create({{QStringLiteral("tokenId"), entry.first.toString()}});
-            return Result<ThemeDefinition>::failure(Diagnostic::create(ThemeDiagnostics::duplicateToken(),
-                                                                       DiagnosticSeverity::Error,
-                                                                       QStringLiteral("Duplicate token declaration."),
-                                                                       *arguments.valueOrNull())
-                                                        .value());
+            const Diagnostic conflict = Diagnostic::create(ThemeDiagnostics::duplicateToken(),
+                                                           DiagnosticSeverity::Error,
+                                                           QStringLiteral("Duplicate token declaration."),
+                                                           *arguments.valueOrNull())
+                                            .value();
+            if (first)
+            {
+                additional.append(conflict);
+            }
+            else
+            {
+                first = conflict;
+            }
         }
+    }
+    if (first)
+    {
+        return Result<ThemeDefinition>::failure(*first, additional);
     }
     return Result<ThemeDefinition>::success(definition);
 }
@@ -173,37 +187,45 @@ struct InputReports
     void collect(const Result<T> &result, quint64 index, const TokenId *token = nullptr, const TypeId *type = nullptr)
     {
         const Diagnostic *reason = result.failureReason();
-        const bool primary = reason && !m_failure;
         for (const Diagnostic &report : result.diagnostics())
         {
-            if (!primary || &report != reason)
+            if (&report == reason && !m_failure)
+            {
+                m_failure = report;
+            }
+            else
             {
                 m_others.append(report);
             }
+            if (reason && (&report == reason || report.severity() == DiagnosticSeverity::Error))
+            {
+                addLocation(report, index, token, type);
+            }
         }
-        if (!reason)
-        {
-            return;
-        }
-        if (primary)
-        {
-            m_failure = *reason;
-        }
+    }
+
+    void addLocation(const Diagnostic &reason, quint64 index, const TokenId *token, const TypeId *type)
+    {
         QVector<DiagnosticArgumentEntry> entries{{QStringLiteral("inputIndex"), index},
-                                                 {QStringLiteral("causeDomain"), reason->id().domain()},
-                                                 {QStringLiteral("causeCode"), reason->id().code()}};
+                                                 {QStringLiteral("causeDomain"), reason.id().domain()},
+                                                 {QStringLiteral("causeCode"), reason.id().code()}};
         if (token && type)
         {
             entries.append({QStringLiteral("tokenId"), token->toString()});
             entries.append({QStringLiteral("namespace"), type->nameSpace()});
             entries.append({QStringLiteral("localName"), type->localName()});
         }
-        else if (const DiagnosticArgumentValue *id = reason->arguments().find(QStringLiteral("tokenId")))
+        else if (const DiagnosticArgumentValue *id = reason.arguments().find(QStringLiteral("tokenId")))
         {
             if (const QString *name = id->getIf<QString>())
             {
                 entries.append({QStringLiteral("tokenId"), *name});
             }
+        }
+        // 同一标识可能在不同层产生不同值的错误，定位记录本身必须保留这次报告的参数。
+        for (const DiagnosticArgumentEntry &argument : reason.arguments())
+        {
+            entries.append({QStringLiteral("cause.") + argument.name(), argument.value()});
         }
         const DiagnosticArgumentsCreationResult args = DiagnosticArguments::create(entries);
         m_others.append(Diagnostic::create(ThemeDiagnostics::invalidInput(),

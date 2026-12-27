@@ -89,6 +89,29 @@ void selectedDuplicateDraft()
           purple);
 }
 
+void repeatedNamesInOneInput()
+{
+    const ThemeLayer::Entry accent{ACCENT, TokenDefinition::literal(7)};
+    const ThemeLayer::Entry radius{RADIUS, TokenDefinition::literal(8)};
+    const Result<ThemeDefinition> input = ThemeDefinition::create({accent, accent, radius, radius});
+    CHECK(!input.hasValue() && input.diagnostics().size() == 2);
+    const Composition result = EffectiveThemeDefinition::compose(ThemeDefinition::create({}), {input});
+    CHECK(!result.hasValue());
+    bool foundAccent = false;
+    bool foundRadius = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::invalidInput())
+        {
+            CHECK(argument<quint64>(report, QStringLiteral("inputIndex")) == 1);
+            const QString token = argument<QString>(report, QStringLiteral("tokenId"));
+            foundAccent |= token == ACCENT.toString();
+            foundRadius |= token == RADIUS.toString();
+        }
+    }
+    CHECK(foundAccent && foundRadius);
+}
+
 void independentFailures()
 {
     const ThemeLayer::Entry entry{ACCENT, TokenDefinition::literal(1)};
@@ -130,17 +153,22 @@ void independentFailures()
     CHECK(duplicateFound && colorFound && durationFound);
 }
 
+template <typename T> Result<ThemeDefinition> literalInput(const TypeId &type, const T &raw)
+{
+    return ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
+}
+
 void nativeLiterals()
 {
     const auto accept = [](const TypeId &type, const auto &raw)
     {
-        const Result<ThemeDefinition> input = ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
+        const Result<ThemeDefinition> input = literalInput(type, raw);
         const EffectiveThemeDefinition effective = valid(EffectiveThemeDefinition::compose(input));
         CHECK(effective.find(ACCENT).value().storageType() == typeid(raw));
     };
     const auto reject = [](const TypeId &type, const auto &raw, const DiagnosticId &expected)
     {
-        const Result<ThemeDefinition> input = ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
+        const Result<ThemeDefinition> input = literalInput(type, raw);
         const Composition result = EffectiveThemeDefinition::compose(input);
         CHECK(!result.hasValue() && result.failureReason()->id() == expected);
     };
@@ -181,7 +209,8 @@ void selectedRegistryRules()
     const EffectiveThemeDefinition unknown = valid(EffectiveThemeDefinition::compose(draft));
     const std::optional<TokenDefinition> original = unknown.find(BACKGROUND);
     CHECK(original && original->declaredType() == type);
-    CHECK(original->literalValue<AcrylicInput>().value().m_radius.value().pixels() == -1);
+    const std::optional<AcrylicInput> retained = original->literalValue<AcrylicInput>();
+    CHECK(retained && retained->m_radius && retained->m_radius->pixels() == -1);
     TypeRegistryBuilder partial;
     valid(partial.registerType(valid(partialAcrylicType())));
     const Composition rejected = EffectiveThemeDefinition::compose(draft, {correction}, partial.build());
@@ -197,6 +226,43 @@ void selectedRegistryRules()
     const Composition mismatch = EffectiveThemeDefinition::compose(wrong, {}, partial.build());
     CHECK(!mismatch.hasValue() && mismatch.failureReason()->id() == TypeDiagnostics::invalidInput());
     CHECK(EffectiveThemeDefinition::compose(draft).hasValue());
+}
+
+void repeatedErrorCodeAcrossLayers()
+{
+    const TypeId type = tests::acrylicId();
+    const Diagnostic refused = tests::acrylicError(QStringLiteral("Refused"));
+    const DiagnosticId error = refused.id();
+    const auto parse = [error](int number)
+    {
+        const DiagnosticArgumentsCreationResult details =
+            DiagnosticArguments::create({{QStringLiteral("inputIndex"), qint64{number}}});
+        return Result<int>::failure(
+            Diagnostic::create(
+                error, DiagnosticSeverity::Error, QStringLiteral("Number rejected."), *details.valueOrNull())
+                .value());
+    };
+    TypeRegistryBuilder builder;
+    valid(builder.registerType(valid(DesignType::custom<int, int>(type, parse, std::equal_to<int>{}))));
+    const Result<ThemeLayer> first = ThemeLayer::create({{RADIUS, TokenDefinition::literal(17, type)}});
+    const Result<ThemeLayer> second = ThemeLayer::create({{RADIUS, TokenDefinition::literal(31, type)}});
+    const Composition result =
+        EffectiveThemeDefinition::compose(ThemeDefinition::create({}), {first, second}, builder.build());
+    CHECK(!result.hasValue() && result.failureReason()->id() == error);
+    bool firstLocated = false;
+    bool secondLocated = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::invalidInput())
+        {
+            const quint64 index = argument<quint64>(report, QStringLiteral("inputIndex"));
+            const qint64 number = argument<qint64>(report, QStringLiteral("cause.inputIndex"));
+            CHECK(argument<QString>(report, QStringLiteral("tokenId")) == RADIUS.toString());
+            firstLocated |= index == 1 && number == 17;
+            secondLocated |= index == 2 && number == 31;
+        }
+    }
+    CHECK(firstLocated && secondLocated);
 }
 
 void reentrantValidation()
@@ -238,8 +304,9 @@ void reentrantValidation()
     int warnings = 0;
     for (const Diagnostic &report : result.diagnostics())
     {
-        if (report.message() == extra.message())
+        if (report.id() == extra.id() && report.severity() == DiagnosticSeverity::Warning)
         {
+            CHECK(report.message() == extra.message());
             ++warnings;
         }
     }
@@ -262,8 +329,10 @@ int main()
 {
     invalidDimensionBeforeRetyping();
     selectedDuplicateDraft();
+    repeatedNamesInOneInput();
     independentFailures();
     nativeLiterals();
     selectedRegistryRules();
+    repeatedErrorCodeAcrossLayers();
     reentrantValidation();
 }

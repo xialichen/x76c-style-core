@@ -183,7 +183,7 @@ if (preview.hasValue())
 
 只检查所选输入中显式声明已知类型的字面值。`Color` 接受已构造的颜色、`QString` 格式的 `#RRGGBB`、8 位 `ColorInput<ColorInteger>`、归一化 `ColorInput<long double>` 和 `ColorInput<ColorRatio>`；16 位分量先用 `Color::from16Bit()` 构造。`Dimension` 和 `Duration` 分别接受同种设计值，以及 `double`、至多 64 位的非布尔整数或 `BinaryInput`，单位分别是逻辑像素和毫秒。检查不改写原始值。
 
-任何输入失败都不交付有效定义。用 `failureReason()` 读取原始主因，遍历 `diagnostics()` 查看原诊断和 `ThemeDiagnostics::invalidInput()` 定位信息：`inputIndex` 为 0 表示基础定义，层从 1 开始；`tokenId` 是完整标识，字面值错误另有 `namespace`、`localName`。`causeDomain` 和 `causeCode` 指明原失败种类，不依赖排列顺序。
+任何输入失败都不交付有效定义。用 `failureReason()` 读取原始主因，遍历 `diagnostics()` 查看原诊断和 `ThemeDiagnostics::invalidInput()` 定位信息：`inputIndex` 为 0 表示基础定义，层从 1 开始；`tokenId` 是完整标识，字面值错误另有 `namespace`、`localName`。`causeDomain` 和 `causeCode` 指明原失败种类。定位记录把原诊断的参数按原类型保存在 `cause.` 加原名的键下，例如 `cause.radius`，不需要按排列顺序配对。
 
 全部通过后，同名项由后层整体替换，保留未知类型和引用，不求值引用或执行专用合并。更换层序或取消选择时重新调用即可，原输入和此前的结果不变。见[层序组合](docs/validation/build.md#主题层序组合的独立验收)和[已选输入检查](docs/validation/build.md#已选输入检查的独立验收)。
 

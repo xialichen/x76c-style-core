@@ -39,6 +39,7 @@ namespace ThemeDiagnostics
 /**
  * 已选输入的失败位置。必需参数 inputIndex（quint64）为基础定义 0 或从 1 开始的层序号，
  * causeDomain、causeCode（QString）标明原失败原因的诊断域和码。
+ * 本次原诊断的各参数以 cause. 加原名提供，值和类型不变，可直接按输入位置区分同码问题。
  * 字面值失败另含 tokenId、namespace、localName（QString），分别为完整 Token 标识和类型标识的两个字段。
  * 构造失败时仅在原失败原因提供 QString 类型的 tokenId 时附带该标识。
  */
