@@ -197,6 +197,8 @@ if (created.hasValue())
 
 动态输入可用 `set(QString, std::optional<TokenDefinition>)`、`remove(QString)` 或 `setReference(TokenId, QString)`。非法标识、缺失定义和非法引用目标不会被跳过，`apply()` 返回[结构化诊断](docs/design/diagnostics.md#补丁操作错误)，目标保留此前成功的编辑。见[主题补丁验收](docs/validation/build.md#主题补丁的独立验收)。
 
+`apply()` 成功只表示草稿已接受这次编辑。例如，声明为 `Color` 的 `"not-a-color"` 可以写入，但随后调用 `EffectiveThemeDefinition::compose()` 会失败，即使上层提供了合法覆盖。草稿不会回滚，另用一份补丁只修正错误项即可重试。编辑和组合都不会提交主题、写文件或改变外观。见[草稿验收](docs/validation/build.md#主题草稿的独立验收)。
+
 ## 按指定层序组合主题
 
 同一头文件提供 `EffectiveThemeDefinition::compose()`。显式传入基础定义，可以为空；省略层列表时只用基础定义。以下 `base`、`brand` 和 `user` 是已创建的定义和层，调用期间须保持有效。
