@@ -131,4 +131,4 @@ Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加
 
 [施工工单 #11](https://github.com/xialichen/x76c-style-core/issues/11) 使用[独立事件进程](../../tests/core/TokenIdQueueTest.cpp)。启用核心测试后，运行 `ctest -R TokenId.Qt5QueuedDelivery -C Debug --output-on-failure`（Release 替换配置名）。只有这个用例注册自己的载体并使用 `QCoreApplication`；独立源码宿主仍无需应用对象。Qt 6 不生成该测试目标。
 
-Windows Qt 5.15.2 和 Linux Qt 5.15.16 均通过 Debug、Release。同步连接对照会在处理队列前被检出。实际队列连接在发送方局部副本销毁后交付一次 `color.primary`，投递前后都查不到独立的 `TokenId` 元类型。
+Windows x64（MSVC 19.44，Qt 5.15.2）和 Ubuntu 24.04 x64（WSL2，GCC 13.3，Qt 5.15.16）均以 C++17 通过 Debug、Release。同步连接对照会在处理队列前被检出。实际队列连接在发送方局部副本销毁后交付一次 `color.primary`，投递前后都查不到独立的 `TokenId` 元类型。
