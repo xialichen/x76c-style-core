@@ -121,6 +121,8 @@ if (id.hasValue())
 2.  创建 `TypeRegistryBuilder builder`，向 `builder.registerType()` 传入成功创建的定义。检查注册结果后用 `builder.build()` 取得只读表。复制表即可共享；默认构造的 `TypeRegistry` 仍只有内置类型。
 3.  通过 `find(id)` 取得定义 `type`，调用 `type.parseCustom(input)`。对成功的 `DesignValue` 调用 `asCustom<AcrylicMaterial>(type)` 取得副本。独立创建的同名定义不能互读；要共享身份就复制原定义。
 
+同一构建器中，即使再次提交同一定义，`registerType()` 也会拒绝并保留原定义。自定义类型不能占用内置标识。可从 `TypeDiagnostics::duplicateId()` 对应的[诊断参数](docs/design/diagnostics.md#设计类型注册冲突)取得冲突的两个字段，随后继续注册其他类型。要让两份表中的值可互读和比较，请把同一个 `DesignType` 分别交给两个构建器；用相同的名称、C++ 类型和回调重新调用 `custom()` 会创建独立身份。
+
 回调须可安全并发调用，交付的值不能借用临时输入或依赖 GUI 资源。见[线程安全与依赖生命周期](docs/architecture/token-system.md#设计类型的线程安全契约)和[独立验收](docs/validation/build.md#自定义设计类型的独立验收)。
 
 ## 提交一条诊断的参数

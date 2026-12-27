@@ -1,5 +1,7 @@
 #include <x76c/style/TypeRegistry.h>
 
+#include <x76c/style/DiagnosticArguments.h>
+
 #include <vector>
 
 namespace x76c::style
@@ -73,10 +75,16 @@ DiagnosticId TypeDiagnostics::duplicateId()
 
 Result<DesignType> TypeRegistryBuilder::registerType(const DesignType &definition)
 {
-    if (m_table.m_data->find(definition.id()))
+    const TypeId id = definition.id();
+    if (m_table.m_data->find(id))
     {
-        return Result<DesignType>::failure(
-            error(TypeDiagnostics::duplicateId(), QStringLiteral("Duplicate design type identifier.")));
+        const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(
+            {{QStringLiteral("namespace"), id.nameSpace()}, {QStringLiteral("localName"), id.localName()}});
+        return Result<DesignType>::failure(Diagnostic::create(TypeDiagnostics::duplicateId(),
+                                                              DiagnosticSeverity::Error,
+                                                              QStringLiteral("Duplicate design type identifier."),
+                                                              *arguments.valueOrNull())
+                                               .value());
     }
     const Result<DesignType> added = Result<DesignType>::success(definition);
     const auto data = std::make_shared<TypeRegistry::Data>(*m_table.m_data);
