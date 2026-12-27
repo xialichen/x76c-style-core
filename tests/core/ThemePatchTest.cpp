@@ -174,6 +174,7 @@ void preserveFailuresAcrossBatches()
     const Result<PatchChange> result =
         ThemePatch::batch({ThemePatch::set(ACCENT, TokenDefinition::literal(BLUE)), invalid}).apply(&base);
     CHECK(!result.hasValue() && !base.find(ACCENT));
+    CHECK(result.failureReason() && result.failureReason()->id() == ThemeDiagnostics::invalidPatchToken());
     bool missing = false;
     bool located = false;
     for (const Diagnostic &report : result.diagnostics())
@@ -494,36 +495,40 @@ struct UnreliableInput
     bool m_throws;
 };
 
+struct StoredCopyFailure
+{
+};
+
+struct ThrowOnRead
+{
+    ThrowOnRead() = default;
+
+    ThrowOnRead(const ThrowOnRead &other) : m_stored(true)
+    {
+        if (other.m_stored)
+        {
+            throw StoredCopyFailure{};
+        }
+    }
+
+    bool m_stored = false;
+};
+
 void keepBatchAcrossReadException()
 {
-    struct Input
-    {
-        Input() = default;
-
-        Input(const Input &other) : m_stored(true)
-        {
-            if (other.m_stored)
-            {
-                throw std::runtime_error("Cannot copy stored input");
-            }
-        }
-
-        bool m_stored = false;
-    };
-
     ThemeDefinition base = valid(ThemeDefinition::create({{DELAY, TokenDefinition::literal(150)}}));
-    const ThemePatch patch =
-        ThemePatch::batch({ThemePatch::remove(DELAY), ThemePatch::set(MATERIAL, TokenDefinition::literal(Input{}))});
+    const ThemePatch patch = ThemePatch::batch(
+        {ThemePatch::remove(DELAY), ThemePatch::set(MATERIAL, TokenDefinition::literal(ThrowOnRead{}))});
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
     try
     {
-        (void)base.find(MATERIAL).value().literalValue<Input>();
+        (void)base.find(MATERIAL).value().literalValue<ThrowOnRead>();
         CHECK(false);
     }
-    catch (const std::runtime_error &)
+    catch (const StoredCopyFailure &)
     {
     }
-    CHECK(!base.find(DELAY) && base.find(MATERIAL).value().storageType() == typeid(Input));
+    CHECK(!base.find(DELAY) && base.find(MATERIAL).value().storageType() == typeid(ThrowOnRead));
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
 }
 
@@ -692,40 +697,21 @@ void rejectMissingTarget()
 
 void preserveRawLiteralAcrossReadFailure()
 {
-    struct CopyFailure
-    {
-    };
-
-    struct Input
-    {
-        Input() = default;
-
-        Input(const Input &other) : m_stored(true)
-        {
-            if (other.m_stored)
-            {
-                throw CopyFailure{};
-            }
-        }
-
-        bool m_stored = false;
-    };
-
     // 原生 TokenId 字面值不是引用；编辑另一项也不应尝试复制扩展载荷。
-    const ThemePatch paint = ThemePatch::set(ACCENT, TokenDefinition::literal(Input{}));
+    const ThemePatch paint = ThemePatch::set(ACCENT, TokenDefinition::literal(ThrowOnRead{}));
     ThemeLayer user = valid(ThemeLayer::create({}));
     CHECK(valid(paint.apply(&user)) == PatchChange::Changed);
     try
     {
-        (void)user.find(ACCENT).value().literalValue<Input>();
+        (void)user.find(ACCENT).value().literalValue<ThrowOnRead>();
         CHECK(false);
     }
-    catch (const CopyFailure &)
+    catch (const StoredCopyFailure &)
     {
     }
     const ThemePatch label = ThemePatch::set(BACKGROUND, TokenDefinition::literal(ACCENT));
     CHECK(valid(label.apply(&user)) == PatchChange::Changed);
-    CHECK(user.find(ACCENT).value().storageType() == typeid(Input));
+    CHECK(user.find(ACCENT).value().storageType() == typeid(ThrowOnRead));
     const TokenDefinition item = user.find(BACKGROUND).value();
     CHECK(!item.referenceTarget() && item.literalValue<TokenId>() == ACCENT);
 }
