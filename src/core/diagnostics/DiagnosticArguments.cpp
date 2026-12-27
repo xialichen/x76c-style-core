@@ -61,14 +61,14 @@ template <typename Batch> DiagnosticArgumentsCreationResult DiagnosticArguments:
     using Error = DiagnosticArgumentsCreationError;
     using Result = DiagnosticArgumentsCreationResult;
     // Qt 5 的连续数据受 int 字节数限制，Qt 6 用 qsizetype。仅检查确定的上界，不试分配探测容量。
-    constexpr quint64 byteLimit = (std::numeric_limits<Count>::max)();
-    constexpr quint64 capacity = byteLimit / sizeof(DiagnosticArgumentEntry);
 #ifdef X76C_DIAGNOSTIC_STORAGE_TEST
-    static_assert(diagnosticProbe::MAX_ENTRIES <= capacity);
-    constexpr quint64 limit = diagnosticProbe::MAX_ENTRIES;
+    constexpr quint64 byteLimit = (diagnosticProbe::MAX_ENTRIES + 1) * sizeof(DiagnosticArgumentEntry);
 #else
-    constexpr quint64 limit = capacity;
+    constexpr quint64 byteLimit = (std::numeric_limits<Count>::max)();
 #endif
+    // 两条 x64 基线都要在同一块内存中容纳管理信息和对齐开销。
+    // 按一个完整条目留出空间，不引入 Qt 私有头文件或独立业务限额。
+    constexpr quint64 limit = byteLimit / sizeof(DiagnosticArgumentEntry) - 1;
     const quint64 count = static_cast<quint64>(entries.size());
     if (count > limit)
     {
@@ -110,7 +110,7 @@ DiagnosticArgumentsCreationResult &DiagnosticArgumentsCreationResult::operator=(
 {
     // 分支切换时不在旧结果上复制容器。先准备完整副本，再用不抛出的构造和交换提交。
     auto candidate = prepareReplacement(other.m_result);
-    if (auto *arguments = std::get_if<DiagnosticArguments>(&candidate))
+    if (DiagnosticArguments *arguments = std::get_if<DiagnosticArguments>(&candidate))
     {
         static_assert(std::is_nothrow_default_constructible_v<DiagnosticArguments>);
         static_assert(noexcept(arguments->m_entries.swap(arguments->m_entries)));
