@@ -371,3 +371,14 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Patch$' --output-on-
 对照 [PATCH-26](scenarios.md#补丁应用与草稿校验) 的编辑部分和 [PATCH-34～36](scenarios.md#原始定义相等性与补丁结果)，核对未知材质的独立等值输入、嵌套字段修改、组合及编辑其他项后的完整保留。另验顶层对象、数组和 QJsonValue 及其存储类型切换、数值精度、嵌套 NaN 和不可比较或比较不可靠的扩展载荷。未知类型的实际依赖随 SPEC-03 联验，快照另验。
 
 对照 [PATCH-09～11](scenarios.md#补丁的目标与冲突)、[PATCH-16～18](scenarios.md#补丁应用与草稿校验) 和 [PATCH-37～39](scenarios.md#原始定义相等性与补丁结果)，排列操作检查冲突、结构错误、诊断定位和失败后目标不变。另验完整标识独立、混合提交与重放、未知和不可比较输入、空补丁与无效目标。
+
+## 主题草稿的独立验收
+
+[施工工单 #34](https://github.com/xialichen/x76c-style-core/issues/34) 的[独立宿主](../../tests/core/ThemeDraftTest.cpp)只链接 `X76C::StyleCore`，通过 [`ThemePatch::apply()` 和 `EffectiveThemeDefinition::compose()`](../../src/core/include/x76c/style/ThemeDefinition.h) 分别核对编辑与组合结果，无需 Widgets、应用对象、文件或已有快照。
+
+```sh
+cmake --build build/core --config Debug --target X76CThemeDraftTest
+ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Draft$' --output-on-failure
+```
+
+对照 [PATCH-20～25](scenarios.md#补丁应用与草稿校验)，检查非法颜色在覆盖前被定位、失败无有效定义且不回滚草稿、单项修正后重试及旧结果保留。逐步切换引用、形成循环、移除必需项和显式改型时只核对原始定义与有效主题定义。引用解析、依赖、契约判定和候选快照留待 SPEC-03 联验。
