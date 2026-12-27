@@ -287,14 +287,14 @@ std::optional<DesignType> mergeType(const TokenDefinition &lower,
     {
         return std::nullopt;
     }
-    const Result<DesignType> first = registry.find(*from);
-    const Result<DesignType> second = registry.find(*to);
-    if (!first.hasValue() || !second.hasValue() || !first.value().sameIdentity(second.value()) ||
-        !second.value().hasMergePolicy())
+    const Result<DesignType> lowerType = registry.find(*from);
+    const Result<DesignType> upperType = registry.find(*to);
+    if (!lowerType.hasValue() || !upperType.hasValue() || !lowerType.value().sameIdentity(upperType.value()) ||
+        !upperType.value().hasMergePolicy())
     {
         return std::nullopt;
     }
-    return second.value();
+    return upperType.value();
 }
 
 struct InputPosition
