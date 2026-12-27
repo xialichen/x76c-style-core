@@ -382,3 +382,40 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Draft$' --output-on-
 ```
 
 对照 [PATCH-20～25](scenarios.md#补丁应用与草稿校验)，检查非法颜色在覆盖前被定位、失败无有效定义且不回滚草稿、单项修正后重试及旧结果保留。逐步切换引用、形成循环、移除必需项和显式改型时只核对原始定义与有效主题定义。引用解析、依赖、契约判定和候选快照留待 SPEC-03 联验。
+
+## 主题补丁宿主的源码与迁移安装包验收
+
+[施工工单 #35](https://github.com/xialichen/x76c-style-core/issues/35) 的 [ThemePatchHost](../../tests/integration/ThemePatchHost/) 是独立 C++17 工程，不随仓库根工程构建。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`。按[必验环境](#必验环境)分别使用干净目录，以下从仓库根目录执行，使用单配置 Release。`QT_PREFIX` 指向所选 Qt 套件，`STYLE_PREFIX` 指向按[安装包消费](#tokenid-安装包消费)迁移后的匹配前缀。Windows 动态库的 `PATH` 设置同该节；源码验证时不要引入已安装的 StyleCore。
+
+```sh
+# 源码：add_subdirectory
+cmake -S tests/integration/ThemePatchHost -B build/patch-source -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/patch-source --target ThemePatchHost
+(cd build/patch-source && ctest -V -R '^ThemePatch\.SourceHost$')
+
+# 安装包：只复制宿主，用 find_package 接入
+consumer=$(mktemp -d)
+cp -R tests/integration/ThemePatchHost "$consumer/src"
+cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+    -DTHEME_PATCH_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build "$consumer/build" --target ThemePatchHost
+(cd "$consumer/build" && ctest -V -R '^ThemePatch\.InstalledHost$')
+```
+
+多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。检查包消费的编译、链接和运行路径不依赖仓库、原构建目录或迁移前的前缀。宿主不创建应用对象，不提交主题、不保存配置、不改变应用外观。
+
+对照 [PATCH-13、15](scenarios.md#补丁的目标与冲突)和[等值修改后的跟随关系](scenarios.md#等值修改后的跟随关系)，核对预览与用户层独立写入、同色新增与重复写入、固定背景与移除后恢复的引用。取消选择所有层后，基础主题仍为蓝色强调色和背景引用，两层各自保留编辑。这里只读原始定义和有效主题定义；引用求值、旧快照及空变更集留待 SPEC-03、04 联验。
+
+### SPEC-02 独立宿主实测
+
+在 [SPEC-02 独立施工验证](spec-02-runs.md) 的四组环境中，新宿主 `ThemePatchHost` 从源码接入，Debug 和 Release 均通过，共 8 次。它与逐票回归中的 `TokenIdHost` 分开计数。
+
+将安装目录改名，再在源码树外使用同一份补丁宿主工程通过 `find_package()` 接入。每个安装包还运行标识宿主和自定义材质程序。三个程序均通过，编译及链接检查未见 Widgets 依赖；包消费者不引用项目源码路径。
+
+| 安装包构建方式 | 每组环境组合 | 迁移包数 | 外部程序通过次数 |
+| --- | --- | ---: | ---: |
+| Ninja Multi-Config | Debug 和 Release，各含动态、静态 | 16 | 48 |
+| CMake 3.16.8，Windows NMake、Linux Unix Makefiles | Release，动态、静态 | 8 | 24 |
+
+验收检查 `button.background` 的字面值或引用目标及 `accent` 的当前定义，不将原始引用当成已解析颜色，不在此处判定快照差异。
