@@ -1,0 +1,15 @@
+#include <x76c/style/TokenId.h>
+
+namespace
+{
+// 合法对照和所有反例共用相同声明，唯一变化是传给宏的实参。
+[[maybe_unused]] constexpr char NAMED_ARRAY[] = "accent";
+[[maybe_unused]] const char *namedPointer = "accent";
+[[maybe_unused]] const QString NAMED_TEXT = QStringLiteral("accent");
+[[maybe_unused]] const QByteArray NAMED_BYTES = QByteArrayLiteral("accent");
+[[maybe_unused]] constexpr char UNTERMINATED[] = {'a', '!'};
+
+// 非字面量由编译器拒绝。用独立的诊断位置标记调用点，不匹配本地化的报错文字。
+#line 1 "TokenIdMacroArgument"
+[[maybe_unused]] const x76c::style::TokenId ID = X76C_TOKEN_ID(@input@);
+} // namespace

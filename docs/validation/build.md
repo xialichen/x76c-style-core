@@ -100,6 +100,6 @@ ctest --test-dir build/core -C Debug --output-on-failure
 | Windows x64，MSVC 19.44，CMake 3.30.0-rc4 | 5.15.2、6.5.3（分别构建） | 两套均通过 Debug、Release |
 | Ubuntu 24.04 x64（WSL2），GCC 13.3，CMake 3.28.3 | 5.15.16、6.5.3（分别构建） | 两套均通过 Debug、Release |
 
-四组均使用 C++17 和不含 Widgets 开发组件的独立 Qt 目录，保留 Core、Gui 及其必需依赖（Linux Qt 6.5.3 的 Gui 还要求套件中的 DBus）。每个配置运行一次宿主、一次合法标识与值语义对照，再分别编译八个非法字面量和四类非字面量反例。反例只编译不链接，并检查失败原因。核对 Release 定义了 `NDEBUG`，核心与宿主的编译、链接和二进制依赖均不含 Widgets。
+四组均使用 C++17 和不含 Widgets 开发组件的独立 Qt 目录，保留 Core、Gui 及其必需依赖（Linux Qt 6.5.3 的 Gui 还要求套件中的 DBus）。每个配置运行一次宿主、一次合法标识与值语义对照，再分别编译八个非法字面量、四类变量和两个条件表达式反例。合法对照与反例共用同一份声明。反例只编译不链接，分别检查校验断言或宏调用处的诊断。核对 Release 定义了 `NDEBUG`，核心与宿主的编译、链接和二进制依赖均不含 Widgets。
 
 另在 Linux Qt 5.15.16 验证：C++20 宿主保留原标准；C++14 宿主中只有链接核心的消费目标和核心提升到 C++17。宿主的 `BUILD_SHARED_LIBS` 与核心链接形式可相反。本次记录不覆盖安装包、动态解析或完整路径 A。

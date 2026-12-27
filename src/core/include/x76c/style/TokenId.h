@@ -16,7 +16,10 @@ namespace detail
 struct TokenIdLiteral;
 } // namespace detail
 
-/** 区分大小写的完整 Token 标识。标识合法不代表已有对应的定义。 */
+/**
+ * 区分大小写的完整 Token 标识。标识合法不代表已有对应的定义。
+ * 复制或移动后，源和目标均保留源标识的原始名称。自移动赋值也不改变名称。
+ */
 class X76C_STYLECORE_EXPORT TokenId final
 {
 public:
@@ -41,7 +44,7 @@ namespace detail
 {
 template <std::size_t N> constexpr bool isValidTokenIdLiteral(const char (&name)[N])
 {
-    if (N - 1 > static_cast<std::size_t>((std::numeric_limits<QByteArray::size_type>::max)()))
+    if (name[N - 1] != '\0' || N - 1 > static_cast<std::size_t>((std::numeric_limits<QByteArray::size_type>::max)()))
     {
         return false;
     }
@@ -73,9 +76,8 @@ template <std::size_t N> constexpr bool isValidTokenIdLiteral(const char (&name)
 
 struct TokenIdLiteral
 {
-    template <typename Literal> static TokenId make(Literal literal)
+    template <const auto &name> static TokenId make()
     {
-        constexpr const auto &name = literal();
         static_assert(isValidTokenIdLiteral(name), "X76C_TOKEN_ID: invalid literal");
         return TokenId(name, static_cast<QByteArray::size_type>(sizeof(name) - 1));
     }
@@ -85,8 +87,13 @@ struct TokenIdLiteral
 
 /**
  * 编译期检查非空的 ASCII 点分段名称，按值生成 TokenId。分段只允许字母、数字、下划线和连字符。
- * 通过相邻字面量拼接排除变量，保留数组长度以检查显式写入的零字节。
+ * 只接受直接初始化字符数组的字符串字面量。显式写入的零字节也参与检查。
  */
-#define X76C_TOKEN_ID(text) ::x76c::style::detail::TokenIdLiteral::make([]() -> decltype(auto) { return "" text ""; })
+#define X76C_TOKEN_ID(text)                                                                                            \
+    []                                                                                                                 \
+    {                                                                                                                  \
+        static constexpr char tokenIdName[] = {"" text ""};                                                            \
+        return ::x76c::style::detail::TokenIdLiteral::make<tokenIdName>();                                             \
+    }()
 
 #endif // X76C_STYLE_TOKEN_ID_H
