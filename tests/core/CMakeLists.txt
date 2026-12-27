@@ -1,12 +1,16 @@
+function(core_test target testName)
+    add_executable(${target} ${ARGN})
+    target_link_libraries(${target} PRIVATE X76C::StyleCore)
+    if(WIN32 AND X76C_STYLECORE_BUILD_SHARED)
+        # 测试程序与 DLL 位于同一目录，无需在宿主上调整 StyleCore 的搜索路径。
+        set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:X76CStyleCore>")
+    endif()
+    add_test(NAME ${testName} COMMAND ${target})
+endfunction()
+
 set(input [["accent"]])
 configure_file(TokenIdArgument.cpp.in TokenIdControl.cpp @ONLY)
-add_executable(X76CTokenIdTest TokenIdTest.cpp "${CMAKE_CURRENT_BINARY_DIR}/TokenIdControl.cpp")
-target_link_libraries(X76CTokenIdTest PRIVATE X76C::StyleCore)
-if(WIN32 AND X76C_STYLECORE_BUILD_SHARED)
-    # 测试程序与 DLL 位于同一目录，无需在宿主上调整 StyleCore 的搜索路径。
-    set_target_properties(X76CTokenIdTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:X76CStyleCore>")
-endif()
-add_test(NAME TokenId.Valid COMMAND X76CTokenIdTest)
+core_test(X76CTokenIdTest TokenId.Valid TokenIdTest.cpp "${CMAKE_CURRENT_BINARY_DIR}/TokenIdControl.cpp")
 set_tests_properties(TokenId.Valid PROPERTIES FIXTURES_SETUP ValidTokenId)
 
 function(reject_token_id caseName input)
@@ -47,11 +51,35 @@ reject_token_id(Unterminated [["x" ? UNTERMINATED : "b"]] NON_LITERAL)
 if(X76CStyleCore_QtMajor EQUAL 5)
     # 仅载体用例需要 moc 和事件循环，不改变核心库及源码宿主的接入要求。
     find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Core)
-    add_executable(X76CTokenIdQueueTest TokenIdQueueTest.cpp)
+    core_test(X76CTokenIdQueueTest TokenId.Qt5QueuedDelivery TokenIdQueueTest.cpp)
     set_target_properties(X76CTokenIdQueueTest PROPERTIES AUTOMOC ON)
-    target_link_libraries(X76CTokenIdQueueTest PRIVATE X76C::StyleCore)
-    if(WIN32 AND X76C_STYLECORE_BUILD_SHARED)
-        set_target_properties(X76CTokenIdQueueTest PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:X76CStyleCore>")
+else()
+    find_package(Qt6 6.5 CONFIG REQUIRED COMPONENTS Core)
+endif()
+
+core_test(X76CDiagnosticArgumentsTest DiagnosticArguments.Extension DiagnosticArgumentsTest.cpp)
+
+# 私有检查单独编译同一份实现，模拟边界不进入核心库或扩展测试。
+add_executable(X76CDiagnosticStorageTest DiagnosticStorageTest.cpp
+    "${PROJECT_SOURCE_DIR}/src/core/diagnostics/DiagnosticArguments.cpp")
+target_compile_features(X76CDiagnosticStorageTest PRIVATE cxx_std_17)
+target_compile_definitions(X76CDiagnosticStorageTest PRIVATE X76C_STYLECORE_STATIC X76C_DIAGNOSTIC_STORAGE_TEST)
+target_include_directories(X76CDiagnosticStorageTest PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/core/include" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(X76CDiagnosticStorageTest PRIVATE Qt${X76CStyleCore_QtMajor}::Core)
+add_test(NAME DiagnosticArguments.Storage COMMAND X76CDiagnosticStorageTest)
+
+if(MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_library(X76CDiagnosticDiscard OBJECT EXCLUDE_FROM_ALL DiagnosticDiscard.cpp)
+    set_target_properties(X76CDiagnosticDiscard PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    target_link_libraries(X76CDiagnosticDiscard PRIVATE X76C::StyleCore)
+    if(MSVC)
+        target_compile_options(X76CDiagnosticDiscard PRIVATE /we4834)
+    else()
+        target_compile_options(X76CDiagnosticDiscard PRIVATE -Werror=unused-result)
     endif()
-    add_test(NAME TokenId.Qt5QueuedDelivery COMMAND X76CTokenIdQueueTest)
+    add_test(NAME DiagnosticArguments.Nodiscard
+        COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckDiagnosticDiscard.cmake"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    set_tests_properties(DiagnosticArguments.Nodiscard PROPERTIES RESOURCE_LOCK X76CBuildTree)
 endif()

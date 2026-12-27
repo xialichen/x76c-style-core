@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称。动态解析和主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，或独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)。动态解析和主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -26,6 +26,21 @@ const QByteArray bytes = id.toByteArray();
 ```
 
 标识区分大小写。点号分隔的每一段必须非空，只能含 ASCII 字母、数字、下划线和连字符。宏只接受字符串字面量，`"color..primary"` 等非法输入在编译期被拒绝。使用这一能力不需要 Widgets 或应用对象。见[独立宿主](tests/integration/TokenIdHost/)和[构建与验证步骤](docs/validation/build.md#tokenid-首次源码接入)。
+
+## 提交一条诊断的参数
+
+扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。
+
+```cpp
+#include <x76c/style/DiagnosticArguments.h>
+
+const auto result = x76c::style::DiagnosticArguments::create({
+    {QStringLiteral("material"), QStringLiteral("Acrylic")},
+    {QStringLiteral("radius"), -0.5}
+});
+```
+
+成功时从 `result.valueOrNull()` 借用集合，用范围 `for` 枚举，或先 `find(QStringLiteral("radius"))` 再 `getIf<double>()`。前者返回空指针表示缺少名称，后者返回空指针表示类型不符。失败时从 `result.errorOrNull()` 读取 `code()` 和从零开始的 `inputIndex()`，修正后重新提交。保留具名结果供借用，赋值、移动或销毁后不再使用旧借用。见[支持的类型和批量入口](docs/design/diagnostic-arguments.md)及[扩展验收](docs/validation/build.md#诊断参数验收)。
 
 ## 为什么需要它
 

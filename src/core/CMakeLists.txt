@@ -19,7 +19,10 @@ set_target_properties(X76CStyleCore PROPERTIES
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
 )
-target_sources(X76CStyleCore PRIVATE tokens/TokenId.cpp)
+target_sources(X76CStyleCore PRIVATE
+    diagnostics/DiagnosticArguments.cpp
+    tokens/TokenId.cpp
+)
 target_compile_features(X76CStyleCore PUBLIC cxx_std_17)
 target_include_directories(X76CStyleCore PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_link_libraries(X76CStyleCore PUBLIC Qt${X76CStyleCore_QtMajor}::Core Qt${X76CStyleCore_QtMajor}::Gui)

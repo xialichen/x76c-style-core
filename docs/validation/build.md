@@ -132,3 +132,18 @@ Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加
 [施工工单 #11](https://github.com/xialichen/x76c-style-core/issues/11) 使用[独立事件进程](../../tests/core/TokenIdQueueTest.cpp)。启用核心测试后，运行 `ctest -R TokenId.Qt5QueuedDelivery -C Debug --output-on-failure`（Release 替换配置名）。只有这个用例注册自己的载体并使用 `QCoreApplication`；独立源码宿主仍无需应用对象。Qt 6 不生成该测试目标。
 
 Windows x64（MSVC 19.44，Qt 5.15.2）和 Ubuntu 24.04 x64（WSL2，GCC 13.3，Qt 5.15.16）均以 C++17 通过 Debug、Release。同步连接对照会在处理队列前被检出。实际队列连接在发送方局部副本销毁后交付一次 `color.primary`，投递前后都查不到独立的 `TokenId` 元类型。
+
+## 诊断参数验收
+
+[施工工单 #12](https://github.com/xialichen/x76c-style-core/issues/12) 对照[参数值](api.md#参数值的构造与读取)和[集合及创建结果](api.md#参数集合与创建结果)。按[核心测试配置](#tokenid-首次源码接入)启用 `X76C_STYLECORE_BUILD_TESTS` 后，可单独执行以下检查。各 Qt 套件使用各自的目录，Release 替换配置名。
+
+```sh
+cmake --build build/core --config Debug --target X76CDiagnosticArgumentsTest X76CDiagnosticStorageTest
+ctest --test-dir build/core -C Debug -R '^DiagnosticArguments[.]' --output-on-failure
+```
+
+-   `Extension`：[独立扩展](../../tests/core/DiagnosticArgumentsTest.cpp)只链接 `X76C::StyleCore`，核对七种类型、编译期拒绝、两种批量入口、严格读取、遍历、输入隔离和移动保源。
+-   `Nodiscard`：单独编译丢弃返回值的反例，仅对该目标把相关警告提升为错误，逐项核对两个创建重载、三个结果接口、计数与遍历接口的编译诊断。
+-   `Storage`：[私有检查](../../tests/core/DiagnosticStorageTest.cpp)单独编译同一实现，模拟上限 3，检查读取副本不分离，并在候选准备后、替换前注入异常，核对源、目标和重试。模拟不影响核心库，不代表实际分配失败。
+
+具体内置诊断的必需参数、域识别和强类型读取随相应诊断联合验证。
