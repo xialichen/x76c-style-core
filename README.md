@@ -189,6 +189,8 @@ if (created.hasValue())
 
 字面值须原生类型和内容均相同。可直接比较整数、浮点数、`QString`、`QByteArray`、`TokenId`、三个内置设计值及其支持的 `BinaryInput` 和 `ColorInput` 原始字段。文本和字节区分 null 与非 null 空值，浮点数区分正负零。无法确认相等时（如 NaN 或未支持的扩展载荷），保留新定义并返回 `Changed`。
 
+没有类型实现时，也可用 `QJsonObject` 保存未知类型的字面值。补丁按字段名、数组顺序及 Qt 实际保留的 JSON 值类型和内容比较，不序列化。若输入在构造时已损失精度（如 Qt 5 中的部分大整数），编辑器无法恢复区别。其他未支持的载荷即使定义了 `operator==` 也不调用它。
+
 `remove()` 只查指定目标，缺项成功且无修改。空指针与空层不同：`apply(nullptr)` 失败，可通过 `failureReason()` 读取[无效目标诊断](docs/design/diagnostics.md#无效补丁目标)。批量编辑尚未提供。见[单项补丁验收](docs/validation/build.md#单项主题补丁的独立验收)。
 
 ## 按指定层序组合主题

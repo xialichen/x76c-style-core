@@ -4,7 +4,13 @@
 
 #include "../types/RawColorComponents.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
+
 #include <cmath>
+#include <utility>
+#include <vector>
 
 namespace x76c::style
 {
@@ -275,6 +281,53 @@ template <typename T> bool sameContent(const T &left, const T &right)
     return left == right;
 }
 
+bool sameContent(const QJsonObject &left, const QJsonObject &right)
+{
+    // 共享的对象或数组也可能含 NaN。逐项检查，不依赖容器的共享快捷路径或递归栈深度。
+    std::vector<std::pair<QJsonValue, QJsonValue>> pending{{left, right}};
+    while (!pending.empty())
+    {
+        const auto [a, b] = pending.back();
+        pending.pop_back();
+        if (a.type() != b.type())
+        {
+            return false;
+        }
+        if (a.isObject())
+        {
+            const QJsonObject first = a.toObject();
+            const QJsonObject second = b.toObject();
+            if (first.size() != second.size())
+            {
+                return false;
+            }
+            for (auto it = first.constBegin(); it != first.constEnd(); ++it)
+            {
+                pending.emplace_back(it.value(), second.value(it.key()));
+            }
+        }
+        else if (a.isArray())
+        {
+            const QJsonArray first = a.toArray();
+            const QJsonArray second = b.toArray();
+            if (first.size() != second.size())
+            {
+                return false;
+            }
+            for (decltype(first.size()) i = 0; i < first.size(); ++i)
+            {
+                pending.emplace_back(first.at(i), second.at(i));
+            }
+        }
+        // 保留 Qt 对完整整数的比较，不能只比较转为 double 后的近似值。
+        else if (a != b || (a.isDouble() && !sameContent(a.toDouble(), b.toDouble())))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool sameContent(const BinaryInput &left, const BinaryInput &right)
 {
     return left.m_significand == right.m_significand && left.m_exponent == right.m_exponent &&
@@ -328,7 +381,7 @@ bool TokenDefinition::sameRawDefinition(const TokenDefinition &other) const
            sameLiteral<short, unsigned short, int, unsigned int, long, unsigned long, long long, unsigned long long>(
                left, right) ||
            sameLiteral<float, double, long double, BinaryInput>(left, right) ||
-           sameLiteral<QString, QByteArray, TokenId, Color, Dimension, Duration>(left, right) ||
+           sameLiteral<QString, QByteArray, QJsonObject, TokenId, Color, Dimension, Duration>(left, right) ||
            sameLiteral<ColorInput<ColorInteger>, ColorInput<long double>, ColorInput<ColorRatio>>(left, right);
 }
 

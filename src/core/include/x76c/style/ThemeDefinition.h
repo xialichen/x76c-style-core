@@ -227,6 +227,8 @@ public:
      * 不解析引用，不校验设计值，不继承旧字段或调用合并策略。不能确认相等时保留新定义。
      * 支持原生整数、浮点数、QString、QByteArray（区分 null 与非 null 空值）、TokenId、
      * Color、Dimension、Duration、BinaryInput 和内置颜色输入。浮点数区分正负零，NaN 不判相等。
+     * QJsonObject 按字段名、数组顺序及 Qt 保留的值类型和内容逐项比较，不依赖设计类型实现。
+     * 不调用扩展载荷的相等运算符或设计值比较器；未支持的原生类型按 Changed 处理。
      * 失败或异常时目标不变，异常原样传播。
      */
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<PatchChange> apply(ThemeDefinition *target) const;

@@ -9,6 +9,9 @@
 #include <x76c/style/TypeRegistry.h>
 
 #include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
 #include <QtGlobal>
 
@@ -17,7 +20,9 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
+#include <vector>
 
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
@@ -192,6 +197,116 @@ void preserveColorFields()
     replace(ColorInput<ColorRatio>{ColorRatio{2, 4}});
 }
 
+const TokenId MATERIAL = X76C_TOKEN_ID("window.material");
+
+QJsonObject materialFields(int alpha)
+{
+    return {{QStringLiteral("radius"), 6},
+            {QStringLiteral("tint"),
+             QJsonObject{{QStringLiteral("color"), QStringLiteral("#8B5CF6")}, {QStringLiteral("alpha"), alpha}}},
+            {QStringLiteral("samples"), QJsonArray{true, QJsonValue::Null, 0.25}}};
+}
+
+void editUnknownMaterial()
+{
+    ThemeLayer layer =
+        valid(ThemeLayer::create({{MATERIAL, TokenDefinition::literal(materialFields(128), tests::acrylicId())}}));
+    const ThemePatch repeat =
+        ThemePatch::set(MATERIAL, TokenDefinition::literal(materialFields(128), tests::acrylicId()));
+    CHECK(valid(repeat.apply(&layer)) == PatchChange::Unchanged);
+
+    replaceAndRepeat(layer, MATERIAL, tests::acrylicId(), materialFields(129));
+    CHECK(layer.find(MATERIAL).value().literalValue<QJsonObject>() == materialFields(129));
+    const ThemeDefinition base = valid(ThemeDefinition::create({}));
+    const EffectiveThemeDefinition before = valid(EffectiveThemeDefinition::compose(base, {layer}));
+    CHECK(valid(ThemePatch::set(ACCENT, TokenDefinition::literal(GREEN)).apply(&layer)) == PatchChange::Changed);
+    const EffectiveThemeDefinition after = valid(EffectiveThemeDefinition::compose(base, {layer}));
+    CHECK(!before.find(ACCENT) && after.find(ACCENT).value().literalValue<Color>() == GREEN);
+    for (const TokenDefinition &item :
+         {layer.find(MATERIAL).value(), before.find(MATERIAL).value(), after.find(MATERIAL).value()})
+    {
+        CHECK(item.declaredType() == tests::acrylicId());
+        CHECK(item.literalValue<QJsonObject>() == materialFields(129));
+    }
+}
+
+void editJsonSamples()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({}));
+    const QString key = QStringLiteral("samples");
+    const auto replace = [&layer, &key](const QJsonArray &samples)
+    {
+        replaceAndRepeat(layer, MATERIAL, tests::acrylicId(), QJsonObject{{key, samples}});
+        return layer.find(MATERIAL).value().literalValue<QJsonObject>()->value(key).toArray().at(0);
+    };
+    CHECK(replace({true}).isBool());
+    CHECK(replace({true, 2}).isBool());
+    CHECK(replace({1, 2}).isDouble());
+    CHECK(replace({2, 1}).toInt() == 2);
+    const double adjacent = std::nextafter(2.0, 3.0);
+    CHECK(replace({adjacent, 1}).toDouble() == adjacent);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const qint64 large = qint64{1} << 60;
+    CHECK(replace({large}).toInteger() == large);
+    CHECK(replace({large + 1}).toInteger() == large + 1);
+#endif
+}
+
+void cannotConfirmNestedNaN()
+{
+    const QString key = QStringLiteral("samples");
+    const QJsonObject fields{{key, QJsonArray{std::numeric_limits<double>::quiet_NaN()}}};
+    ThemeDefinition base = valid(ThemeDefinition::create({}));
+    const ThemePatch patch = ThemePatch::set(MATERIAL, TokenDefinition::literal(fields, tests::acrylicId()));
+    CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+    CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+    CHECK(std::isnan(base.find(MATERIAL).value().literalValue<QJsonObject>()->value(key).toArray().at(0).toDouble()));
+}
+
+struct UnreliableInput
+{
+    bool operator==(const UnreliableInput &other) const
+    {
+        ++m_calls;
+        if (m_throws || other.m_throws)
+        {
+            throw std::logic_error("Unexpected extension comparison");
+        }
+        return true;
+    }
+
+    inline static int m_calls = 0;
+    int m_value;
+    bool m_throws;
+};
+
+void replaceUnsupportedInputs()
+{
+    struct Opaque
+    {
+        int m_value;
+    };
+
+    const auto replace = [](const auto &oldValue, const auto &newValue)
+    {
+        using T = std::decay_t<decltype(oldValue)>;
+        const TypeId type = tests::acrylicId();
+        ThemeDefinition base = valid(ThemeDefinition::create({{MATERIAL, TokenDefinition::literal(oldValue, type)}}));
+        const ThemePatch patch = ThemePatch::set(MATERIAL, TokenDefinition::literal(newValue, type));
+        CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+        const TokenDefinition item = base.find(MATERIAL).value();
+        CHECK(item.declaredType() == type);
+        return item.literalValue<T>().value();
+    };
+    CHECK(replace(Opaque{1}, Opaque{2}).m_value == 2);
+    CHECK(replace(std::vector<Opaque>{{1}}, std::vector<Opaque>{{2}}).at(0).m_value == 2);
+    for (bool throws : {false, true})
+    {
+        CHECK(replace(UnreliableInput{1, throws}, UnreliableInput{2, throws}).m_value == 2);
+        CHECK(UnreliableInput::m_calls == 0);
+    }
+}
+
 void sharedPayloadDoesNotProveEquality()
 {
     struct Opaque
@@ -360,6 +475,10 @@ int main()
     repeatNativeValues();
     preserveBinaryFields();
     preserveColorFields();
+    editUnknownMaterial();
+    editJsonSamples();
+    cannotConfirmNestedNaN();
+    replaceUnsupportedInputs();
     sharedPayloadDoesNotProveEquality();
     setOnEmptyLayer();
     setReplacesWholeDefinition();
