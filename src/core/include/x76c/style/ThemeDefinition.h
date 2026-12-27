@@ -157,6 +157,10 @@ public:
 
 private:
     friend class DesignType;
+    friend class ThemePatch;
+
+    bool sameRawDefinition(const TokenDefinition &other) const;
+
     using Literal = std::shared_ptr<const std::any>;
     using Expression = std::variant<Literal, TokenId>;
 
@@ -196,7 +200,7 @@ using ThemeLayer = ThemeDefinition;
 /** 补丁成功应用后，指定目标的修改情况。 */
 enum class PatchChange
 {
-    Changed,  ///< 已设置或移除定义。
+    Changed,  ///< 已新增、替换或移除定义，包括无法确认相等时的替换。
     Unchanged ///< 目标无修改。
 };
 
@@ -218,7 +222,11 @@ public:
 
     /**
      * 仅在调用期间借用可独占修改的主题定义或层。空指针返回 ThemeDiagnostics::invalidPatchTarget()。
-     * 设置时新增或整体替换，报告 Changed，不继承旧字段或调用合并策略。移除缺项返回 Unchanged。
+     * 移除缺项或设置能确认相同的原始定义返回 Unchanged。否则设置时新增或整体替换，返回 Changed。
+     * 按完整标识比较表达方式、可选的完整类型声明和引用目标或字面值的原生类型及内容。
+     * 不解析引用，不校验设计值，不继承旧字段或调用合并策略。不能确认相等时保留新定义。
+     * 支持原生整数、浮点数、QString、QByteArray（区分 null 与非 null 空值）、TokenId、
+     * Color、Dimension、Duration、BinaryInput 和内置颜色输入。浮点数区分正负零，NaN 不判相等。
      * 失败或异常时目标不变，异常原样传播。
      */
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<PatchChange> apply(ThemeDefinition *target) const;

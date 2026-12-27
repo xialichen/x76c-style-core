@@ -17,3 +17,4 @@
 | [#28](https://github.com/xialichen/x76c-style-core/issues/28) 整体替换时保留上层真实表达与类型声明 | 41 | 40 | 通过 | 11 |
 | [#29](https://github.com/xialichen/x76c-style-core/issues/29) 仅对符合条件的覆盖执行类型专用合并 | 42 | 41 | 通过 | 11 |
 | [#30](https://github.com/xialichen/x76c-style-core/issues/30) 对显式指定的目标设置或移除单项定义 | 43 | 42 | 通过 | 11 |
+| [#31](https://github.com/xialichen/x76c-style-core/issues/31) 根据原始定义准确判断编辑是否产生修改 | 43 | 42 | 通过 | 11 |

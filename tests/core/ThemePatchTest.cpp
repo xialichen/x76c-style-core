@@ -1,16 +1,22 @@
 #include <x76c/style/ThemeDefinition.h>
 
+#include <x76c/style/BinaryInput.h>
 #include <x76c/style/Color.h>
+#include <x76c/style/Dimension.h>
+#include <x76c/style/Duration.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
+#include <QByteArray>
 #include <QString>
 #include <QtGlobal>
 
 #include "AcrylicMaterial.h"
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <type_traits>
 
 #define CHECK(condition)                                                                                               \
@@ -40,6 +46,172 @@ const TypeId COLOR = valid(TypeId::create(QStringLiteral("x76c.style"), QStringL
 const Color BLUE = valid(Color::from8Bit({0, 0, 255}));
 const Color GREEN = valid(Color::from8Bit({0, 255, 0}));
 const Color PURPLE = valid(Color::from8Bit({128, 0, 128}));
+
+const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
+const TypeId DIMENSION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension")));
+const TypeId DURATION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration")));
+
+void editIntegerDeclaration()
+{
+    ThemeDefinition base = valid(ThemeDefinition::create({{RADIUS, TokenDefinition::literal(6)}}));
+    const ThemePatch size = ThemePatch::set(RADIUS, TokenDefinition::literal(6, DIMENSION));
+    CHECK(valid(size.apply(&base)) == PatchChange::Changed);
+    CHECK(valid(size.apply(&base)) == PatchChange::Unchanged);
+    CHECK(base.find(RADIUS).value().declaredType() == DIMENSION);
+    CHECK(base.find(RADIUS).value().literalValue<int>() == 6);
+    CHECK(valid(ThemePatch::set(RADIUS, TokenDefinition::literal(6)).apply(&base)) == PatchChange::Changed);
+    CHECK(!base.find(RADIUS).value().declaredType());
+    CHECK(valid(ThemePatch::set(RADIUS, TokenDefinition::literal(150, DIMENSION)).apply(&base)) ==
+          PatchChange::Changed);
+    CHECK(valid(ThemePatch::set(RADIUS, TokenDefinition::literal(150, DURATION)).apply(&base)) == PatchChange::Changed);
+    CHECK(base.find(RADIUS).value().declaredType() == DURATION);
+    CHECK(base.find(RADIUS).value().literalValue<int>() == 150);
+}
+
+void editReferenceWithoutResolution()
+{
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const TokenId brand = X76C_TOKEN_ID("color.brand");
+    ThemeLayer layer = valid(ThemeLayer::create({{BACKGROUND, TokenDefinition::reference(primary, COLOR)}}));
+    const ThemePatch follow = ThemePatch::set(BACKGROUND, TokenDefinition::reference(primary, COLOR));
+    CHECK(valid(follow.apply(&layer)) == PatchChange::Unchanged);
+    const TypeId other = valid(TypeId::create(QStringLiteral("other"), QStringLiteral("Color")));
+    CHECK(valid(ThemePatch::set(BACKGROUND, TokenDefinition::reference(primary, other)).apply(&layer)) ==
+          PatchChange::Changed);
+    CHECK(layer.find(BACKGROUND).value().declaredType() == other);
+    CHECK(valid(follow.apply(&layer)) == PatchChange::Changed);
+    for (const TokenId &id : {primary, brand})
+    {
+        CHECK(valid(ThemePatch::set(id, TokenDefinition::literal(BLUE, COLOR)).apply(&layer)) == PatchChange::Changed);
+    }
+    const ThemePatch redirect = ThemePatch::set(BACKGROUND, TokenDefinition::reference(brand, COLOR));
+    CHECK(valid(redirect.apply(&layer)) == PatchChange::Changed);
+    CHECK(layer.find(BACKGROUND).value().referenceTarget() == brand);
+}
+
+void editNativeNumbers()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(6, DIMENSION)}}));
+    const auto replace = [&layer](const auto &value)
+    {
+        using T = std::decay_t<decltype(value)>;
+        const ThemePatch patch = ThemePatch::set(RADIUS, TokenDefinition::literal(value, DIMENSION));
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        CHECK(layer.find(RADIUS).value().literalValue<T>() == value);
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Unchanged);
+    };
+    replace(6.0);
+    replace(std::nextafter(6.0, 7.0));
+    replace(6.0F);
+    replace(6.0L);
+    replace(6U);
+    replace(qint64{6});
+    replace(quint64{6});
+    replace(quint64{1} << 60);
+    replace((quint64{1} << 60) + 1);
+    replace(short{6});
+    replace(0.0);
+    replace(-0.0);
+    CHECK(std::signbit(layer.find(RADIUS).value().literalValue<double>().value()));
+}
+
+void editRawTextAndBytes()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({}));
+    const auto replace = [&layer](const auto &value)
+    {
+        using T = std::decay_t<decltype(value)>;
+        const ThemePatch patch = ThemePatch::set(ACCENT, TokenDefinition::literal(value, COLOR));
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        const T stored = layer.find(ACCENT).value().literalValue<T>().value();
+        CHECK(stored == value && stored.isNull() == value.isNull());
+        CHECK(valid(ThemePatch::set(ACCENT, TokenDefinition::literal(value, COLOR)).apply(&layer)) ==
+              PatchChange::Unchanged);
+    };
+    replace(QStringLiteral("not-a-color"));
+    replace(QStringLiteral("a\0b"));
+    replace(QStringLiteral("a\0c"));
+    replace(QByteArray("a\0c", 3));
+    replace(QByteArray("a\0b", 3));
+    replace(QByteArray());
+    replace(QByteArray(""));
+    replace(QStringLiteral(""));
+    replace(QString());
+}
+
+void fixAndFollowSameColor()
+{
+    ThemeLayer layer = valid(ThemeLayer::create(
+        {{ACCENT, TokenDefinition::literal(BLUE, COLOR)}, {BACKGROUND, TokenDefinition::literal(BLUE, COLOR)}}));
+    const ThemePatch fix = ThemePatch::set(BACKGROUND, TokenDefinition::literal(BLUE, COLOR));
+    const ThemePatch follow = ThemePatch::set(BACKGROUND, TokenDefinition::reference(ACCENT, COLOR));
+    CHECK(valid(fix.apply(&layer)) == PatchChange::Unchanged);
+    CHECK(valid(follow.apply(&layer)) == PatchChange::Changed);
+    CHECK(layer.find(BACKGROUND).value().referenceTarget() == ACCENT);
+    CHECK(valid(fix.apply(&layer)) == PatchChange::Changed);
+    CHECK(layer.find(BACKGROUND).value().literalValue<Color>() == BLUE);
+    CHECK(valid(follow.apply(&layer)) == PatchChange::Changed);
+    CHECK(layer.find(BACKGROUND).value().referenceTarget() == ACCENT);
+}
+
+void repeatNativeValues()
+{
+    ThemeDefinition base = valid(ThemeDefinition::create({}));
+    for (const TokenDefinition &item : {TokenDefinition::literal(valid(Dimension::fromPixels(6))),
+                                        TokenDefinition::literal(valid(Duration::fromMilliseconds(6))),
+                                        TokenDefinition::literal(ACCENT)})
+    {
+        const ThemePatch patch = ThemePatch::set(BACKGROUND, item);
+        CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+        CHECK(valid(patch.apply(&base)) == PatchChange::Unchanged);
+    }
+    CHECK(valid(ThemePatch::set(BACKGROUND, TokenDefinition::reference(ACCENT)).apply(&base)) == PatchChange::Changed);
+    CHECK(base.find(BACKGROUND).value().referenceTarget() == ACCENT);
+}
+
+void preserveBinaryFields()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(BinaryInput{6, 0}, DIMENSION)}}));
+    const ThemePatch patch = ThemePatch::set(RADIUS, TokenDefinition::literal(BinaryInput{3, 1}, DIMENSION));
+    CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+    CHECK(layer.find(RADIUS).value().literalValue<BinaryInput>()->m_exponent == 1);
+    CHECK(valid(patch.apply(&layer)) == PatchChange::Unchanged);
+}
+
+void preserveColorFields()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({}));
+    const auto replace = [&layer](const auto &input)
+    {
+        const ThemePatch patch = ThemePatch::set(ACCENT, TokenDefinition::literal(input, COLOR));
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Unchanged);
+    };
+    replace(ColorInput<ColorInteger>{0, 0, 255});
+    replace(ColorInput<ColorInteger>{0, 0, 255, 255});
+    replace(ColorInput<ColorInteger>{0, 0, 254, 255});
+    replace(ColorInput<long double>{0, 0, 1});
+    replace(ColorInput<long double>{0, 0, 1, {}, ColorSpace::Other});
+    replace(ColorInput<ColorRatio>{ColorRatio{1, 2}});
+    replace(ColorInput<ColorRatio>{ColorRatio{2, 4}});
+}
+
+void sharedPayloadDoesNotProveEquality()
+{
+    struct Opaque
+    {
+    };
+
+    ThemeLayer layer = valid(ThemeLayer::create({}));
+    for (const TokenDefinition &item :
+         {TokenDefinition::literal(std::numeric_limits<double>::quiet_NaN()), TokenDefinition::literal(Opaque{})})
+    {
+        const ThemePatch patch = ThemePatch::set(RADIUS, item);
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        CHECK(layer.find(RADIUS).value().storageType() == item.storageType());
+    }
+}
 
 void setOnEmptyLayer()
 {
@@ -184,6 +356,15 @@ void preserveRawLiteralAcrossReadFailure()
 
 int main()
 {
+    editIntegerDeclaration();
+    editReferenceWithoutResolution();
+    editNativeNumbers();
+    editRawTextAndBytes();
+    fixAndFollowSameColor();
+    repeatNativeValues();
+    preserveBinaryFields();
+    preserveColorFields();
+    sharedPayloadDoesNotProveEquality();
     setOnEmptyLayer();
     setReplacesWholeDefinition();
     setDoesNotMergeFields();

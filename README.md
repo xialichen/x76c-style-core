@@ -179,12 +179,17 @@ if (created.hasValue())
 {
     ThemeLayer user = created.value();
     const Result<PatchChange> added = paint.apply(&user);   // Changed
+    const Result<PatchChange> again = paint.apply(&user);   // Unchanged
     const Result<PatchChange> removed = clear.apply(&user); // Changed
     const Result<PatchChange> absent = clear.apply(&user);  // Unchanged
 }
 ```
 
-`set()` 新增或整体替换一项，包括引用和显式类型声明，不继承旧字段、不做跨层合并。当前设置操作报告 `Changed`，相同原始定义的判定及批量编辑尚未提供。`remove()` 只查指定目标，缺项成功且无修改。空指针与空层不同：`apply(nullptr)` 失败，可通过 `failureReason()` 读取[无效目标诊断](docs/design/diagnostics.md#无效补丁目标)。见[单项补丁验收](docs/validation/build.md#单项主题补丁的独立验收)。
+`set()` 新增或整体替换一项，包括引用和显式类型声明，不继承旧字段、不做跨层合并。只比较指定目标中的[原始定义](docs/architecture/theme-model.md#原始定义相等性与补丁结果)。完整类型声明和引用目标都相同时，无需解析就返回 `Unchanged`。换成同色的另一引用、固定为同色字面值、增删声明或将整数 `6` 改为浮点数 `6.0` 都返回 `Changed`。
+
+字面值须原生类型和内容均相同。可直接比较整数、浮点数、`QString`、`QByteArray`、`TokenId`、三个内置设计值及其支持的 `BinaryInput` 和 `ColorInput` 原始字段。文本和字节区分 null 与非 null 空值，浮点数区分正负零。无法确认相等时（如 NaN 或未支持的扩展载荷），保留新定义并返回 `Changed`。
+
+`remove()` 只查指定目标，缺项成功且无修改。空指针与空层不同：`apply(nullptr)` 失败，可通过 `failureReason()` 读取[无效目标诊断](docs/design/diagnostics.md#无效补丁目标)。批量编辑尚未提供。见[单项补丁验收](docs/validation/build.md#单项主题补丁的独立验收)。
 
 ## 按指定层序组合主题
 
