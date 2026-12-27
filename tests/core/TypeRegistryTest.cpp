@@ -98,14 +98,19 @@ void lookup()
                .sameIdentity(valid(second.find(builtin(QStringLiteral("Dimension"))))));
 }
 
+DesignType builtinDefinition(const QString &name)
+{
+    return valid(TypeRegistry().find(builtin(name)));
+}
+
 DesignType dimension()
 {
-    return valid(TypeRegistry().find(builtin(QStringLiteral("Dimension"))));
+    return builtinDefinition(QStringLiteral("Dimension"));
 }
 
 DesignType duration()
 {
-    return valid(TypeRegistry().find(builtin(QStringLiteral("Duration"))));
+    return builtinDefinition(QStringLiteral("Duration"));
 }
 
 void quantities()
@@ -136,7 +141,7 @@ void quantities()
 
 DesignType color()
 {
-    return valid(TypeRegistry().find(builtin(QStringLiteral("Color"))));
+    return builtinDefinition(QStringLiteral("Color"));
 }
 
 void colors()
