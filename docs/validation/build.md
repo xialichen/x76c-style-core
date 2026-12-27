@@ -103,3 +103,25 @@ ctest --test-dir build/core -C Debug --output-on-failure
 四组均使用 C++17 和不含 Widgets 开发组件的独立 Qt 目录，保留 Core、Gui 及其必需依赖（Linux Qt 6.5.3 的 Gui 还要求套件中的 DBus）。每个配置运行一次宿主、一次合法标识与值语义对照，再分别编译八个非法字面量、四类变量和两个条件表达式反例。合法对照与反例共用同一份声明。反例只编译不链接，分别检查校验断言或宏调用处的诊断。核对 Release 定义了 `NDEBUG`，核心与宿主的编译、链接和二进制依赖均不含 Widgets。
 
 另在 Linux Qt 5.15.16 验证：C++20 宿主保留原标准；C++14 宿主中只有链接核心的消费目标和核心提升到 C++17。宿主的 `BUILD_SHARED_LIBS` 与核心链接形式可相反。本次记录不覆盖安装包、动态解析或完整路径 A。
+
+## TokenId 安装包消费
+
+[施工工单 #10](https://github.com/xialichen/x76c-style-core/issues/10) 的[同一份宿主](../../tests/integration/TokenIdHost/)只切换目标的获取方式。以下以单配置 Release 为例，使用空的构建目录和安装前缀。`QT_PREFIX` 指向当前 Qt 套件。多配置生成器另传 `--config Release`，运行 CTest 时用 `-C Release`。
+
+```sh
+cmake -S . -B build/package -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/package
+cmake --install build/package --prefix "$PWD/build/prefix"
+mv build/prefix build/relocated
+cp -R tests/integration/TokenIdHost build/consumer
+cmake -S build/consumer -B build/use -DTOKEN_ID_HOST_USE_PACKAGE=ON -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$PWD/build/relocated;$QT_PREFIX"
+cmake --build build/use
+(cd build/use && ctest --output-on-failure)
+```
+
+Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加入当前进程的 `PATH`。换用静态库时只在构建库的命令增加 `-DX76C_STYLECORE_BUILD_SHARED=OFF`，使用另一套目录。检查导出的目标、宿主编译命令和实际装载的库；仅静态目标传递 `X76C_STYLECORE_STATIC`。宿主无需配置它，也不应从旧目录加载库。
+
+-   沿用 #9 的四组 x64 环境，Ninja Multi-Config 的 Debug、Release 分别迁移动态及静态安装前缀并运行。两个公开头文件均单独编译，未安装私有头文件，静态宿主不依赖 StyleCore 动态库。
+-   将宿主包查找改为 `find_package(X76CStyleCore CONFIG REQUIRED COMPONENTS Widgets)`，仅核心前缀须在配置时报告缺少 `Widgets`。在 Linux 同时提供 Qt 5.15 和 Ubuntu Qt 6.4.2 的 CMake 版本文件，显式指定 `QT_DEFAULT_MAJOR_VERSION=6` 和 `Qt6_DIR` 时，源码与 Qt 6 安装包入口均报告 6.4.2 低于 6.5。
+-   同样四组套件用 CMake 3.16.8 的 Release 单配置构建和消费动态、静态包。Windows 用 NMake Makefiles，Linux 用 Unix Makefiles，均通过，未用预设、Ninja 或 vcpkg 工具链文件。Linux Qt 5 的独立目录取自已有 vcpkg SDK；本次结论仅适用于所列工具链和套件，不代表所有 Qt 版本均支持该 CMake 版本。
