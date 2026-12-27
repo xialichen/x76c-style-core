@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；补丁编辑仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用单项补丁编辑原始定义或层](#用单项补丁编辑原始定义或层)。
 
 ## 创建第一个 Token 标识
 
@@ -165,6 +165,26 @@ if (layer.hasValue())
 ```
 
 `find()` 缺项返回空。`literal()` 和 `reference()` 的第二个参数可传 `TypeId`；`declaredType()` 只读该项的声明，不要求已注册。字面值用 `storageType()` 查看原生类型，`literalValue<int>()` 只复制整数 `int`，不转换 `double`。扩展结构体无需注册为 Qt 元类型，但必须能稳定地按值复制并自行持有嵌套数据。直接传入的 `QString` 和 `QByteArray` 会独立复制，包括 `fromRawData()` 的内容。
+
+## 用单项补丁编辑原始定义或层
+
+`ThemeDefinition.h` 中的 `ThemePatch` 只描述修改，不保存目标。应用时传入可写的 `ThemeDefinition` 或 `ThemeLayer`，不需要注册表，不改变此前的组合结果。
+
+```cpp
+const TokenId accent = X76C_TOKEN_ID("accent");
+const ThemePatch paint = ThemePatch::set(accent, TokenDefinition::literal(QStringLiteral("#800080")));
+const ThemePatch clear = ThemePatch::remove(accent);
+const auto created = ThemeLayer::create({});
+if (created.hasValue())
+{
+    ThemeLayer user = created.value();
+    const Result<PatchChange> added = paint.apply(&user);   // Changed
+    const Result<PatchChange> removed = clear.apply(&user); // Changed
+    const Result<PatchChange> absent = clear.apply(&user);  // Unchanged
+}
+```
+
+`set()` 新增或整体替换一项，包括引用和显式类型声明，不继承旧字段、不做跨层合并。当前设置操作报告 `Changed`，相同原始定义的判定及批量编辑尚未提供。`remove()` 只查指定目标，缺项成功且无修改。空指针与空层不同：`apply(nullptr)` 失败，可通过 `failureReason()` 读取[无效目标诊断](docs/design/diagnostics.md#无效补丁目标)。见[单项补丁验收](docs/validation/build.md#单项主题补丁的独立验收)。
 
 ## 按指定层序组合主题
 
