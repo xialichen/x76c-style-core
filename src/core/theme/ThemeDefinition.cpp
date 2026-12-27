@@ -2,6 +2,8 @@
 
 #include <x76c/style/DiagnosticArguments.h>
 
+#include "../types/RawColorComponents.h"
+
 #include <cmath>
 
 namespace x76c::style
@@ -273,28 +275,6 @@ template <typename T> bool sameContent(const T &left, const T &right)
     return left == right;
 }
 
-} // namespace
-
-struct detail::RawColorComponents
-{
-    static bool equal(ColorInteger left, ColorInteger right)
-    {
-        return left.m_value == right.m_value;
-    }
-
-    static bool equal(const ColorRatio &left, const ColorRatio &right)
-    {
-        return equal(left.m_numerator, right.m_numerator) && equal(left.m_denominator, right.m_denominator);
-    }
-
-    static bool equal(long double left, long double right)
-    {
-        return sameContent(left, right);
-    }
-};
-
-namespace
-{
 bool sameContent(const BinaryInput &left, const BinaryInput &right)
 {
     return left.m_significand == right.m_significand && left.m_exponent == right.m_exponent &&
@@ -309,7 +289,14 @@ template <typename T> bool sameContent(const ColorInput<T> &left, const ColorInp
         {
             return !a && !b;
         }
-        return detail::RawColorComponents::equal(*a, *b);
+        if constexpr (std::is_floating_point_v<T>)
+        {
+            return sameContent(*a, *b);
+        }
+        else
+        {
+            return detail::RawColorComponents::equal(*a, *b);
+        }
     };
     return left.m_space == right.m_space && sameComponent(left.m_red, right.m_red) &&
            sameComponent(left.m_green, right.m_green) && sameComponent(left.m_blue, right.m_blue) &&

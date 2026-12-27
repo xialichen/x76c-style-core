@@ -89,16 +89,20 @@ void editReferenceWithoutResolution()
     CHECK(layer.find(BACKGROUND).value().referenceTarget() == brand);
 }
 
+template <typename T> void replaceAndRepeat(ThemeLayer &layer, const TokenId &id, const TypeId &type, const T &value)
+{
+    CHECK(valid(ThemePatch::set(id, TokenDefinition::literal(value, type)).apply(&layer)) == PatchChange::Changed);
+    CHECK(valid(ThemePatch::set(id, TokenDefinition::literal(value, type)).apply(&layer)) == PatchChange::Unchanged);
+}
+
 void editNativeNumbers()
 {
     ThemeLayer layer = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(6, DIMENSION)}}));
     const auto replace = [&layer](const auto &value)
     {
         using T = std::decay_t<decltype(value)>;
-        const ThemePatch patch = ThemePatch::set(RADIUS, TokenDefinition::literal(value, DIMENSION));
-        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        replaceAndRepeat(layer, RADIUS, DIMENSION, value);
         CHECK(layer.find(RADIUS).value().literalValue<T>() == value);
-        CHECK(valid(patch.apply(&layer)) == PatchChange::Unchanged);
     };
     replace(6.0);
     replace(std::nextafter(6.0, 7.0));
@@ -121,12 +125,9 @@ void editRawTextAndBytes()
     const auto replace = [&layer](const auto &value)
     {
         using T = std::decay_t<decltype(value)>;
-        const ThemePatch patch = ThemePatch::set(ACCENT, TokenDefinition::literal(value, COLOR));
-        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+        replaceAndRepeat(layer, ACCENT, COLOR, value);
         const T stored = layer.find(ACCENT).value().literalValue<T>().value();
         CHECK(stored == value && stored.isNull() == value.isNull());
-        CHECK(valid(ThemePatch::set(ACCENT, TokenDefinition::literal(value, COLOR)).apply(&layer)) ==
-              PatchChange::Unchanged);
     };
     replace(QStringLiteral("not-a-color"));
     replace(QStringLiteral("a\0b"));
@@ -181,12 +182,7 @@ void preserveBinaryFields()
 void preserveColorFields()
 {
     ThemeLayer layer = valid(ThemeLayer::create({}));
-    const auto replace = [&layer](const auto &input)
-    {
-        const ThemePatch patch = ThemePatch::set(ACCENT, TokenDefinition::literal(input, COLOR));
-        CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
-        CHECK(valid(patch.apply(&layer)) == PatchChange::Unchanged);
-    };
+    const auto replace = [&layer](const auto &input) { replaceAndRepeat(layer, ACCENT, COLOR, input); };
     replace(ColorInput<ColorInteger>{0, 0, 255});
     replace(ColorInput<ColorInteger>{0, 0, 255, 255});
     replace(ColorInput<ColorInteger>{0, 0, 254, 255});
