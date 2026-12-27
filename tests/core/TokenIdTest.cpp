@@ -55,7 +55,9 @@ bool preservesSourceAndCopies()
     TokenId source = X76C_TOKEN_ID("color.primary");
     TokenId copied(source);
     TokenId moved(std::move(source));
-    if (!hasName(source, "color.primary") || !hasName(copied, "color.primary") || !hasName(moved, "color.primary"))
+    const auto allArePrimary = [&source, &copied, &moved]
+    { return hasName(source, "color.primary") && hasName(copied, "color.primary") && hasName(moved, "color.primary"); };
+    if (!allArePrimary())
     {
         return false;
     }
@@ -64,7 +66,7 @@ bool preservesSourceAndCopies()
     moved = X76C_TOKEN_ID("color.secondary");
     copied = source;
     moved = std::move(source);
-    if (!hasName(source, "color.primary") || !hasName(copied, "color.primary") || !hasName(moved, "color.primary"))
+    if (!allArePrimary())
     {
         return false;
     }
