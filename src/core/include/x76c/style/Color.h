@@ -11,6 +11,11 @@
 
 namespace x76c::style
 {
+namespace detail
+{
+struct RawColorComponents;
+} // namespace detail
+
 namespace ColorDiagnostics
 {
 /** 分量不符合输入范围。 */
@@ -43,6 +48,7 @@ public:
 
 private:
     friend class Color;
+    friend struct detail::RawColorComponents;
     // 负数转为无符号后始终高于所有合法等级。
     quint64 m_value;
 };
