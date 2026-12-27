@@ -1,16 +1,14 @@
 #include <x76c/style/Dimension.h>
 
 #include "Binary64Cases.h"
+#include "ConcurrentOperations.h"
 
 #include <QtGlobal>
 
-#include <array>
 #include <cfenv>
 #include <cmath>
-#include <condition_variable>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -139,31 +137,6 @@ void exactEquality()
     CHECK(std::round(a.pixels()) == std::round(b.pixels()) && a != b);
 }
 
-template <typename Operation> void runTogether(const Operation &operation)
-{
-    std::array<std::thread, 4> workers;
-    std::mutex mutex;
-    std::condition_variable start;
-    std::size_t ready = 0;
-    for (std::thread &worker : workers)
-    {
-        worker = std::thread(
-            [&mutex, &start, &ready, &operation, count = workers.size()]()
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                ++ready;
-                start.notify_all();
-                start.wait(lock, [&ready, count]() { return ready == count; });
-                lock.unlock();
-                operation();
-            });
-    }
-    for (std::thread &worker : workers)
-    {
-        worker.join();
-    }
-}
-
 struct Inputs
 {
     BinaryInput m_fraction{3, -1076, true};
@@ -190,7 +163,7 @@ void concurrentOperations()
     std::unique_ptr<const Dimension> value =
         std::make_unique<const Dimension>(valid(Dimension::fromPixels(-std::numeric_limits<double>::denorm_min())));
     checkOperations(shared, *value);
-    runTogether(
+    x76c::style::tests::runTogether(
         [&shared, &value]()
         {
             const Inputs independent;
