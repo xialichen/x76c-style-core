@@ -97,6 +97,8 @@ target_link_libraries(X76CTypeRegistryTest PRIVATE Threads::Threads)
 core_test(X76CCustomTypeTest TypeRegistry.Custom CustomTypeTest.cpp)
 target_link_libraries(X76CCustomTypeTest PRIVATE Threads::Threads)
 
+core_test(X76CThemeDefinitionTest ThemeDefinition.Input ThemeDefinitionTest.cpp)
+
 core_test(X76CResultTest Result.Extension ResultTest.cpp)
 target_link_libraries(X76CResultTest PRIVATE Threads::Threads)
 

@@ -125,3 +125,7 @@ namespace x76c::style::TokenDiagnostics {
 ## 设计类型注册冲突
 
 [`TypeRegistryBuilder::registerType()`](../../src/core/include/x76c/style/TypeRegistry.h) 拒绝重复注册时，失败原因为 `TypeDiagnostics::duplicateId()`（域 `x76c.style.type`，码 `DuplicateId`，严重程度 `Error`）。无论原定义是内置还是自定义，均提供两个必需的非空 `QString` 参数：`namespace` 是命名空间，`localName` 是局部名称。两者保留原文，不拼接或按点号拆分。
+
+## 主题声明冲突
+
+[`ThemeDefinition::create()` 和 `ThemeLayer::create()`](../../src/core/include/x76c/style/ThemeDefinition.h) 拒绝同一份输入内的重复声明时，失败原因为 `ThemeDiagnostics::duplicateToken()`（域 `x76c.style.theme`，码 `DuplicateToken`，严重程度 `Error`）。必需参数 `tokenId`（`QString`）是冲突的完整标识，如 `button.background`，不依赖文件名或行号。

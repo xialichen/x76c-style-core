@@ -298,3 +298,14 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-fa
 | CMake 3.16.8 配 NMake 或 Unix Makefiles，Release | 8 组动态或静态包 | 16/16 |
 
 各组合均核对导出路径、编译命令与程序依赖；静态消费者不加载 StyleCore 动态库。上述结果证明当前核心包可独立使用，不代替后续 Widgets 宿主或主题层策略选择的验收。
+
+## 内存主题定义与主题层的独立验收
+
+[施工工单 #24](https://github.com/xialichen/x76c-style-core/issues/24) 的[独立宿主](../../tests/core/ThemeDefinitionTest.cpp)只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。安装包验收时可单独复制该源文件，按[安装包消费](#tokenid-安装包消费)接入。源码构建运行：
+
+```sh
+cmake --build build/core --config Debug --target X76CThemeDefinitionTest
+ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Input$' --output-on-failure
+```
+
+按 [DEF-01～05、09～11](scenarios.md#同一份输入中的重复定义) 检查完整标识、重复拒绝与结构化诊断；另核对空输入、缺项、原生存储类型、未知类型、未求值引用、数据所有权及复制异常。跨层覆盖与补丁编辑另验。
