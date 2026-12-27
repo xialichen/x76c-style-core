@@ -84,3 +84,18 @@ if(MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     set_tests_properties(DiagnosticArguments.Nodiscard PROPERTIES RESOURCE_LOCK X76CBuildTree)
 endif()
+
+find_package(Threads REQUIRED)
+core_test(X76CResultTest Result.Extension ResultTest.cpp)
+target_link_libraries(X76CResultTest PRIVATE Threads::Threads)
+
+add_library(X76CRejectExclusiveResult OBJECT EXCLUDE_FROM_ALL ResultExclusive.cpp)
+set_target_properties(X76CRejectExclusiveResult PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+target_link_libraries(X76CRejectExclusiveResult PRIVATE X76C::StyleCore)
+add_test(NAME Result.RejectExclusive
+    COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" -Dtarget=X76CRejectExclusiveResult
+            "-Dexpected=Result requires a copyable value" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckRejection.cmake"
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_tests_properties(Result.RejectExclusive PROPERTIES RESOURCE_LOCK X76CBuildTree)
+
+core_test(X76CResultFatalTest Result.Fatal ResultFatalTest.cpp)

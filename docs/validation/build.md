@@ -162,3 +162,20 @@ ctest --test-dir build/core -C Debug -R '^(Diagnostic[.]Extension|DiagnosticArgu
 [材质扩展](../../tests/core/DiagnosticTest.cpp)只链接核心库，验证[完整诊断](api.md#诊断及参数契约)的受检创建、标识、复制替换、外部缓冲区释放和[领域契约及双语提示](api.md#领域契约诊断标识和本地化)。四个内置标识分别核对返回类型和公开文本；`Nodiscard` 另查丢弃各返回值的编译诊断。随单值结果联验从失败主因复制诊断，随解析能力联验实际输入、参数与强类型读取。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 20 项、Qt 6 每配置 19 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## 单值结果验收
+
+[施工工单 #14](https://github.com/xialichen/x76c-style-core/issues/14) 对照[单值结果](api.md#单值结果)，沿用核心测试配置，在 Debug 和 Release 下分别执行（替换配置名）：
+
+```sh
+cmake --build build/core --config Debug --target X76CResultTest X76CResultFatalTest
+ctest --test-dir build/core -C Debug -R '^Result[.]' --output-on-failure
+```
+
+-   `Extension`：[独立单值操作](../../tests/core/ResultTest.cpp)验证具名工厂、显式主因、完整诊断与输入隔离、借用限制、移动保源和线程交接。已有结果的整体赋值不复制载荷；在构造替换候选时注入复制异常，检查原结果和重试。仅此测试额外链接 `Threads::Threads`。
+-   `RejectExclusive`：单独编译仅可移动的独占载荷反例，核对复制约束的编译诊断。
+-   `Fatal`：[独立子进程](../../tests/core/ResultFatalTest.cpp)分别使用默认和记录后返回的 Qt 消息处理器，检查无值取用的致命消息和异常终止。正常读取失败原因不终止。
+
+实际动态解析失败及[性能基线](api.md#单值结果的性能基线)随 #15 联验；上下文重入等专用操作随各自能力验收。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 23 项、Qt 6 每配置 22 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
