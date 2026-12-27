@@ -5,6 +5,7 @@
 #include <QSemaphore>
 
 #include <algorithm>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -49,14 +50,20 @@ static_assert(!std::is_constructible_v<Number, Diagnostic, Reports> && !std::is_
 static_assert(!VALID<NoReason, Number> && !VALID<BatchOnly, Number> && !VALID<Nonempty, Number> &&
               !VALID<NoValue, Number>);
 
+DiagnosticArguments subjectArguments(const QString &subject)
+{
+    const auto arguments = DiagnosticArguments::create({{QStringLiteral("subject"), subject}});
+    CHECK(arguments.hasValue());
+    return *arguments.valueOrNull();
+}
+
 Diagnostic report(DiagnosticSeverity severity, const QString &subject)
 {
     const QString code =
         severity == DiagnosticSeverity::Error ? QStringLiteral("MissingReference") : QStringLiteral("Extra");
     const DiagnosticId id = DiagnosticId::create(QStringLiteral("extension"), code).value();
-    const auto arguments = DiagnosticArguments::create({{QStringLiteral("subject"), subject}});
-    CHECK(arguments.hasValue());
-    return Diagnostic::create(id, severity, QStringLiteral("Check reference."), *arguments.valueOrNull()).value();
+    const DiagnosticArguments arguments = subjectArguments(subject);
+    return Diagnostic::create(id, severity, QStringLiteral("Check reference."), arguments).value();
 }
 
 bool matches(const Diagnostic &actual, const Diagnostic &expected)
@@ -105,11 +112,10 @@ Diagnostic savedReason()
     const QString subject = QString::fromRawData(buffer.data(), buffer.size());
     const DiagnosticId id =
         DiagnosticId::create(QStringLiteral("extension"), QStringLiteral("MissingReference")).value();
-    const auto arguments = DiagnosticArguments::create({{QStringLiteral("subject"), subject}});
-    CHECK(arguments.hasValue());
+    const DiagnosticArguments arguments = subjectArguments(subject);
     const DiagnosticContext context{subject, QStringLiteral("theme:12"), {}};
-    const auto reason = Diagnostic::create(
-        id, DiagnosticSeverity::Error, QStringLiteral("Check reference."), *arguments.valueOrNull(), context);
+    const auto reason =
+        Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Check reference."), arguments, context);
     CHECK(reason);
     const Result<int> failure = Result<int>::failure(*reason);
     CHECK(failure.failureReason());
@@ -216,8 +222,8 @@ void checkReplacement()
             {
                 CHECK(sameOutcome(target, before));
             }
-            target = source;
             const int copies = Payload::m_copies;
+            target = source;
             CHECK(sameOutcome(target, source) && Payload::m_copies == copies);
             if (target.hasValue())
             {
@@ -285,6 +291,50 @@ void checkHandoff(bool success)
     }
 }
 
+void checkCopyableTags()
+{
+    const auto none = Result<std::nullopt_t>::success(std::nullopt);
+    const auto inPlace = Result<std::in_place_t>::success(std::in_place);
+    CHECK(none.hasValue() && none.valueOrNull());
+    CHECK(inPlace.hasValue() && inPlace.valueOrNull());
+}
+
+// 仅在本项内部检查共享存储释放，不把 Qt 的分离状态作为调用者契约。
+void checkFailureRelease()
+{
+    const Diagnostic reason = report(DiagnosticSeverity::Error, QStringLiteral("missing"));
+    const Diagnostic warning = report(DiagnosticSeverity::Warning, QStringLiteral("extra"));
+    Reports witness;
+    int releases = 0;
+    std::thread::id lastOwner;
+    QSemaphore ready;
+    std::thread worker;
+    {
+        const Number result = Number::failure(reason, {warning});
+        witness = result.diagnostics();
+        const auto release = [&](const Number *last)
+        {
+            CHECK(!witness.isDetached());
+            delete last;
+            CHECK(witness.isDetached());
+            ++releases;
+            lastOwner = std::this_thread::get_id();
+        };
+        std::unique_ptr<const Number, decltype(release)> copy(new Number(result), release);
+        worker = std::thread(
+            [&ready, holder = std::move(copy)]() mutable
+            {
+                ready.acquire();
+                CHECK(holder->failureReason() && holder->diagnostics().size() == 2);
+                holder.reset();
+            });
+    }
+    const std::thread::id expected = worker.get_id();
+    ready.release();
+    worker.join();
+    CHECK(releases == 1 && lastOwner == expected);
+}
+
 void checkEmptyValue()
 {
     const Result<Reports> result = Result<Reports>::success({});
@@ -296,7 +346,9 @@ void checkEmptyValue()
 
 int main()
 {
+    checkCopyableTags();
     checkEmptyValue();
+    checkFailureRelease();
     checkSuccess();
     checkBatchValue();
     checkFailure();
