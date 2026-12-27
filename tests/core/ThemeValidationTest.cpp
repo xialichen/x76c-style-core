@@ -295,6 +295,27 @@ void malformedLocation()
     invalid(ThemeDiagnostics::invalidInput(), *partial.valueOrNull());
     invalid(ThemeDiagnostics::invalidInput(), *mismatch.valueOrNull());
     invalid(ThemeDiagnostics::invalidInput(), *malformed.valueOrNull());
+
+    const Diagnostic cause = Diagnostic::create(ThemeDiagnostics::duplicateToken(),
+                                                DiagnosticSeverity::Error,
+                                                QStringLiteral("Bad external token."),
+                                                *malformed.valueOrNull())
+                                 .value();
+    const Composition rejected =
+        EffectiveThemeDefinition::compose(ThemeDefinition::create({}), {Result<ThemeLayer>::failure(cause)});
+    bool located = false;
+    for (const Diagnostic &report : rejected.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::invalidInput())
+        {
+            const std::optional<ThemeDiagnostics::InvalidInputDetails> details =
+                ThemeDiagnostics::invalidInputDetails(report);
+            CHECK(details && details->m_inputIndex == 1 && !details->m_tokenId);
+            CHECK(argument<QString>(report, QStringLiteral("cause.tokenId")) == QStringLiteral("a..b"));
+            located = true;
+        }
+    }
+    CHECK(located);
 }
 
 void reentrantValidation()
