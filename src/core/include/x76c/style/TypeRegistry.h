@@ -88,7 +88,7 @@ private:
 class DesignValue;
 class TokenDefinition;
 
-/** 自定义字面输入的检查结果。成功值仅表示通过检查，不是完整设计值。 */
+/** 字面输入的检查结果。成功值仅表示通过检查，不是完整设计值。 */
 using InputValidation = Result<std::monostate>;
 
 /**
@@ -166,6 +166,15 @@ public:
      * 引用、内置定义或原生存储类型不匹配时报告 TypeDiagnostics::invalidInput()，不做转换。
      */
     [[nodiscard]] X76C_STYLECORE_EXPORT InputValidation validateCustomLiteral(const TokenDefinition &definition) const;
+
+    /**
+     * 按此定义检查字面值，不读取或改写声明。引用和不匹配的原生类型报告 TypeDiagnostics::invalidInput()。
+     * 自定义类型沿用 validateCustomLiteral() 的检查与异常规则。
+     * Color 接受 Color、严格的 QString `#RRGGBB`、ColorInput<ColorInteger>（8 位）、ColorInput<long double>
+     * 和 ColorInput<ColorRatio>；16 位整数分量请先用 Color::from16Bit() 构造。
+     * Dimension（逻辑像素）和 Duration（毫秒）接受各自的设计值、double、至多 64 位的非布尔整数和 BinaryInput。
+     */
+    [[nodiscard]] X76C_STYLECORE_EXPORT InputValidation validateLiteral(const TokenDefinition &definition) const;
 
     /** 按自定义规则同步解析。保留主因和附加诊断；输入类型不符或定义为内置时报告 TypeDiagnostics::invalidInput()。 */
     template <typename Input> [[nodiscard]] Result<DesignValue> parseCustom(const Input &input) const;

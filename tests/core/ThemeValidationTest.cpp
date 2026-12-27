@@ -1,0 +1,269 @@
+#include <x76c/style/ThemeDefinition.h>
+
+#include <x76c/style/Color.h>
+#include <x76c/style/DiagnosticArguments.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QString>
+#include <QtGlobal>
+
+#include "AcrylicMaterial.h"
+
+#include <functional>
+#include <limits>
+#include <optional>
+#include <vector>
+
+#define CHECK(condition)                                                                                               \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(condition))                                                                                              \
+        {                                                                                                              \
+            qFatal("%s:%d: %s", __FILE__, __LINE__, #condition);                                                       \
+        }                                                                                                              \
+    } while (false)
+
+namespace
+{
+using namespace x76c::style;
+
+template <typename T> T valid(const Result<T> &result)
+{
+    CHECK(result.hasValue() && result.diagnostics().isEmpty());
+    return result.value();
+}
+
+const TokenId ACCENT = X76C_TOKEN_ID("accent");
+const TokenId BACKGROUND = X76C_TOKEN_ID("button.background");
+const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
+const TypeId COLOR = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color")));
+const TypeId DIMENSION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension")));
+const TypeId DURATION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration")));
+using Composition = Result<EffectiveThemeDefinition>;
+
+void invalidDimensionBeforeRetyping()
+{
+    const ThemeDefinition base = valid(ThemeDefinition::create(
+        {{RADIUS, TokenDefinition::literal(std::numeric_limits<double>::quiet_NaN(), DIMENSION)}}));
+    const ThemeLayer upper = valid(
+        ThemeLayer::create({{RADIUS, TokenDefinition::literal(valid(Duration::fromMilliseconds(150)), DURATION)}}));
+    const Composition result = EffectiveThemeDefinition::compose(base, {upper});
+    CHECK(!result.valueOrNull() && result.failureReason());
+    CHECK(result.failureReason()->id() == DimensionDiagnostics::nonFinite());
+    CHECK(EffectiveThemeDefinition::compose(upper, {}).hasValue());
+}
+
+template <typename T> T argument(const Diagnostic &report, const QString &name)
+{
+    const DiagnosticArgumentValue *value = report.arguments().find(name);
+    CHECK(value && value->getIf<T>());
+    return *value->getIf<T>();
+}
+
+void selectedDuplicateDraft()
+{
+    const Color green = valid(Color::from8Bit({0, 255, 0}));
+    const Color purple = valid(Color::from8Bit({128, 0, 128}));
+    const Result<ThemeDefinition> base = ThemeDefinition::create({});
+    const ThemeLayer::Entry entry{ACCENT, TokenDefinition::literal(green, COLOR)};
+    const Result<ThemeLayer> brand = ThemeLayer::create({entry});
+    const Result<ThemeLayer> draft = ThemeLayer::create({entry, entry});
+    const Result<ThemeLayer> user = ThemeLayer::create({{ACCENT, TokenDefinition::literal(purple, COLOR)}});
+    const EffectiveThemeDefinition mainTheme = valid(EffectiveThemeDefinition::compose(base, {brand}));
+    CHECK(mainTheme.find(ACCENT).value().literalValue<Color>() == green);
+    const Composition result = EffectiveThemeDefinition::compose(base, {brand, draft, user});
+    CHECK(!result.valueOrNull() && result.failureReason());
+    CHECK(result.failureReason()->id() == ThemeDiagnostics::duplicateToken());
+    CHECK(result.diagnostics().size() == 2);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(argument<QString>(report, QStringLiteral("tokenId")) == ACCENT.toString());
+        if (&report != result.failureReason())
+        {
+            CHECK(argument<quint64>(report, QStringLiteral("inputIndex")) == 2);
+        }
+    }
+    CHECK(valid(EffectiveThemeDefinition::compose(base, {brand, user})).find(ACCENT).value().literalValue<Color>() ==
+          purple);
+}
+
+void independentFailures()
+{
+    const ThemeLayer::Entry entry{ACCENT, TokenDefinition::literal(1)};
+    const Result<ThemeDefinition> base = ThemeDefinition::create({entry, entry});
+    const TokenId border = X76C_TOKEN_ID("border.color");
+    const Result<ThemeLayer> layer =
+        ThemeLayer::create({{border, TokenDefinition::literal(QStringLiteral("not-a-color"), COLOR)},
+                            {RADIUS, TokenDefinition::literal(std::numeric_limits<double>::infinity(), DURATION)}});
+    const Composition result = EffectiveThemeDefinition::compose(base, {layer});
+    CHECK(!result.valueOrNull() && result.failureReason()->id() == ThemeDiagnostics::duplicateToken());
+    CHECK(result.diagnostics().size() == 6);
+    bool duplicateFound = false;
+    bool colorFound = false;
+    bool durationFound = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() != ThemeDiagnostics::invalidInput())
+        {
+            continue;
+        }
+        const QString token = argument<QString>(report, QStringLiteral("tokenId"));
+        const quint64 index = argument<quint64>(report, QStringLiteral("inputIndex"));
+        if (token == ACCENT.toString())
+        {
+            CHECK(index == 0);
+            duplicateFound = true;
+            continue;
+        }
+        CHECK(index == 1 && argument<QString>(report, QStringLiteral("namespace")) == COLOR.nameSpace());
+        const bool color = token == border.toString();
+        CHECK(color || token == RADIUS.toString());
+        CHECK(argument<QString>(report, QStringLiteral("localName")) == (color ? COLOR : DURATION).localName());
+        const DiagnosticId cause = color ? TypeDiagnostics::invalidInput() : DurationDiagnostics::nonFinite();
+        CHECK(argument<QString>(report, QStringLiteral("causeDomain")) == cause.domain());
+        CHECK(argument<QString>(report, QStringLiteral("causeCode")) == cause.code());
+        colorFound |= color;
+        durationFound |= !color;
+    }
+    CHECK(duplicateFound && colorFound && durationFound);
+}
+
+void nativeLiterals()
+{
+    const auto accept = [](const TypeId &type, const auto &raw)
+    {
+        const Result<ThemeDefinition> input = ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
+        const EffectiveThemeDefinition effective = valid(EffectiveThemeDefinition::compose(input));
+        CHECK(effective.find(ACCENT).value().storageType() == typeid(raw));
+    };
+    const auto reject = [](const TypeId &type, const auto &raw, const DiagnosticId &expected)
+    {
+        const Result<ThemeDefinition> input = ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
+        const Composition result = EffectiveThemeDefinition::compose(input);
+        CHECK(!result.hasValue() && result.failureReason()->id() == expected);
+    };
+    const Dimension length = valid(Dimension::fromPixels(-1.5));
+    accept(DIMENSION, length);
+    accept(DIMENSION, std::numeric_limits<quint64>::max());
+    accept(DURATION, -12.25);
+    accept(DURATION, BinaryInput{1, -1074});
+    reject(DURATION, BinaryInput{1, -1075}, DurationDiagnostics::roundsToZero());
+    reject(DIMENSION, BinaryInput{1, 1024}, DimensionDiagnostics::outOfRange());
+    reject(DURATION, length, TypeDiagnostics::invalidInput());
+    reject(DIMENSION, true, TypeDiagnostics::invalidInput());
+    reject(DIMENSION, QStringLiteral("6mm"), TypeDiagnostics::invalidInput());
+    reject(DURATION, QStringLiteral("150"), TypeDiagnostics::invalidInput());
+    accept(COLOR, QStringLiteral("#8B5cf6"));
+    accept(COLOR, valid(Color::from16Bit({65535, 0, 0})));
+    accept(COLOR, ColorInput<ColorInteger>{0, 255, 0});
+    accept(COLOR, ColorInput<long double>{0.5, 0, 1});
+    accept(COLOR, ColorInput<ColorRatio>{{ColorRatio{0, 1}}, {ColorRatio{1, 2}}, {ColorRatio{1, 1}}});
+    reject(COLOR, ColorInput<ColorInteger>{0, 256, 0}, ColorDiagnostics::invalidComponent());
+    reject(COLOR, ColorInput<long double>{}, ColorDiagnostics::missingRgb());
+    reject(COLOR, QStringLiteral("#12+456"), TypeDiagnostics::invalidInput());
+    reject(COLOR, QStringLiteral("#FFFFFF "), TypeDiagnostics::invalidInput());
+    reject(COLOR, 0, TypeDiagnostics::invalidInput());
+}
+
+void selectedRegistryRules()
+{
+    using namespace x76c::style::tests;
+    const TypeId type = acrylicId();
+    const auto material = [&type](int radius)
+    {
+        const AcrylicInput fields{valid(Dimension::fromPixels(radius)), {}, {}};
+        return ThemeLayer::create({{BACKGROUND, TokenDefinition::literal(fields, type)}});
+    };
+    const Result<ThemeLayer> draft = material(-1);
+    const Result<ThemeLayer> correction = material(3);
+    const EffectiveThemeDefinition unknown = valid(EffectiveThemeDefinition::compose(draft));
+    const std::optional<TokenDefinition> original = unknown.find(BACKGROUND);
+    CHECK(original && original->declaredType() == type);
+    CHECK(original->literalValue<AcrylicInput>().value().m_radius.value().pixels() == -1);
+    TypeRegistryBuilder partial;
+    valid(partial.registerType(valid(partialAcrylicType())));
+    const Composition rejected = EffectiveThemeDefinition::compose(draft, {correction}, partial.build());
+    const Diagnostic negative = acrylicError(QStringLiteral("NegativeRadius"));
+    CHECK(!rejected.hasValue() && rejected.failureReason()->id() == negative.id());
+    CHECK(EffectiveThemeDefinition::compose(correction, {}, partial.build()).hasValue());
+    TypeRegistryBuilder strict;
+    valid(strict.registerType(valid(acrylicType())));
+    const Composition missing = EffectiveThemeDefinition::compose(correction.value(), {}, strict.build());
+    const Diagnostic absent = acrylicError(QStringLiteral("MissingField"));
+    CHECK(!missing.hasValue() && missing.failureReason()->id() == absent.id());
+    const ThemeDefinition wrong = valid(ThemeDefinition::create({{BACKGROUND, TokenDefinition::literal(1, type)}}));
+    const Composition mismatch = EffectiveThemeDefinition::compose(wrong, {}, partial.build());
+    CHECK(!mismatch.hasValue() && mismatch.failureReason()->id() == TypeDiagnostics::invalidInput());
+    CHECK(EffectiveThemeDefinition::compose(draft).hasValue());
+}
+
+void reentrantValidation()
+{
+    struct Exception
+    {
+    };
+
+    const TypeId type = tests::acrylicId();
+    const auto input = [&type](int number)
+    { return valid(ThemeDefinition::create({{BACKGROUND, TokenDefinition::literal(number, type)}})); };
+    ThemeDefinition base = input(1);
+    std::vector<ThemeLayer> layers{input(2)};
+    TypeRegistry registry;
+    const Diagnostic reason = tests::acrylicError(QStringLiteral("Invalid"));
+    const Diagnostic extra =
+        Diagnostic::create(reason.id(), DiagnosticSeverity::Warning, QStringLiteral("Extra detail.")).value();
+    const auto parse = [&base, &layers, &registry, reason, extra](const int &number)
+    {
+        base = valid(ThemeDefinition::create({}));
+        layers.clear();
+        registry = TypeRegistry();
+        if (number == 1)
+        {
+            return Result<int>::success(number, {extra});
+        }
+        if (number == 2)
+        {
+            return Result<int>::failure(reason, {extra});
+        }
+        throw Exception{};
+    };
+    TypeRegistryBuilder builder;
+    valid(builder.registerType(valid(DesignType::custom<int, int>(type, parse, std::equal_to<int>{}))));
+    registry = builder.build();
+    const Composition result = EffectiveThemeDefinition::compose(base, {layers.front()}, registry);
+    CHECK(!result.hasValue() && result.failureReason()->message() == reason.message());
+    CHECK(result.diagnostics().size() == 4);
+    int warnings = 0;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.message() == extra.message())
+        {
+            ++warnings;
+        }
+    }
+    CHECK(warnings == 2);
+    const Composition success = EffectiveThemeDefinition::compose(input(1), {}, builder.build());
+    CHECK(success.hasValue() && success.diagnostics().size() == 1);
+    CHECK(success.value().find(BACKGROUND).value().literalValue<int>() == 1);
+    try
+    {
+        (void)EffectiveThemeDefinition::compose(input(3), {}, builder.build());
+        CHECK(false);
+    }
+    catch (const Exception &)
+    {
+    }
+}
+} // namespace
+
+int main()
+{
+    invalidDimensionBeforeRetyping();
+    selectedDuplicateDraft();
+    independentFailures();
+    nativeLiterals();
+    selectedRegistryRules();
+    reentrantValidation();
+}
