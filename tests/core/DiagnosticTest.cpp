@@ -11,6 +11,12 @@ namespace
 {
 using namespace x76c::style;
 
+template <typename T> const T *argument(const Diagnostic &report, const QString &name)
+{
+    const DiagnosticArgumentValue *value = report.arguments().find(name);
+    return value ? value->getIf<T>() : nullptr;
+}
+
 void checkIdentity()
 {
     static_assert(!std::is_default_constructible_v<DiagnosticId>);
@@ -140,24 +146,24 @@ Diagnostic locatedReport()
     buffer.fill(QChar('x'));
     location.fill(QChar('x'));
     additional.fill(QChar('x'));
-    CHECK(report->context().subject == QStringLiteral("Acrylic\0dark"));
+    CHECK(report->context().m_subject == QStringLiteral("Acrylic\0dark"));
     return *report;
 }
 
 void checkOwnedDetails()
 {
     const Diagnostic plain = reportFromMemory();
-    CHECK(plain.arguments().isEmpty() && plain.context().location.isNull());
+    CHECK(plain.arguments().isEmpty() && plain.context().m_location.isNull());
     Diagnostic report = locatedReport();
     static_assert(std::is_same_v<decltype(report.arguments()), const DiagnosticArguments &>);
     static_assert(std::is_same_v<decltype(report.context()), const DiagnosticContext &>);
     const Diagnostic saved = report;
     report = plain;
-    CHECK(saved.id() == report.id() && report.context().subject.isNull());
+    CHECK(saved.id() == report.id() && report.context().m_subject.isNull());
     CHECK(saved.message() == QStringLiteral("Negative radius."));
-    CHECK(saved.context().subject == QStringLiteral("Acrylic\0dark"));
-    CHECK(saved.context().location == QStringLiteral("memory:3:7\0end"));
-    CHECK(saved.context().additional == QStringLiteral("depth=2\0debug"));
+    CHECK(saved.context().m_subject == QStringLiteral("Acrylic\0dark"));
+    CHECK(saved.context().m_location == QStringLiteral("memory:3:7\0end"));
+    CHECK(saved.context().m_additional == QStringLiteral("depth=2\0debug"));
     CHECK(saved.arguments().size() == 2);
     quint64 count = 0;
     for (const DiagnosticArgumentEntry &entry : saved.arguments())
@@ -166,8 +172,8 @@ void checkOwnedDetails()
         ++count;
     }
     CHECK(count == 2);
-    const auto *material = saved.arguments().find(QStringLiteral("material"));
-    CHECK(material && material->getIf<QString>() && *material->getIf<QString>() == QStringLiteral("Acrylic\0dark"));
+    const QString *material = argument<QString>(saved, QStringLiteral("material"));
+    CHECK(material && *material == QStringLiteral("Acrylic\0dark"));
 }
 
 // 扩展和展示层都只使用公开接口。日志不参与诊断创建或契约判断。
@@ -180,12 +186,6 @@ Diagnostic reportRadius(const DiagnosticArguments &arguments, const QLoggingCate
                               arguments,
                               {QStringLiteral("panel.surface"), {}, {}})
         .value();
-}
-
-template <typename T> const T *argument(const Diagnostic &report, const QString &name)
-{
-    const auto *value = report.arguments().find(name);
-    return value ? value->getIf<T>() : nullptr;
 }
 
 QString materialHint(const Diagnostic &report, bool chinese)
@@ -212,8 +212,8 @@ void checkMaterialMessages()
         log.setEnabled(QtWarningMsg, enabled);
         const Diagnostic report = reportRadius(original.arguments(), log);
         CHECK(report.id() == original.id() && report.severity() == original.severity());
-        CHECK(report.context().subject == QStringLiteral("panel.surface"));
-        CHECK(report.context().additional.isNull() && report.message() != original.message());
+        CHECK(report.context().m_subject == QStringLiteral("panel.surface"));
+        CHECK(report.context().m_additional.isNull() && report.message() != original.message());
         CHECK(materialHint(report, false) == english);
         CHECK(materialHint(report, true) == chinese);
         CHECK(materialHint(original, true) == chinese);
@@ -240,7 +240,7 @@ bool matchesReference(std::initializer_list<DiagnosticArgumentEntry> entries)
                            DiagnosticSeverity::Error,
                            QStringLiteral("Token 'button.background' references missing token 'color.primary'."),
                            *batch.valueOrNull());
-    CHECK(report && report->id() == *id && report->context().location.isNull());
+    CHECK(report && report->id() == *id && report->context().m_location.isNull());
     const QString *source = argument<QString>(*report, QStringLiteral("sourceToken"));
     const QString *target = argument<QString>(*report, QStringLiteral("targetToken"));
     const auto *suggestion = report->arguments().find(QStringLiteral("suggestion"));

@@ -66,9 +66,9 @@ enum class DiagnosticSeverity
 /** 报告时可选的定位和排查信息。各字段以空值（QString::isNull()）表示未提供。 */
 struct DiagnosticContext
 {
-    QString subject;    ///< 涉及对象的标识，如 Token 完整名称。
-    QString location;   ///< 来源位置，如资源名及行列或内存输入偏移。
-    QString additional; ///< 仅供排查的辅助信息，不属于公开参数。
+    QString m_subject;    ///< 涉及对象的标识，如 Token 完整名称。
+    QString m_location;   ///< 来源位置，如资源名及行列或内存输入偏移。
+    QString m_additional; ///< 仅供排查的辅助信息，不属于公开参数。
 };
 
 /** 独立持有的完整诊断。只读借用截至本对象被整体替换、移动或销毁。 */
