@@ -127,7 +127,7 @@ if (id.hasValue())
 
 ### 检查自定义类型的局部字面输入
 
-`DesignType::custom()` 的第五个参数是可选的输入检查回调，第四个参数仍是合并策略。见[材质示例](tests/core/AcrylicMaterial.h)的 `partialAcrylicType()`。检查回调用 `InputValidation::success({})` 表示通过，或用 `InputValidation::failure(reason)` 说明拒绝原因。省略检查回调时，即使提供了合并策略，检查也要求输入能独立解析。
+`DesignType::custom()` 的签名不变。要独立校验已提供的字段，改用 `DesignType::customWithValidation()`，在合并策略之后传入检查回调。见[材质示例](tests/core/AcrylicMaterial.h)的 `partialAcrylicType()`。检查回调用 `InputValidation::success({})` 表示通过，或用 `InputValidation::failure(reason)` 说明拒绝原因。省略检查回调时，即使提供了合并策略，检查也要求输入能独立解析。
 
 调用 `type.validateCustom(input)`，用 `hasValue()` 判断是否通过。只提供非负半径可以通过示例的局部检查，负半径报告 `NegativeRadius`；两者单独调用 `parseCustom()` 都会报告 `MissingField`。检查不调用合并策略，也不交付设计值。已持有 `TokenDefinition` 时，可用 `type.validateCustomLiteral(definition)` 检查字面值，无需知道其 C++ 类型。见[独立验收](docs/validation/build.md#局部字面输入的独立验收)。
 

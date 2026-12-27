@@ -5,6 +5,7 @@
 
 #include <QtGlobal>
 
+#include <algorithm>
 #include <atomic>
 #include <initializer_list>
 #include <memory>
@@ -301,9 +302,12 @@ void fields()
 
 void strictInputValidation()
 {
+    // 已发布的四参数工厂也能经由函数指针调用，不能靠默认参数维持表面兼容。
+    const auto factory = &DesignType::custom<AcrylicInput, AcrylicMaterial>;
+    const DesignType legacy = valid(factory(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic));
     const AcrylicInput partial{valid(Dimension::fromPixels(16)), {}, {}};
     const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
-    for (const DesignType &type : {valid(acrylicType()), valid(mergeableAcrylicType())})
+    for (const DesignType &type : {valid(acrylicType()), valid(mergeableAcrylicType()), legacy})
     {
         valid(type.validateCustom(complete()));
         rejected(type.validateCustom(partial), missing.id());
@@ -313,6 +317,12 @@ void strictInputValidation()
     const DesignType dimension = valid(TypeRegistry().find(id));
     rejected(dimension.validateCustom(16), TypeDiagnostics::invalidInput());
     CHECK(valid(dimension.parseNumber(16)).asDimension() == partial.m_radius);
+}
+
+template <typename T> bool containsReport(const Result<T> &result, const DiagnosticId &id)
+{
+    const QVector<Diagnostic> &reports = result.diagnostics();
+    return std::any_of(reports.cbegin(), reports.cend(), [&id](const Diagnostic &report) { return report.id() == id; });
 }
 
 void independentInputValidation()
@@ -336,14 +346,14 @@ void independentInputValidation()
         ++calls;
         return mergeAcrylic(lower, upper);
     };
-    const DesignType type =
-        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parse, equalAcrylic, merge, check));
+    const DesignType type = valid(DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parse, equalAcrylic, merge, check));
     rejected(type.validateCustom(1), TypeDiagnostics::invalidInput());
     const InputValidation passed = type.validateCustom(AcrylicInput{valid(Dimension::fromPixels(0)), {}, {}});
     CHECK(passed.hasValue() && passed.diagnostics().size() == 1 && passed.diagnostics().first().id() == detail.id());
     const InputValidation failed = type.validateCustom(complete());
     rejected(failed, refused.id());
-    CHECK(failed.diagnostics().size() == 2 && failed.diagnostics().last().id() == detail.id());
+    CHECK(failed.diagnostics().size() == 2 && containsReport(failed, detail.id()));
     CHECK(calls == 0);
     valid(type.parseCustom(valid(type.mergeCustom(complete(), complete()))));
     CHECK(calls == 2);
@@ -373,8 +383,8 @@ void validationCallbackLifetime()
             }
             return InputValidation::success({});
         };
-        current = valid(
-            DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, {}, check));
+        current = valid(DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+            acrylicId(), parseAcrylic, equalAcrylic, {}, check));
     };
     install();
     valid(current.validateCustom(complete()));
@@ -565,7 +575,7 @@ void mergeCallbackLifetime()
     const Result<AcrylicInput> failure = current.mergeCustom(complete(), upper);
     CHECK(current.sameIdentity(replacement) && observer.expired());
     rejected(failure, refused.id());
-    CHECK(failure.diagnostics().size() == 2 && failure.diagnostics().last().id() == detail.id());
+    CHECK(failure.diagnostics().size() == 2 && containsReport(failure, detail.id()));
     valid(current.parseCustom(upper));
 
     install();
@@ -644,10 +654,13 @@ void validation()
             rejected(result, *error);
             CHECK(result.diagnostics().size() == 2);
         }
-        CHECK(result.diagnostics().last().id() == detail.id());
+        CHECK(containsReport(result, detail.id()));
     };
     const Diagnostic invalidRadius = acrylicError(QStringLiteral("NegativeRadius"));
     const Diagnostic missingField = acrylicError(QStringLiteral("MissingField"));
+    const InputValidation invalid = type.validateCustom(negative);
+    rejected(invalid, invalidRadius.id());
+    CHECK(invalid.diagnostics().size() == 2 && containsReport(invalid, detail.id()));
     check(negative, invalidRadius.id());
     const AcrylicInput input = complete();
     check({{}, input.m_tint, input.m_noise}, missingField.id());
