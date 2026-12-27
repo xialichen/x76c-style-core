@@ -147,3 +147,5 @@ ctest --test-dir build/core -C Debug -R '^DiagnosticArguments[.]' --output-on-fa
 -   `Storage`：[私有检查](../../tests/core/DiagnosticStorageTest.cpp)单独编译同一实现，模拟上限 3，检查读取副本不分离，并在候选准备后、替换前注入异常，核对源、目标和重试。模拟不影响核心库，不代表实际分配失败。
 
 具体内置诊断的必需参数、域识别和强类型读取随相应诊断联合验证。
+
+沿用 #9 的四组 x64 套件，C++17 的 Debug 和 Release 均通过上述三组检查。Linux 两套 Release 另在迁移后的安装前缀中逐个独立编译公开头文件，并仅通过导入目标构建和运行扩展用例；未将这项额外的迁移测试计入 Windows 结果。
