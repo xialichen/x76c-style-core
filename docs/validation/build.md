@@ -357,7 +357,7 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Merge$' --output-on-
 
 ## 单项主题补丁的独立验收
 
-[施工工单 #30](https://github.com/xialichen/x76c-style-core/issues/30) 和 [#31](https://github.com/xialichen/x76c-style-core/issues/31) 的[独立宿主](../../tests/core/ThemePatchTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
+[施工工单 #30](https://github.com/xialichen/x76c-style-core/issues/30)、[#31](https://github.com/xialichen/x76c-style-core/issues/31) 和 [#32](https://github.com/xialichen/x76c-style-core/issues/32) 的[独立宿主](../../tests/core/ThemePatchTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
 
 ```sh
 cmake --build build/core --config Debug --target X76CThemePatchTest
@@ -366,4 +366,6 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Patch$' --output-on-
 
 对照 [DEF-07](scenarios.md#同一份输入中的重复定义)、[PATCH-01～08、12、14](scenarios.md#补丁的目标与冲突) 和 [PATCH-19](scenarios.md#补丁应用与草稿校验)，核对原始定义整项替换、材质合并零调用、移除幂等、目标隔离及无效目标诊断。另验扩展字面值读取异常与原生 `TokenId` 字面值。
 
-对照 [PATCH-27～33](scenarios.md#原始定义相等性与补丁结果)，核对重复设置、未解析引用、同色目标切换、固定与跟随、类型声明和原生存储类型变化。直接检查补丁结果和目标读回值，另验文本与字节的 null、空值、内嵌零及内置输入的原始字段。扩展载荷比较、批量补丁和快照联验另验。
+对照 [PATCH-27～33](scenarios.md#原始定义相等性与补丁结果)，核对重复设置、未解析引用、同色目标切换、固定与跟随、类型声明和原生存储类型变化。直接检查补丁结果和目标读回值，另验文本与字节的 null、空值、内嵌零及内置输入的原始字段。
+
+对照 [PATCH-26](scenarios.md#补丁应用与草稿校验) 的编辑部分和 [PATCH-34～36](scenarios.md#原始定义相等性与补丁结果)，核对未知材质的独立等值输入、嵌套字段修改、组合及编辑其他项后的完整保留。另验数组、数值精度、嵌套 NaN 和不可比较或比较不可靠的扩展载荷。未知类型的实际依赖随 SPEC-03 联验，批量补丁和快照另验。
