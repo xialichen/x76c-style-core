@@ -272,11 +272,11 @@ Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
         {
             return Result<PatchChange>::success(PatchChange::Unchanged);
         }
-        const auto changed = Result<PatchChange>::success(PatchChange::Changed);
+        const Result<PatchChange> changed = Result<PatchChange>::success(PatchChange::Changed);
         target->m_entries.erase(entry);
         return changed;
     }
-    const auto changed = Result<PatchChange>::success(PatchChange::Changed);
+    const Result<PatchChange> changed = Result<PatchChange>::success(PatchChange::Changed);
     ThemeDefinition edited = *target;
     edited.m_entries.insert_or_assign(m_id, *m_definition);
     target->m_entries.swap(edited.m_entries);
