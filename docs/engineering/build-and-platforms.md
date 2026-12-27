@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [源码布局与命名](project-layout.md) · [构建验收](../validation/build.md) · [工具链探测](../validation/experiments.md#工具链探测)
 
-这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的首次源码接入](../validation/build.md#tokenid-首次源码接入)。下文的安装包、Widgets 和完整开发预设仍是交付目标。维护者的开发环境不构成额外的消费要求。
+这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。下文的 Widgets 和完整开发预设仍是交付目标。维护者的开发环境不构成额外的消费要求。
 
 ## Qt 版本支持与构建边界
 
