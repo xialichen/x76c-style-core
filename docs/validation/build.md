@@ -235,3 +235,16 @@ ctest --test-dir build/core -C Debug -R '^Duration[.]Value$' --output-on-failure
 覆盖[有符号毫秒与整体赋值](scenarios.md#时长的值语义与运行策略)、[数值边界与精确比较](scenarios.md#时长的数值范围与相等性)，在首次转换前用[精确二进制输入](../../tests/core/Binary64Cases.h)验证舍入与拒绝条件。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 验证独立输入和共享只读输入的并发操作、安全交接后的并发读取及非创建线程最后释放。DUR-01～22 与 MERGE-04 中的实际层覆盖、快照与消费者差异、原生值和跨类型对照随 SPEC-02～04 联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 36 项、Qt 6 每配置 35 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## 内置类型注册表的独立验收
+
+[施工工单 #20](https://github.com/xialichen/x76c-style-core/issues/20) 的[独立宿主](../../tests/core/TypeRegistryTest.cpp)无需应用对象。启用核心测试后运行：
+
+```sh
+cmake --build build/core --config Debug --target X76CTypeRegistryTest
+ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Builtins$' --output-on-failure
+```
+
+按 [TYPE-01、TYPE-15](scenarios.md#类型注册与自定义类型) 检查完整标识与原始缓冲区隔离、独立建表和复制共享、跨表身份和精确比较、未知类型与非法输入、按实际类型读取，以及独立和共享只读输入的并发解析、比较、交接后读取和异线程最后释放。自定义类型与专用合并随 #21～#23 验证；原生值保留、契约、引用、实际依赖和快照差异随 SPEC-03、04 联验。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 37 项、Qt 6 每配置 36 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。

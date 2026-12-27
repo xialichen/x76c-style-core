@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)。主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -86,6 +86,32 @@ const Result<Duration> exact = Duration::fromMilliseconds(BinaryInput{49, -2, tr
 ```
 
 零和负数不是控制指令。播放速度和计时器取整由消费者处理，`==` 精确比较最终毫秒值：正负零相等，`150.1` 与 `150.2` 不等。创建失败时用 `failureReason()->id()` 区分[时长输入诊断](docs/design/diagnostics.md#时长输入诊断)。
+
+## 查找内置设计类型
+
+[`TypeRegistry`](src/core/include/x76c/style/TypeRegistry.h) 默认构建独立只读表；复制表即可共享。内置命名空间是 `x76c.style`，局部名称是 `Color`、`Dimension` 或 `Duration`。两个字段都必须非空，[逐字段按原文匹配](docs/architecture/token-system.md#类型标识与重复注册)。
+
+```cpp
+#include <x76c/style/TypeRegistry.h>
+
+using namespace x76c::style;
+const TypeRegistry table;
+const auto id = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration"));
+if (id.hasValue())
+{
+    const auto type = table.find(id.value());
+    if (type.hasValue())
+    {
+        const auto parsed = type.value().parseNumber(150);
+        if (parsed.hasValue())
+        {
+            const auto interval = parsed.value().asDuration(); // 有值，单位毫秒；asDimension() 为空
+        }
+    }
+}
+```
+
+未声明时保留原生数据，不按名称或内容猜类型。显式选择定义后，数值用 `parseNumber()`，颜色按来源用 `parse8Bit()`、`parse16Bit()`、`parseNormalized()` 或 `parseRatios()`。查找失败报告 `TypeDiagnostics::unknownType()`；已知类型拒绝输入时报告 `TypeDiagnostics::invalidInput()` 或对应内置规则的具体诊断，不回退为原生值。`DesignValue` 保留实际定义；`type().sameIdentity()` 可跨表确认身份，`==` 只比较身份一致的值。当前不含自定义注册、契约、引用解析或快照。见[独立验收](docs/validation/build.md#内置类型注册表的独立验收)。
 
 ## 提交一条诊断的参数
 
