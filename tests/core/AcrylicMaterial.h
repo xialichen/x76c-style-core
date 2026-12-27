@@ -87,18 +87,19 @@ inline Result<DesignType> mergeableAcrylicType()
     return DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic);
 }
 
+inline InputValidation validateAcrylicInput(const AcrylicInput &input)
+{
+    if (const std::optional<Diagnostic> error = validateAcrylicFields(input))
+    {
+        return InputValidation::failure(*error);
+    }
+    return InputValidation::success({});
+}
+
 inline Result<DesignType> partialAcrylicType()
 {
-    const auto validate = [](const AcrylicInput &input)
-    {
-        if (const std::optional<Diagnostic> error = validateAcrylicFields(input))
-        {
-            return InputValidation::failure(*error);
-        }
-        return InputValidation::success({});
-    };
     return DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
-        acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic, validate);
+        acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic, validateAcrylicInput);
 }
 } // namespace x76c::style::tests
 #endif // X76C_TESTS_ACRYLICMATERIAL_H

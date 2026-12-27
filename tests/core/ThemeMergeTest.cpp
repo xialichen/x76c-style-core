@@ -11,7 +11,9 @@
 
 #include "AcrylicMaterial.h"
 
+#include <atomic>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -84,21 +86,13 @@ using Policy = std::function<Result<AcrylicInput>(const AcrylicInput &, const Ac
 
 DesignType materialType(const TypeId &type, const Policy &merge)
 {
-    const auto validate = [](const AcrylicInput &input)
-    {
-        if (const std::optional<Diagnostic> error = validateAcrylicFields(input))
-        {
-            return InputValidation::failure(*error);
-        }
-        return InputValidation::success({});
-    };
     return valid(DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
-        type, parseAcrylic, equalAcrylic, merge, validate));
+        type, parseAcrylic, equalAcrylic, merge, validateAcrylicInput));
 }
 
 void ineligibleOverridesNeverCallPolicy()
 {
-    int calls = 0;
+    std::atomic<int> calls{0};
     const auto record = [&calls](const AcrylicInput &lower, const AcrylicInput &upper)
     {
         ++calls;
@@ -164,7 +158,7 @@ void partialResultsAndRegistryScope()
                            DiagnosticSeverity::Info,
                            QStringLiteral("Merged fields."))
             .value();
-    int calls = 0;
+    std::atomic<int> calls{0};
     const TypeRegistry fields = registryFor(
         [&calls, note](const AcrylicInput &lower, const AcrylicInput &upper)
         {
@@ -189,7 +183,7 @@ void partialResultsAndRegistryScope()
     const Composition complete = EffectiveThemeDefinition::compose(base, {noise, tint}, fields);
     CHECK(complete.hasValue() && calls == 3);
     checkMaterial(complete.value(), {BASE.m_radius, TINT.m_tint, 10});
-    int replacements = 0;
+    std::atomic<int> replacements{0};
     const TypeRegistry alternate = registryFor(
         [&replacements](const AcrylicInput &, const AcrylicInput &upper)
         {
@@ -261,8 +255,11 @@ void reentrantMergeOwnsItsResult()
     std::vector<ThemeLayer> layers{input('b')};
     TypeRegistry registry;
     char storage[] = {'a', 'b'};
-    const auto merge = [&](const QByteArray &lower, const QByteArray &upper)
+    std::mutex hostMutex;
+    const auto merge =
+        [&base, &layers, &registry, &storage, &hostMutex, &input](const QByteArray &lower, const QByteArray &upper)
     {
+        const std::lock_guard<std::mutex> lock(hostMutex);
         base = input('x');
         layers.clear();
         registry = TypeRegistry{};
