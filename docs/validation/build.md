@@ -179,3 +179,9 @@ ctest --test-dir build/core -C Debug -R '^Result[.]' --output-on-failure
 实际动态解析失败及[性能基线](api.md#单值结果的性能基线)随 #15 联验；上下文重入等专用操作随各自能力验收。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 23 项、Qt 6 每配置 22 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+## 动态 Token 标识解析
+
+[施工工单 #15](https://github.com/xialichen/x76c-style-core/issues/15) 用 `ctest -R 'TokenId.Parse|Result.Fatal'` 验证两种输入、受控表示上限、四类错误、编译反例和误取失败值的独立进程。实际时间样本见[接口验收](api.md)。
+
+沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 32 项、Qt 6 每配置 31 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。

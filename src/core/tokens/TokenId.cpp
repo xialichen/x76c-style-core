@@ -96,7 +96,7 @@ namespace
 {
 template <typename T> const T *read(const Diagnostic &report, const QString &name)
 {
-    const auto *value = report.arguments().find(name);
+    const DiagnosticArgumentValue *value = report.arguments().find(name);
     return value ? value->getIf<T>() : nullptr;
 }
 
@@ -106,7 +106,7 @@ const DiagnosticInputUnit *matchedUnit(const Diagnostic &report, const Diagnosti
     {
         return nullptr;
     }
-    const auto *unit = read<DiagnosticInputUnit>(report, QStringLiteral("inputUnit"));
+    const DiagnosticInputUnit *unit = read<DiagnosticInputUnit>(report, QStringLiteral("inputUnit"));
     if (!unit || (*unit != DiagnosticInputUnit::Byte && *unit != DiagnosticInputUnit::Utf16CodeUnit))
     {
         return nullptr;
@@ -116,7 +116,7 @@ const DiagnosticInputUnit *matchedUnit(const Diagnostic &report, const Diagnosti
 
 std::optional<InsertionDetails> insertion(const Diagnostic &report, const DiagnosticId &id)
 {
-    const auto *unit = matchedUnit(report, id, 2);
+    const DiagnosticInputUnit *unit = matchedUnit(report, id, 2);
     const quint64 *offset = read<quint64>(report, QStringLiteral("offset"));
     if (!unit || !offset || *offset > detail::TOKEN_CAPACITY)
     {
@@ -143,7 +143,7 @@ std::optional<InsertionDetails> emptySegmentDetails(const Diagnostic &report)
 
 std::optional<InvalidCharacterDetails> invalidCharacterDetails(const Diagnostic &report)
 {
-    const auto *unit = matchedUnit(report, invalidCharacter(), 3);
+    const DiagnosticInputUnit *unit = matchedUnit(report, invalidCharacter(), 3);
     const quint64 *offset = read<quint64>(report, QStringLiteral("offset"));
     const quint32 *bad = read<quint32>(report, QStringLiteral("offendingUnit"));
     if (!unit || !offset || *offset >= detail::TOKEN_CAPACITY || !bad ||
@@ -157,7 +157,7 @@ std::optional<InvalidCharacterDetails> invalidCharacterDetails(const Diagnostic 
 
 std::optional<UnrepresentableIdentifierDetails> unrepresentableIdentifierDetails(const Diagnostic &report)
 {
-    const auto *unit = matchedUnit(report, unrepresentableIdentifier(), 2);
+    const DiagnosticInputUnit *unit = matchedUnit(report, unrepresentableIdentifier(), 2);
     const quint64 *length = read<quint64>(report, QStringLiteral("inputLength"));
     if (!unit || !length || *length == 0)
     {

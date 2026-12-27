@@ -52,8 +52,21 @@ void recordFatal(QtMsgType type, const QMessageLogContext &, const QString &mess
     }
 }
 
-void checkTermination(bool custom, bool parse = false)
+enum class Handler
 {
+    Default,
+    Custom
+};
+enum class Failure
+{
+    Example,
+    Parse
+};
+
+void checkTermination(Handler handler, Failure failure)
+{
+    const bool custom = handler == Handler::Custom;
+    const bool parse = failure == Failure::Parse;
     QProcess child;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
@@ -88,15 +101,16 @@ int main(int argc, char **argv)
     CHECK(!failure.hasValue() && !failure.valueOrNull() && failure.failureReason() &&
           failure.failureReason()->id() == id);
     CHECK(failure.diagnostics().size() == 1 && failure.diagnostics().first().id() == id);
-    const auto parsed = TokenId::parse(QStringLiteral("color..primary"));
+    const Result<TokenId> parsed = TokenId::parse(QStringLiteral("color..primary"));
     CHECK(!parsed.hasValue() && !parsed.valueOrNull() && parsed.failureReason());
     CHECK(parsed.failureReason()->id() == TokenDiagnostics::emptySegment());
     if (argc == 1)
     {
-        checkTermination(false);
-        checkTermination(true);
-        checkTermination(false, true);
-        checkTermination(true, true);
+        for (Handler handler : {Handler::Default, Handler::Custom})
+        {
+            checkTermination(handler, Failure::Example);
+            checkTermination(handler, Failure::Parse);
+        }
         return 0;
     }
     prepareChild();
