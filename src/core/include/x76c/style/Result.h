@@ -8,8 +8,9 @@
 
 #include <cstdlib>
 #include <memory>
-#include <optional>
 #include <type_traits>
+#include <utility>
+#include <variant>
 
 namespace x76c::style
 {
@@ -44,7 +45,7 @@ public:
     /** 仅成功时为真，临时结果也可查询。 */
     [[nodiscard]] bool hasValue() const noexcept
     {
-        return m_data->m_value.has_value();
+        return m_data->m_value.index() == 1;
     }
 
     /** 仅在 hasValue() 为真时借用成功值，否则由 qFatal 报告并终止进程。 */
@@ -56,13 +57,13 @@ public:
             // Qt 5 在 MSVC 下不保证 fatal 不返回。
             std::abort();
         }
-        return *m_data->m_value;
+        return std::get<1>(m_data->m_value);
     }
 
     /** 借用同一成功值，失败时返回空指针。 */
     [[nodiscard]] const T *valueOrNull() const & noexcept
     {
-        return hasValue() ? std::addressof(*m_data->m_value) : nullptr;
+        return std::get_if<1>(&m_data->m_value);
     }
 
     /** 借用明确指定的主因，成功时返回空指针。 */
@@ -91,11 +92,11 @@ private:
         {
             if constexpr (std::is_same_v<std::remove_cv_t<T>, QVector<Diagnostic>>)
             {
-                m_value.emplace(value.cbegin(), value.cend());
+                m_value.template emplace<1>(value.cbegin(), value.cend());
             }
             else
             {
-                m_value.emplace(value);
+                m_value.template emplace<1>(value);
             }
         }
 
@@ -107,7 +108,8 @@ private:
             }
         }
 
-        std::optional<T> m_value;
+        // 以分支索引区分失败和成功，允许 T 本身是空值标签或 monostate。
+        std::variant<std::monostate, T> m_value;
         QVector<Diagnostic> m_diagnostics;
     };
 
