@@ -2,7 +2,7 @@
 
 [三条交付路径](first-milestone.md#三条首期验收路径) · [已确认的九项行为](specification-review.md) · [开工前待办](open-questions.md#首期施工前优先确认) · [规格与工单约定](../agents/issue-tracker.md)
 
-**当前：首期八份功能规格均已审阅通过并发布。** 正式工单见[编制顺序](#编制顺序)。各份规格沿用[功能规格编制范本](specification-template.md)。
+**首期八份功能规格均已审阅通过并发布，[整体收口复核](specification-closeout.md)已完成。** 正式工单见[编制顺序](#编制顺序)，拆分前先核对[施工工单的输入](specification-closeout.md#施工工单的输入)。各份规格沿用[功能规格编制范本](specification-template.md)。
 
 本页保留编制与审阅记录。正式规格在 GitHub Issues 维护。审阅、发布和实现验收是不同状态。下列编号不是工单号、模块划分或施工顺序。
 

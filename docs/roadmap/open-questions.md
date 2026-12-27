@@ -6,7 +6,7 @@
 
 ## 首期施工前优先确认
 
-首期的设计类型边界和基础样式供应责任已在[首期问题](../architecture-review.md#首期问题)中确认。以下是工程与详细设计待办。
+首期的设计类型边界和基础样式供应责任已在[首期问题](../architecture-review.md#首期问题)中确认。以下问题按[施工前提复核结论](specification-closeout.md#施工前提)分别处理。优先确认不代表所有工作都要等它们解决。
 
 - [ ] Windows x64 的最低系统版本与 Qt 6.5.x 验证套件如何选定？
 - [ ] 首期各平台最终采用哪些 Qt 5.15 和 Qt 6.5 补丁版本？[WSL2 下 Qt 6.5.3 的独立清单](../validation/experiments.md#linux-x64-与-wsl2)仍需实际构建和运行验证。
