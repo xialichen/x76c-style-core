@@ -5,5 +5,6 @@ void probe()
     [[maybe_unused]] char array[] = "ok";
     [[maybe_unused]] char *pointer = array;
     [[maybe_unused]] const char *constant = array;
+#line 1 "X76CParseCall"
     x76c::style::TokenId::parse(@expression@);
 }

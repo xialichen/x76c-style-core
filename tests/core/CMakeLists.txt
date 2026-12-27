@@ -115,7 +115,7 @@ function(parse_probe name expression expected)
         endif()
     endif()
     add_test(NAME TokenId.Parse.${name}
-        COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" "-Dtarget=${target}" "-Dexpected=${expected}"
+        COMMAND "${CMAKE_COMMAND}" "-Dconfig=$<CONFIG>" "-Dtarget=${target}" "-Dexpected=X76CParseCall[^\n]*(${expected})"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckRejection.cmake"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
     set_tests_properties(TokenId.Parse.${name} PROPERTIES RESOURCE_LOCK X76CBuildTree)

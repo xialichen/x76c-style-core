@@ -172,6 +172,11 @@ void firstError()
     const Parsed ok = TokenId::parse(QByteArray(buffer, 2));
     CHECK(ok.value().toByteArray() == "ok");
     both(QByteArray(buffer, 3), td::invalidCharacter(), 2, '!');
+    const QByteArray segment(1024, 'x');
+    for (const Parsed &parsed : {TokenId::parse(segment), TokenId::parse(QString::fromLatin1(segment))})
+    {
+        CHECK(parsed.hasValue() && parsed.value().toByteArray() == segment);
+    }
     const QByteArray tail = QByteArray("a.").repeated(50000) + "marker";
     both("color..pri mary." + tail, td::emptySegment(), 6);
     both("color pri..mary." + tail, td::invalidCharacter(), 5, ' ');
