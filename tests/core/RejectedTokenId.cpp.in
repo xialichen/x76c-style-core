@@ -1,0 +1,4 @@
+#include <x76c/style/TokenId.h>
+
+@declaration@
+const x76c::style::TokenId ID = X76C_TOKEN_ID(@input@);

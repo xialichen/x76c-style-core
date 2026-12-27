@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [首期三条路径](../roadmap/first-milestone.md#三条首期验收路径) · [构建与平台](../engineering/build-and-platforms.md) · [已有环境探测](experiments.md#工具链探测)
 
-以下都是待执行的验收条件。配置预设存在、独立 Qt 工程能绘制按钮或依赖解析预演成功，都不能证明 StyleCore 已通过验收。
+除单独注明的[源码接入记录](#tokenid-首次源码接入)外，以下是待执行的验收条件。配置预设存在、独立 Qt 工程能绘制按钮或依赖解析预演成功，都不能证明 StyleCore 已通过验收。
 
 ## 必验环境
 
@@ -78,3 +78,28 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 -   在独立目录分别验证默认配置和 `X76C_STYLECORE_BUILD_SHARED=OFF`。核对实际目标类型及安装产物：有 Widgets 时两个库类型一致，未构建 Widgets 时核心仍遵循同一选项。Windows 下应区分 DLL 的导入库与静态库，不能仅凭 `.lib` 后缀判断。
 -   用 `BUILD_SHARED_LIBS=OFF` 的宿主按默认值接入，确认 StyleCore 仍构建动态库；用 `BUILD_SHARED_LIBS=ON` 的宿主显式选择静态 StyleCore。两次接入都检查宿主变量及其其他库的默认类型不变。
 -   对两种链接形式分别执行上述源码接入和安装包消费用例。检查动态库公开符号可用、内部实现未被意外导出，静态消费不需要 StyleCore 动态库，消费工程不手工指定导入导出宏。用动态 Qt 搭配静态 StyleCore 运行示例时，Qt 仍可作为动态依赖存在。
+
+## TokenId 首次源码接入
+
+[施工工单 #9](https://github.com/xialichen/x76c-style-core/issues/9) 的[独立宿主](../../tests/integration/TokenIdHost/)用 `add_subdirectory()` 接入，只链接 `X76C::StyleCore`。与[核心测试](../../tests/core/)分别配置，验证默认只构建核心动态库，以及启用测试不会引入 Widgets 或示例。
+
+以下示例使用 CMake 3.25 以上和 Ninja Multi-Config。先通过 `CMAKE_PREFIX_PATH` 指向对应 Qt 套件，Windows 上将其 `bin` 目录加入 `PATH`。每套 Qt 使用不同的构建目录。以下命令验证 Debug；将配置改为 Release 后重复构建和测试。
+
+```sh
+cmake -S tests/integration/TokenIdHost -B build/host -G "Ninja Multi-Config" -DCMAKE_CXX_STANDARD=17 -DBUILD_SHARED_LIBS=OFF
+cmake --build build/host --config Debug
+ctest --test-dir build/host -C Debug --output-on-failure
+
+cmake -S . -B build/core -G "Ninja Multi-Config" -DCMAKE_CXX_STANDARD=17 -DX76C_STYLECORE_BUILD_TESTS=ON
+cmake --build build/core --config Debug
+ctest --test-dir build/core -C Debug --output-on-failure
+```
+
+| 环境 | Qt | 首次源码接入结果 |
+| --- | --- | --- |
+| Windows x64，MSVC 19.44，CMake 3.30.0-rc4 | 5.15.2、6.5.3（分别构建） | 两套均通过 Debug、Release |
+| Ubuntu 24.04 x64（WSL2），GCC 13.3，CMake 3.28.3 | 5.15.16、6.5.3（分别构建） | 两套均通过 Debug、Release |
+
+四组均使用 C++17 和不含 Widgets 开发组件的独立 Qt 目录，保留 Core、Gui 及其必需依赖（Linux Qt 6.5.3 的 Gui 还要求套件中的 DBus）。每个配置运行一次宿主、一次合法标识与值语义对照，再分别编译八个非法字面量和四类非字面量反例。反例只编译不链接，并检查失败原因。核对 Release 定义了 `NDEBUG`，核心与宿主的编译、链接和二进制依赖均不含 Widgets。
+
+另在 Linux Qt 5.15.16 验证：C++20 宿主保留原标准；C++14 宿主中只有链接核心的消费目标和核心提升到 C++17。宿主的 `BUILD_SHARED_LIBS` 与核心链接形式可相反。本次记录不覆盖安装包、动态解析或完整路径 A。

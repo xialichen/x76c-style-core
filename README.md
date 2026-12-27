@@ -4,7 +4,26 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前阶段：架构基线与首期范围已确认，尚未实现。** 仓库内的构建预设、接口示例和原型记录不代表已有可安装的库。
+**当前可用：** 通过源码接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称。安装包、动态解析和主题处理仍是后续工作。
+
+## 从源码创建第一个 Token 标识
+
+宿主提供 Qt 5.15 或 Qt 6.5 及以上的 Core、Gui 开发组件。假设项目位于宿主的 `third_party/x76c-style-core` 目录，已有可执行目标 `MyApp`：
+
+```cmake
+add_subdirectory(third_party/x76c-style-core)
+target_link_libraries(MyApp PRIVATE X76C::StyleCore)
+```
+
+```cpp
+#include <x76c/style/TokenId.h>
+
+const x76c::style::TokenId id = X76C_TOKEN_ID("color.primary");
+const QString name = id.toString();
+const QByteArray bytes = id.toByteArray();
+```
+
+标识区分大小写。点号分隔的每一段必须非空，只能含 ASCII 字母、数字、下划线和连字符。宏只接受字符串字面量，`"color..primary"` 等非法输入在编译期被拒绝。使用这一能力不需要 Widgets 或应用对象。见[独立宿主](tests/integration/TokenIdHost/)和[构建与验证步骤](docs/validation/build.md#tokenid-首次源码接入)。
 
 ## 为什么需要它
 
