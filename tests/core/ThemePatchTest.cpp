@@ -264,6 +264,22 @@ void editJsonSamples()
 #endif
 }
 
+void editTopLevelJson()
+{
+    ThemeLayer layer = valid(ThemeLayer::create({}));
+    const TypeId type = tests::acrylicId();
+    replaceAndRepeat(layer, MATERIAL, type, QJsonArray{1, 2});
+    replaceAndRepeat(layer, MATERIAL, type, QJsonArray{2, 1});
+    // 内容相同，但顶层原生存储类型从数组变为 QJsonValue。
+    replaceAndRepeat(layer, MATERIAL, type, QJsonValue(QJsonArray{2, 1}));
+    replaceAndRepeat(layer, MATERIAL, type, QJsonValue(1));
+    replaceAndRepeat(layer, MATERIAL, type, QJsonValue(true));
+    const QJsonValue nan(std::numeric_limits<double>::quiet_NaN());
+    const ThemePatch patch = ThemePatch::set(MATERIAL, TokenDefinition::literal(nan, type));
+    CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+    CHECK(valid(patch.apply(&layer)) == PatchChange::Changed);
+}
+
 void cannotConfirmNestedNaN()
 {
     const QString key = QStringLiteral("samples");
@@ -489,6 +505,7 @@ int main()
     preserveColorFields();
     editUnknownMaterial();
     editJsonSamples();
+    editTopLevelJson();
     cannotConfirmNestedNaN();
     replaceUnsupportedInputs();
     sharedPayloadDoesNotProveEquality();
