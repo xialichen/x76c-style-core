@@ -16,3 +16,4 @@
 | [#27](https://github.com/xialichen/x76c-style-core/issues/27) 拒绝已选输入中的错误，不允许后层覆盖掩盖问题 | 41 | 40 | 通过 | 11 |
 | [#28](https://github.com/xialichen/x76c-style-core/issues/28) 整体替换时保留上层真实表达与类型声明 | 41 | 40 | 通过 | 11 |
 | [#29](https://github.com/xialichen/x76c-style-core/issues/29) 仅对符合条件的覆盖执行类型专用合并 | 42 | 41 | 通过 | 11 |
+| [#30](https://github.com/xialichen/x76c-style-core/issues/30) 对显式指定的目标设置或移除单项定义 | 43 | 42 | 通过 | 11 |

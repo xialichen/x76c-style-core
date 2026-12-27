@@ -35,6 +35,9 @@ namespace x76c::style
 {
 namespace ThemeDiagnostics
 {
+/** 应用补丁时未提供目标。严重程度为错误，无公开参数。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidPatchTarget();
+
 /** 同一份输入重复声明 Token。必需参数 tokenId（QString）是冲突的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateToken();
 /**
@@ -181,6 +184,7 @@ public:
 
 private:
     friend class EffectiveThemeDefinition;
+    friend class ThemePatch;
 
     ThemeDefinition() = default;
     std::map<TokenId, TokenDefinition> m_entries;
@@ -188,6 +192,45 @@ private:
 
 /** 主题层与主题定义使用同一种原始数据模型，每份输入独立创建。 */
 using ThemeLayer = ThemeDefinition;
+
+/** 补丁成功应用后，指定目标的修改情况。 */
+enum class PatchChange
+{
+    Changed,  ///< 已设置或移除定义。
+    Unchanged ///< 目标无修改。
+};
+
+/** 不绑定目标的单项主题补丁，可复制并重复应用。 */
+class ThemePatch final
+{
+public:
+    /** 保存完整的新定义，不解析引用或校验字面值。 */
+    [[nodiscard]] static ThemePatch set(const TokenId &id, const TokenDefinition &definition)
+    {
+        return ThemePatch(id, definition);
+    }
+
+    /** 仅移除目标中的指定项，缺项时成功且无修改。 */
+    [[nodiscard]] static ThemePatch remove(const TokenId &id)
+    {
+        return ThemePatch(id, std::nullopt);
+    }
+
+    /**
+     * 仅在调用期间借用可独占修改的主题定义或层。空指针返回 ThemeDiagnostics::invalidPatchTarget()。
+     * 设置时新增或整体替换，报告 Changed，不继承旧字段或调用合并策略。移除缺项返回 Unchanged。
+     * 失败或异常时目标不变，异常原样传播。
+     */
+    [[nodiscard]] X76C_STYLECORE_EXPORT Result<PatchChange> apply(ThemeDefinition *target) const;
+
+private:
+    ThemePatch(const TokenId &id, const std::optional<TokenDefinition> &definition) : m_id(id), m_definition(definition)
+    {
+    }
+
+    TokenId m_id;
+    std::optional<TokenDefinition> m_definition;
+};
 
 /** 组合后实际采用的只读定义，保留原始表达，不代表已通过解析和契约校验。 */
 class EffectiveThemeDefinition final

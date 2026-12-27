@@ -100,6 +100,7 @@ target_link_libraries(X76CCustomTypeTest PRIVATE Threads::Threads)
 core_test(X76CThemeDefinitionTest ThemeDefinition.Input ThemeDefinitionTest.cpp)
 core_test(X76CThemeCompositionTest ThemeDefinition.Composition ThemeCompositionTest.cpp)
 core_test(X76CThemeMergeTest ThemeDefinition.Merge ThemeMergeTest.cpp)
+core_test(X76CThemePatchTest ThemeDefinition.Patch ThemePatchTest.cpp)
 core_test(X76CThemeValidationTest ThemeDefinition.Validation ThemeValidationTest.cpp)
 
 core_test(X76CResultTest Result.Extension ResultTest.cpp)

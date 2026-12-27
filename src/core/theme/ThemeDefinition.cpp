@@ -250,6 +250,39 @@ std::optional<TokenDefinition> ThemeDefinition::find(const TokenId &id) const
     return entry->second;
 }
 
+DiagnosticId ThemeDiagnostics::invalidPatchTarget()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("InvalidPatchTarget")).value();
+}
+
+Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
+{
+    if (!target)
+    {
+        return Result<PatchChange>::failure(Diagnostic::create(ThemeDiagnostics::invalidPatchTarget(),
+                                                               DiagnosticSeverity::Error,
+                                                               QStringLiteral("A theme patch requires a target."))
+                                                .value());
+    }
+    // 结果本身也需要分配内存，必须在提交修改前创建。
+    if (!m_definition)
+    {
+        const auto entry = target->m_entries.find(m_id);
+        if (entry == target->m_entries.end())
+        {
+            return Result<PatchChange>::success(PatchChange::Unchanged);
+        }
+        const auto changed = Result<PatchChange>::success(PatchChange::Changed);
+        target->m_entries.erase(entry);
+        return changed;
+    }
+    const auto changed = Result<PatchChange>::success(PatchChange::Changed);
+    ThemeDefinition edited = *target;
+    edited.m_entries.insert_or_assign(m_id, *m_definition);
+    target->m_entries.swap(edited.m_entries);
+    return changed;
+}
+
 Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(
     const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers)
 {
