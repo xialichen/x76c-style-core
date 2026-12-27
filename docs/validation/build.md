@@ -289,3 +289,12 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-fa
 按 [TYPE-11、12、15](scenarios.md#类型注册与自定义类型) 对照整体替换和显式字段合并，分别核对原始输入、策略诊断和解析结果。覆盖不相容输入、完整上层被拒绝时不回退、重入替换定义、异常传播及独立与共享只读输入的并发调用。这里由调用方确认同一类型身份；实际层组合、引用及仅由契约提供类型时的[策略选择](scenarios.md#引用与专用合并)随 SPEC-02 联验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
+
+在 #23 的最终实现上重新执行[安装包消费](#tokenid-安装包消费)。将源码宿主的 `main.cpp` 与自定义材质用例作为两个独立可执行目标复制到源码树外，移动安装前缀后再通过 `find_package(X76CStyleCore CONFIG REQUIRED)` 接入。材质用例另链接 `Threads::Threads`，只带上 `AcrylicMaterial.h` 和 `ConcurrentOperations.h` 两个测试辅助头。
+
+| 工具及配置 | 四组平台和 Qt 套件 × 链接方式 | 两个程序运行结果 |
+| --- | ---: | ---: |
+| Ninja Multi-Config，Debug、Release | 16 组动态或静态包 | 32/32 |
+| CMake 3.16.8 配 NMake 或 Unix Makefiles，Release | 8 组动态或静态包 | 16/16 |
+
+各组合均核对导出路径、编译命令与程序依赖；静态消费者不加载 StyleCore 动态库。上述结果证明当前核心包可独立使用，不代替后续 Widgets 宿主或主题层策略选择的验收。
