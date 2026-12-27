@@ -311,19 +311,30 @@ void wholeReplacement()
     rejected(type.mergeCustom(1, 2), TypeDiagnostics::invalidInput());
     const AcrylicInput lower = complete();
     const AcrylicInput upper{valid(Dimension::fromPixels(16)), tintedInput().m_tint, 0};
-    const AcrylicInput replaced = valid(type.mergeCustom(lower, upper));
-    CHECK(valid(type.parseCustom(replaced)) == valid(type.parseCustom(upper)));
-    const AcrylicInput partial = valid(type.mergeCustom(lower, AcrylicInput{upper.m_radius, {}, {}}));
-    CHECK(partial.m_radius == upper.m_radius && !partial.m_tint && !partial.m_noise);
+    const DesignValue expected = valid(type.parseCustom(upper));
     const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
-    rejected(type.parseCustom(partial), missing.id());
-    CHECK(valid(type.parseCustom(valid(type.mergeCustom(partial, upper)))) == valid(type.parseCustom(upper)));
+    const auto verify = [&type, &expected, &missing](const AcrylicInput &base, const AcrylicInput &update)
+    {
+        const AcrylicInput replaced = valid(type.mergeCustom(base, update));
+        CHECK(valid(type.parseCustom(replaced)) == expected);
+        const AcrylicInput partial = valid(type.mergeCustom(base, AcrylicInput{update.m_radius, {}, {}}));
+        CHECK(partial.m_radius == update.m_radius && !partial.m_tint && !partial.m_noise);
+        rejected(type.parseCustom(partial), missing.id());
+        CHECK(valid(type.parseCustom(valid(type.mergeCustom(partial, update)))) == expected);
+    };
+    verify(lower, upper);
+    runTogether(
+        [&verify, &lower, &upper]()
+        {
+            verify(lower, upper);
+            const AcrylicInput local = upper;
+            verify(complete(), local);
+        });
 }
 
 void fieldMerge()
 {
-    const DesignType definition =
-        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic));
+    const DesignType definition = valid(mergeableAcrylicType());
     const TypeRegistry table = withType(definition);
     const DesignType lowerType = valid(table.find(acrylicId()));
     const DesignType upperType = valid(table.find(acrylicId()));
@@ -350,8 +361,7 @@ void fieldMerge()
 
 void invalidFieldMerge()
 {
-    const DesignType type =
-        valid(DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic));
+    const DesignType type = valid(mergeableAcrylicType());
     const AcrylicInput lower = complete();
     const AcrylicInput negative{valid(Dimension::fromPixels(-1)), {}, {}};
     const Diagnostic badRadius = acrylicError(QStringLiteral("NegativeRadius"));
