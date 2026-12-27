@@ -201,7 +201,7 @@ if (created.hasValue())
 
 ### 用同一补丁预览和正式覆盖
 
-[ThemePatchHost](tests/integration/ThemePatchHost/main.cpp) 先对预览层调用 `fixBlue.apply(&preview)`，再对用户层调用 `fixBlue.apply(&user)`。两次都是 `Changed`。只组合基础主题和用户层时，预览不会影响主界面。正式覆盖后，即使 `accent` 改为紫色，`button.background` 仍是固定蓝色。移除用户层的背景定义再组合，得到的是指向 `accent` 的引用，而非历史颜色。
+[ThemePatchHost](tests/integration/ThemePatchHost/main.cpp) 先对预览层调用 `fixBlue.apply(&preview)`，再对用户层调用 `fixBlue.apply(&user)`。两次都是 `Changed`。宿主为颜色文本显式声明 `Color`，不靠字符串形状推断类型。只组合基础主题和用户层时，预览不会影响主界面。正式覆盖后，即使 `accent` 改为紫色，`button.background` 仍是固定蓝色。移除用户层的背景定义再组合，得到的是指向 `accent` 的引用，而非历史颜色。
 
 在仓库根目录执行以下单配置 Release 命令。`QT_PREFIX` 指向 Qt 套件，`STYLE_PREFIX` 指向与之匹配的已迁移安装前缀。两种方式可独立运行，均无需 Widgets 或显示服务。
 
