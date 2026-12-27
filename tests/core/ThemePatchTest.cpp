@@ -88,13 +88,25 @@ void rejectEveryOrder(const std::vector<ThemePatch> &operations, CheckReason che
     } while (std::next_permutation(order.begin(), order.end()));
 }
 
+void stablePatchDiagnostics()
+{
+    const auto checkCode = [](const DiagnosticId &id, const QString &code)
+    {
+        CHECK(id.domain() == QStringLiteral("x76c.style.theme"));
+        CHECK(id.code() == code);
+    };
+    checkCode(ThemeDiagnostics::patchConflict(), QStringLiteral("PatchConflict"));
+    checkCode(ThemeDiagnostics::invalidPatchToken(), QStringLiteral("InvalidPatchToken"));
+    checkCode(ThemeDiagnostics::missingPatchDefinition(), QStringLiteral("MissingPatchDefinition"));
+    checkCode(ThemeDiagnostics::invalidPatchReference(), QStringLiteral("InvalidPatchReference"));
+}
+
 void rejectConflictingOperations()
 {
     const ThemePatch paint = ThemePatch::set(ACCENT, TokenDefinition::literal(GREEN));
     const ThemePatch clear = ThemePatch::remove(ACCENT);
     const auto conflict = [](const Diagnostic &reason)
     {
-        CHECK(reason.id().code() == QStringLiteral("PatchConflict"));
         CHECK(reason.id() == ThemeDiagnostics::patchConflict());
         CHECK(ThemeDiagnostics::patchConflictDetails(reason) == ACCENT);
     };
@@ -514,20 +526,27 @@ struct ThrowOnRead
     bool m_stored = false;
 };
 
+void checkReadFailure(const ThemeDefinition &theme, const TokenId &id)
+{
+    const std::optional<TokenDefinition> item = theme.find(id);
+    CHECK(item.has_value());
+    try
+    {
+        (void)item->literalValue<ThrowOnRead>();
+        CHECK(false);
+    }
+    catch (const StoredCopyFailure &)
+    {
+    }
+}
+
 void keepBatchAcrossReadException()
 {
     ThemeDefinition base = valid(ThemeDefinition::create({{DELAY, TokenDefinition::literal(150)}}));
     const ThemePatch patch = ThemePatch::batch(
         {ThemePatch::remove(DELAY), ThemePatch::set(MATERIAL, TokenDefinition::literal(ThrowOnRead{}))});
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
-    try
-    {
-        (void)base.find(MATERIAL).value().literalValue<ThrowOnRead>();
-        CHECK(false);
-    }
-    catch (const StoredCopyFailure &)
-    {
-    }
+    checkReadFailure(base, MATERIAL);
     CHECK(!base.find(DELAY) && base.find(MATERIAL).value().storageType() == typeid(ThrowOnRead));
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
 }
@@ -701,14 +720,7 @@ void preserveRawLiteralAcrossReadFailure()
     const ThemePatch paint = ThemePatch::set(ACCENT, TokenDefinition::literal(ThrowOnRead{}));
     ThemeLayer user = valid(ThemeLayer::create({}));
     CHECK(valid(paint.apply(&user)) == PatchChange::Changed);
-    try
-    {
-        (void)user.find(ACCENT).value().literalValue<ThrowOnRead>();
-        CHECK(false);
-    }
-    catch (const StoredCopyFailure &)
-    {
-    }
+    checkReadFailure(user, ACCENT);
     const ThemePatch label = ThemePatch::set(BACKGROUND, TokenDefinition::literal(ACCENT));
     CHECK(valid(label.apply(&user)) == PatchChange::Changed);
     CHECK(user.find(ACCENT).value().storageType() == typeid(ThrowOnRead));
@@ -719,6 +731,7 @@ void preserveRawLiteralAcrossReadFailure()
 
 int main()
 {
+    stablePatchDiagnostics();
     rejectConflictingOperations();
     rejectMismatchedPatchDiagnostics();
     rejectInvalidToken();
