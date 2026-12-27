@@ -1,0 +1,172 @@
+#ifndef X76C_STYLE_THEMEDEFINITION_H
+#define X76C_STYLE_THEMEDEFINITION_H
+
+#include <x76c/style/Diagnostic.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/StyleCoreExport.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QByteArray>
+#include <QString>
+#include <QStringView>
+#include <QtGlobal>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QAnyStringView>
+#include <QByteArrayView>
+#include <QUtf8StringView>
+#endif
+
+#include <any>
+#include <functional>
+#include <initializer_list>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <typeindex>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace x76c::style
+{
+namespace ThemeDiagnostics
+{
+/** 同一份输入重复声明 Token。必需参数 tokenId（QString）是冲突的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateToken();
+} // namespace ThemeDiagnostics
+
+namespace detail
+{
+template <typename T>
+inline constexpr bool IS_BORROWED_LITERAL =
+    std::is_pointer_v<T> || std::is_same_v<T, QStringView> || std::is_same_v<T, QLatin1String>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    || std::is_same_v<T, QByteArrayView> || std::is_same_v<T, QAnyStringView> || std::is_same_v<T, QUtf8StringView>;
+#else
+    || std::is_same_v<T, QStringRef>;
+#endif
+
+template <typename Char, typename Traits>
+inline constexpr bool IS_BORROWED_LITERAL<std::basic_string_view<Char, Traits>> = true;
+template <typename T> inline constexpr bool IS_BORROWED_LITERAL<std::reference_wrapper<T>> = true;
+template <typename T> inline constexpr bool IS_BORROWED_LITERAL<std::initializer_list<T>> = true;
+} // namespace detail
+
+/** 单项原始定义，不查注册表，不解析设计值。 */
+class TokenDefinition final
+{
+public:
+    /**
+     * 按原生类型复制字面值，不要求注册 Qt 元类型。直接传入的 QString 和 QByteArray 按长度独立复制。
+     * 请传入拥有数据的值，不传指针或视图。自定义类型须提供稳定的值复制，提供者负责嵌套数据的所有权，
+     * 包括以 fromRawData 构造的成员；核心不递归复制外部缓冲区。复制异常原样传播。
+     */
+    template <typename T,
+              std::enable_if_t<std::is_same_v<T, std::decay_t<T>> && std::is_copy_constructible_v<T> &&
+                                   !detail::IS_BORROWED_LITERAL<T>,
+                               int> = 0>
+    [[nodiscard]] static TokenDefinition literal(const T &value, std::optional<TypeId> type = {})
+    {
+        if constexpr (std::is_same_v<T, QString> || std::is_same_v<T, QByteArray>)
+        {
+            if (!value.isNull())
+            {
+                return TokenDefinition(
+                    std::make_shared<const std::any>(std::in_place_type<T>, value.constData(), value.size()), type);
+            }
+        }
+        return TokenDefinition(std::make_shared<const std::any>(std::in_place_type<T>, value), type);
+    }
+
+    /** 保留直接引用目标，不要求目标已存在，也不检查引用链。 */
+    [[nodiscard]] static TokenDefinition reference(const TokenId &target, std::optional<TypeId> type = {})
+    {
+        return TokenDefinition(target, type);
+    }
+
+    /** 返回引用的完整目标标识；字面值返回空，即使其原生类型是 TokenId。 */
+    [[nodiscard]] std::optional<TokenId> referenceTarget() const
+    {
+        if (const TokenId *target = std::get_if<TokenId>(&m_expression))
+        {
+            return *target;
+        }
+        return std::nullopt;
+    }
+
+    /** 只返回该项自身的显式设计类型标识。 */
+    [[nodiscard]] std::optional<TypeId> declaredType() const
+    {
+        return m_type;
+    }
+
+    /** 返回字面值的原生 C++ 存储类型；引用返回空。 */
+    [[nodiscard]] std::optional<std::type_index> storageType() const noexcept
+    {
+        if (const Literal *literal = std::get_if<Literal>(&m_expression))
+        {
+            return (*literal)->type();
+        }
+        return std::nullopt;
+    }
+
+    /** 仅在原生存储类型匹配时复制原始数据，不进行转换。复制异常原样传播。 */
+    template <typename T> [[nodiscard]] std::optional<T> literalValue() const
+    {
+        const Literal *literal = std::get_if<Literal>(&m_expression);
+        if (!literal)
+        {
+            return std::nullopt;
+        }
+        // 扩展的复制构造可能重入并替换当前定义。
+        const Literal owner = *literal;
+        if (const T *value = std::any_cast<T>(owner.get()))
+        {
+            return std::optional<T>(std::in_place, *value);
+        }
+        return std::nullopt;
+    }
+
+    /** 共享只读数据，移动也保留源定义。 */
+    TokenDefinition(const TokenDefinition &) = default;
+    /** 整体替换定义。 */
+    TokenDefinition &operator=(const TokenDefinition &) = default;
+
+private:
+    using Literal = std::shared_ptr<const std::any>;
+    using Expression = std::variant<Literal, TokenId>;
+
+    TokenDefinition(const Expression &expression, const std::optional<TypeId> &type)
+        : m_type(type), m_expression(expression)
+    {
+    }
+
+    std::optional<TypeId> m_type;
+    Expression m_expression;
+};
+
+/** 内存中的主题定义，可以为空或仅包含部分 Token。 */
+class ThemeDefinition final
+{
+public:
+    /** 一条完整标识及其原始定义。 */
+    using Entry = std::pair<TokenId, TokenDefinition>;
+
+    /** 从原始声明序列创建，不添加默认项。重复标识拒绝整份输入并报告 ThemeDiagnostics::duplicateToken()。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT Result<ThemeDefinition> create(const std::vector<Entry> &entries);
+
+    /** 按区分大小写的完整标识读取独立副本，缺项时返回空。 */
+    [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenDefinition> find(const TokenId &id) const;
+
+private:
+    ThemeDefinition() = default;
+    std::map<TokenId, TokenDefinition> m_entries;
+};
+
+/** 主题层与主题定义使用同一种原始数据模型，每份输入独立创建。 */
+using ThemeLayer = ThemeDefinition;
+} // namespace x76c::style
+#endif // X76C_STYLE_THEMEDEFINITION_H

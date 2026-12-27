@@ -22,6 +22,7 @@ set_target_properties(X76CStyleCore PROPERTIES
 target_sources(X76CStyleCore PRIVATE
     diagnostics/Diagnostic.cpp
     diagnostics/DiagnosticArguments.cpp
+    theme/ThemeDefinition.cpp
     tokens/TokenId.cpp
     types/Color.cpp
     types/Dimension.cpp
