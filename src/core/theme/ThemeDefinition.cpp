@@ -281,22 +281,22 @@ template <typename T> bool sameContent(const T &left, const T &right)
     return left == right;
 }
 
-bool sameContent(const QJsonObject &left, const QJsonObject &right)
+bool sameContent(const QJsonValue &left, const QJsonValue &right)
 {
     // 共享的对象或数组也可能含 NaN。逐项检查，不依赖容器的共享快捷路径或递归栈深度。
     std::vector<std::pair<QJsonValue, QJsonValue>> pending{{left, right}};
     while (!pending.empty())
     {
-        const auto [a, b] = pending.back();
+        const auto [leftValue, rightValue] = pending.back();
         pending.pop_back();
-        if (a.type() != b.type())
+        if (leftValue.type() != rightValue.type())
         {
             return false;
         }
-        if (a.isObject())
+        if (leftValue.isObject())
         {
-            const QJsonObject first = a.toObject();
-            const QJsonObject second = b.toObject();
+            const QJsonObject first = leftValue.toObject();
+            const QJsonObject second = rightValue.toObject();
             if (first.size() != second.size())
             {
                 return false;
@@ -306,10 +306,10 @@ bool sameContent(const QJsonObject &left, const QJsonObject &right)
                 pending.emplace_back(it.value(), second.value(it.key()));
             }
         }
-        else if (a.isArray())
+        else if (leftValue.isArray())
         {
-            const QJsonArray first = a.toArray();
-            const QJsonArray second = b.toArray();
+            const QJsonArray first = leftValue.toArray();
+            const QJsonArray second = rightValue.toArray();
             if (first.size() != second.size())
             {
                 return false;
@@ -320,12 +320,23 @@ bool sameContent(const QJsonObject &left, const QJsonObject &right)
             }
         }
         // 保留 Qt 对完整整数的比较，不能只比较转为 double 后的近似值。
-        else if (a != b || (a.isDouble() && !sameContent(a.toDouble(), b.toDouble())))
+        else if (leftValue != rightValue ||
+                 (leftValue.isDouble() && !sameContent(leftValue.toDouble(), rightValue.toDouble())))
         {
             return false;
         }
     }
     return true;
+}
+
+bool sameContent(const QJsonArray &left, const QJsonArray &right)
+{
+    return sameContent(QJsonValue(left), QJsonValue(right));
+}
+
+bool sameContent(const QJsonObject &left, const QJsonObject &right)
+{
+    return sameContent(QJsonValue(left), QJsonValue(right));
 }
 
 bool sameContent(const BinaryInput &left, const BinaryInput &right)
@@ -381,7 +392,8 @@ bool TokenDefinition::sameRawDefinition(const TokenDefinition &other) const
            sameLiteral<short, unsigned short, int, unsigned int, long, unsigned long, long long, unsigned long long>(
                left, right) ||
            sameLiteral<float, double, long double, BinaryInput>(left, right) ||
-           sameLiteral<QString, QByteArray, QJsonObject, TokenId, Color, Dimension, Duration>(left, right) ||
+           sameLiteral<QJsonObject, QJsonArray, QJsonValue>(left, right) ||
+           sameLiteral<QString, QByteArray, TokenId, Color, Dimension, Duration>(left, right) ||
            sameLiteral<ColorInput<ColorInteger>, ColorInput<long double>, ColorInput<ColorRatio>>(left, right);
 }
 
