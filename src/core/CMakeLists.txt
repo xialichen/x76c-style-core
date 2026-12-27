@@ -45,3 +45,7 @@ install(FILES
     "${PROJECT_SOURCE_DIR}/cmake/X76CStyleCoreQt.cmake"
     DESTINATION "${packageDir}"
 )
+
+if(X76C_STYLECORE_BUILD_TESTS)
+    set(X76CStyleCore_QtMajor "${X76CStyleCore_QtMajor}" PARENT_SCOPE)
+endif()

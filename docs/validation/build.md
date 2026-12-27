@@ -126,3 +126,9 @@ Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加
 -   将宿主包查找改为 `find_package(X76CStyleCore CONFIG REQUIRED COMPONENTS Widgets)`，仅核心前缀须在配置时报告缺少 `Widgets`。在 Linux 同时提供 Qt 5.15 和 Ubuntu Qt 6.4.2 的 CMake 版本文件，显式指定 `QT_DEFAULT_MAJOR_VERSION=6` 和 `Qt6_DIR` 时，源码与 Qt 6 安装包入口均报告 6.4.2 低于 6.5。
 -   同样四组套件用 CMake 3.16.8 的 Release 单配置构建和消费动态、静态包。Windows 用 NMake Makefiles，Linux 用 Unix Makefiles，均通过，未用预设、Ninja 或 vcpkg 工具链文件。Linux Qt 5 的独立目录取自已有 vcpkg SDK；本次结论仅适用于所列工具链和套件，不代表所有 Qt 版本均支持该 CMake 版本。
 -   审查后另在 Linux 将 6.5.3 放在候选搜索前缀，显式指定 `Qt6_DIR` 为 6.4.2。两个入口均拒绝，而非改用 6.5.3。Qt 5 安装包遇到显式 Qt 6 目录、宿主已有 Qt 6 目标却指定 Qt 5 时也在配置阶段拒绝。
+
+## Qt 5.15 队列交付
+
+[施工工单 #11](https://github.com/xialichen/x76c-style-core/issues/11) 使用[独立事件进程](../../tests/core/TokenIdQueueTest.cpp)。启用核心测试后，运行 `ctest -R TokenId.Qt5QueuedDelivery -C Debug --output-on-failure`（Release 替换配置名）。只有这个用例注册自己的载体并使用 `QCoreApplication`；独立源码宿主仍无需应用对象。Qt 6 不生成该测试目标。
+
+Windows Qt 5.15.2 和 Linux Qt 5.15.16 均通过 Debug、Release。同步连接对照会在处理队列前被检出。实际队列连接在发送方局部副本销毁后交付一次 `color.primary`，投递前后都查不到独立的 `TokenId` 元类型。
