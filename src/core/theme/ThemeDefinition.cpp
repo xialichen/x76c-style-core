@@ -16,6 +16,18 @@ InputValidation DesignType::validateCustomLiteral(const TokenDefinition &definit
     return m_custom->m_validateLiteral(*this, *owner);
 }
 
+Result<TokenDefinition> DesignType::mergeLiterals(const TokenDefinition &lower, const TokenDefinition &upper) const
+{
+    const auto merged = m_custom->m_mergeLiteral(*this,
+                                                 *std::get<TokenDefinition::Literal>(lower.m_expression),
+                                                 *std::get<TokenDefinition::Literal>(upper.m_expression));
+    if (!merged.hasValue())
+    {
+        return detail::propagateFailure<TokenDefinition>(merged);
+    }
+    return Result<TokenDefinition>::success(TokenDefinition(merged.value(), id()), merged.diagnostics());
+}
+
 namespace
 {
 InputValidation validation(const Result<DesignValue> &parsed)
@@ -265,6 +277,26 @@ DiagnosticId ThemeDiagnostics::invalidInput()
 
 namespace
 {
+std::optional<DesignType> mergeType(const TokenDefinition &lower,
+                                    const TokenDefinition &upper,
+                                    const TypeRegistry &registry)
+{
+    const std::optional<TypeId> from = lower.declaredType();
+    const std::optional<TypeId> to = upper.declaredType();
+    if (!from || !to || lower.referenceTarget() || upper.referenceTarget())
+    {
+        return std::nullopt;
+    }
+    const Result<DesignType> first = registry.find(*from);
+    const Result<DesignType> second = registry.find(*to);
+    if (!first.hasValue() || !second.hasValue() || !first.value().sameIdentity(second.value()) ||
+        !second.value().hasMergePolicy())
+    {
+        return std::nullopt;
+    }
+    return second.value();
+}
+
 struct InputPosition
 {
     quint64 m_index;
@@ -400,7 +432,26 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
     {
         for (const auto &[id, item] : inputs[index].value().m_entries)
         {
-            definition->m_entries.insert_or_assign(id, item);
+            auto [current, inserted] = definition->m_entries.try_emplace(id, item);
+            if (inserted)
+            {
+                continue;
+            }
+            TokenDefinition &lower = current->second;
+            const std::optional<DesignType> type = mergeType(lower, item, registry);
+            if (!type)
+            {
+                lower = item;
+                continue;
+            }
+            const Result<TokenDefinition> merged = type->mergeLiterals(lower, item);
+            const TypeId declared = type->id();
+            reports.collect(merged, {index, &id, &declared});
+            if (!merged.hasValue())
+            {
+                return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
+            }
+            lower = merged.value();
         }
     }
     return Result<EffectiveThemeDefinition>::success(EffectiveThemeDefinition(std::move(definition)), reports.m_others);

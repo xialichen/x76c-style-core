@@ -286,7 +286,7 @@ cmake --build build/core --config Debug --target X76CCustomTypeTest
 ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-failure
 ```
 
-按 [TYPE-11、12、15](scenarios.md#类型注册与自定义类型) 对照整体替换和显式字段合并，分别核对原始输入、策略诊断和解析结果。覆盖不相容输入、完整上层被拒绝时不回退、重入替换定义、异常传播及独立与共享只读输入的并发调用。这里由调用方确认同一类型身份；实际层组合、引用及仅由契约提供类型时的[策略选择](scenarios.md#引用与专用合并)随 SPEC-02 联验。
+按 [TYPE-11、12、15](scenarios.md#类型注册与自定义类型) 对照整体替换和显式字段合并，分别核对原始输入、策略诊断和解析结果。覆盖不相容输入、完整上层被拒绝时不回退、重入替换定义、异常传播及独立与共享只读输入的并发调用。这里由调用方确认同一类型身份；实际层组合与引用见[主题层专用合并](#主题层专用合并的独立验收)。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -323,13 +323,13 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Composition$' --outp
 
 对照 [DEF-06](scenarios.md#同一份输入中的重复定义) 和 [LAYER-01～11、14](scenarios.md#层的选择与顺序)，核对空输入、覆盖顺序、输入复用、未选层隔离和有效定义中的原始声明。契约必需项、引用求值和旧快照留待联验。
 
-[施工工单 #28](https://github.com/xialichen/x76c-style-core/issues/28) 复用上述宿主和命令。对照 [DECL-01～08、10](scenarios.md#字面值覆盖与类型声明) 和 [DECL-11～13、19](scenarios.md#引用与专用合并)，通过 `compose()` 和 `composeDeclarations()` 检查整体替换后的原生值、显式声明、直接引用目标及未知类型的嵌套字段。另验 MERGE-01～04、C-06 的组合结果，包括拒绝仅含 Alpha 的颜色。专用合并策略选择、契约、引用跟随和快照差异留待联验。
+[施工工单 #28](https://github.com/xialichen/x76c-style-core/issues/28) 复用上述宿主和命令。对照 [DECL-01～08、10](scenarios.md#字面值覆盖与类型声明) 和 [DECL-11～13、19](scenarios.md#引用与专用合并)，通过 `compose()` 和 `composeDeclarations()` 检查整体替换后的原生值、显式声明、直接引用目标及未知类型的嵌套字段。另验 MERGE-01～04、C-06 的组合结果，包括拒绝仅含 Alpha 的颜色。策略选择见[主题层专用合并](#主题层专用合并的独立验收)；契约、引用跟随和快照差异留待联验。
 
 ## 局部字面输入的独立验收
 
 [施工工单 #25](https://github.com/xialichen/x76c-style-core/issues/25) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，构建和运行命令同[自定义类型合并验收](#自定义类型合并的独立验收)。
 
-对照 [DECL-14、16、17](scenarios.md#引用与专用合并) 和 [TYPE-15](scenarios.md#类型注册与自定义类型)，分别检查完整、局部、非法和种类不符的输入，核对默认严格检查、已存字面值、回调诊断、异常、重入替换及独立和共享只读输入的并发结果。此处只验证类型规则，不选择合并策略；逐层检查见下节，引用和专用合并留待联验。
+对照 [DECL-14、16、17](scenarios.md#引用与专用合并) 和 [TYPE-15](scenarios.md#类型注册与自定义类型)，分别检查完整、局部、非法和种类不符的输入，核对默认严格检查、已存字面值、回调诊断、异常、重入替换及独立和共享只读输入的并发结果。此处只验证类型规则，不选择合并策略；逐层检查见下节，引用和专用合并见[主题层专用合并](#主题层专用合并的独立验收)。
 
 各项实测版本及增量结果见 [SPEC-02 独立施工验证](spec-02-runs.md)。
 
@@ -343,3 +343,14 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Validation$' --outpu
 ```
 
 对照 [DEF-08](scenarios.md#同一份输入中的重复定义)、[LAYER-12～13](scenarios.md#层的选择与顺序)、[DECL-09](scenarios.md#字面值覆盖与类型声明) 和 [PREP-05、15](scenarios.md#主题准备的阶段产物) 的逐份检查部分，核对重复草稿的选择、覆盖前拒绝非法值、跨输入诊断及失败无有效定义。另验内置输入边界、未知类型保留、严格与局部检查、回调重入和异常传播。引用、契约及候选快照留待主题准备联验。
+
+## 主题层专用合并的独立验收
+
+[施工工单 #29](https://github.com/xialichen/x76c-style-core/issues/29) 的[独立宿主](../../tests/core/ThemeMergeTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
+
+```sh
+cmake --build build/core --config Debug --target X76CThemeMergeTest
+ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Merge$' --output-on-failure
+```
+
+对照 [DECL-14～18、20～21](scenarios.md#引用与专用合并)、[TYPE-11～12](scenarios.md#类型注册与自定义类型) 和 [PREP-06、09](scenarios.md#主题准备的阶段产物) 的组合部分，核对策略调用记录、独立注册表、连续覆盖的原始字段、拒绝后无部分结果及上层定位。另验成功和失败诊断、重入、异常传播及结果持有。DECL-21 的契约对照、完整值校验与快照随 SPEC-03 联验。
