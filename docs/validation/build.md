@@ -309,3 +309,5 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Input$' --output-on-
 ```
 
 按 [DEF-01～05、09～11](scenarios.md#同一份输入中的重复定义) 检查完整标识、重复拒绝与结构化诊断；另核对空输入、缺项、原生存储类型、未知类型、未求值引用、数据所有权及复制异常。跨层覆盖与补丁编辑另验。
+
+在 #24 的验收版本上，以 C++17 在 Windows x64 MSVC 19.44（Qt 5.15.2 / 6.5.3）和 Ubuntu x64 WSL2 GCC 13.3（Qt 5.15.16 / 6.5.3）分别验证 Debug、Release。每配置源码宿主 1 项，Qt 5 核心测试 39 项、Qt 6 核心测试 38 项，均通过。另在 Linux 两套迁移后的 Release 安装包逐个编译 11 个公开头文件。

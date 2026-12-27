@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -36,6 +37,13 @@ template <typename T> T valid(const Result<T> &result)
     return result.value();
 }
 
+template <typename T> std::optional<T> readLiteral(const ThemeDefinition &source, const TokenId &id)
+{
+    const std::optional<TokenDefinition> item = source.find(id);
+    CHECK(item);
+    return item->literalValue<T>();
+}
+
 void independentLiterals()
 {
     struct Material
@@ -52,11 +60,11 @@ void independentLiterals()
     const ThemeDefinition base = valid(ThemeDefinition::create(
         {{accent, TokenDefinition::literal(source, type)}, {text, TokenDefinition::literal(6)}}));
     source.m_blur = 0;
-    const auto material = base.find(accent);
+    const std::optional<TokenDefinition> material = base.find(accent);
     CHECK(material && material->declaredType() == type && material->storageType() == typeid(Material));
-    const auto copy = material->literalValue<Material>();
+    const std::optional<Material> copy = material->literalValue<Material>();
     CHECK(copy && copy->m_blur == 12);
-    const auto number = base.find(text);
+    const std::optional<TokenDefinition> number = base.find(text);
     CHECK(number && !number->declaredType() && number->storageType() == typeid(int));
     CHECK(number->literalValue<int>() == 6 && !number->literalValue<double>());
     CHECK(!base.find(X76C_TOKEN_ID("primary")));
@@ -66,10 +74,10 @@ void independentLiterals()
                                   {X76C_TOKEN_ID("Accent"), TokenDefinition::literal(2)},
                                   {X76C_TOKEN_ID("button"), TokenDefinition::literal(3)},
                                   {X76C_TOKEN_ID("button.radius"), TokenDefinition::literal(6.0)}}));
-    CHECK(layer.find(accent).value().literalValue<int>() == 1);
-    CHECK(layer.find(X76C_TOKEN_ID("Accent")).value().literalValue<int>() == 2);
-    CHECK(layer.find(X76C_TOKEN_ID("button")).value().literalValue<int>() == 3);
-    CHECK(layer.find(X76C_TOKEN_ID("button.radius")).value().literalValue<double>() == 6.0);
+    CHECK(readLiteral<int>(layer, accent) == 1);
+    CHECK(readLiteral<int>(layer, X76C_TOKEN_ID("Accent")) == 2);
+    CHECK(readLiteral<int>(layer, X76C_TOKEN_ID("button")) == 3);
+    CHECK(readLiteral<double>(layer, X76C_TOKEN_ID("button.radius")) == 6.0);
     CHECK(!layer.find(text));
 }
 
@@ -82,12 +90,13 @@ void unresolvedReferences()
     const ThemeLayer layer = valid(ThemeLayer::create(
         {{accent, TokenDefinition::reference(missing, type)}, {background, TokenDefinition::reference(accent)}}));
     CHECK(!layer.find(missing));
-    const auto direct = layer.find(accent);
+    const std::optional<TokenDefinition> direct = layer.find(accent);
     CHECK(direct && direct->referenceTarget() == missing && direct->declaredType() == type);
     CHECK(!direct->storageType() && !direct->literalValue<TokenId>());
-    const auto indirect = layer.find(background);
+    const std::optional<TokenDefinition> indirect = layer.find(background);
     CHECK(indirect && indirect->referenceTarget() == accent && !indirect->declaredType());
-    const auto literal = valid(ThemeDefinition::create({{accent, TokenDefinition::literal(missing)}})).find(accent);
+    const std::optional<TokenDefinition> literal =
+        valid(ThemeDefinition::create({{accent, TokenDefinition::literal(missing)}})).find(accent);
     CHECK(literal && !literal->referenceTarget() && literal->literalValue<TokenId>() == missing);
 }
 
@@ -107,7 +116,7 @@ void duplicateDeclarations()
         CHECK(!result.valueOrNull() && result.failureReason());
         const Diagnostic &reason = *result.failureReason();
         CHECK(reason.id() == duplicate && reason.severity() == DiagnosticSeverity::Error);
-        const auto *argument = reason.arguments().find(QStringLiteral("tokenId"));
+        const DiagnosticArgumentValue *argument = reason.arguments().find(QStringLiteral("tokenId"));
         CHECK(argument && argument->getIf<QString>() && *argument->getIf<QString>() == id.toString());
     };
     reject(accent, blue, green);
@@ -174,7 +183,7 @@ void customCopyFailure()
     catch (const CopyFailure &)
     {
     }
-    const auto item = base.find(id);
+    const std::optional<TokenDefinition> item = base.find(id);
     CHECK(item && !item->literalValue<int>());
     try
     {
@@ -185,7 +194,7 @@ void customCopyFailure()
     {
     }
     Input::fail() = false;
-    CHECK(base.find(id).value().literalValue<Input>());
+    CHECK(readLiteral<Input>(base, id));
 }
 
 void ownedQtData()
@@ -199,8 +208,8 @@ void ownedQtData()
                                        {data, TokenDefinition::literal(QByteArray::fromRawData(bytes, 3))}}));
     text[0] = QChar('x');
     bytes[0] = 'x';
-    CHECK(base.find(label).value().literalValue<QString>() == QStringLiteral("a\0b"));
-    CHECK(base.find(data).value().literalValue<QByteArray>() == QByteArray("a\0b", 3));
+    CHECK(readLiteral<QString>(base, label) == QStringLiteral("a\0b"));
+    CHECK(readLiteral<QByteArray>(base, data) == QByteArray("a\0b", 3));
     CHECK(TokenDefinition::literal(QString()).literalValue<QString>().value().isNull());
     CHECK(TokenDefinition::literal(QByteArray()).literalValue<QByteArray>().value().isNull());
 }
