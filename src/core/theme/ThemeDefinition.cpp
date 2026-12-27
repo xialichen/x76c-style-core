@@ -111,6 +111,86 @@ DiagnosticId ThemeDiagnostics::duplicateToken()
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("DuplicateToken")).value();
 }
 
+namespace
+{
+template <typename T> const T *argument(const Diagnostic &report, const QString &key)
+{
+    const DiagnosticArgumentValue *value = report.arguments().find(key);
+    return value ? value->getIf<T>() : nullptr;
+}
+
+std::optional<TokenId> reportedToken(const Diagnostic &report)
+{
+    if (const QString *text = argument<QString>(report, QStringLiteral("tokenId")))
+    {
+        const Result<TokenId> id = TokenId::parse(*text);
+        if (id.hasValue())
+        {
+            return id.value();
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<TokenId> ThemeDiagnostics::duplicateTokenDetails(const Diagnostic &report)
+{
+    return report.id() == duplicateToken() ? reportedToken(report) : std::nullopt;
+}
+
+std::optional<ThemeDiagnostics::InvalidInputDetails> ThemeDiagnostics::invalidInputDetails(const Diagnostic &report)
+{
+    if (report.id() != invalidInput())
+    {
+        return std::nullopt;
+    }
+    const quint64 *index = argument<quint64>(report, QStringLiteral("inputIndex"));
+    const QString *domain = argument<QString>(report, QStringLiteral("causeDomain"));
+    const QString *code = argument<QString>(report, QStringLiteral("causeCode"));
+    if (!index || !domain || !code)
+    {
+        return std::nullopt;
+    }
+    const std::optional<DiagnosticId> cause = DiagnosticId::create(*domain, *code);
+    const std::optional<TokenId> token = reportedToken(report);
+    const DiagnosticArguments &args = report.arguments();
+    if (!cause || (!token && args.find(QStringLiteral("tokenId"))))
+    {
+        return std::nullopt;
+    }
+    std::optional<TypeId> type;
+    if (args.find(QStringLiteral("namespace")) || args.find(QStringLiteral("localName")))
+    {
+        const QString *space = argument<QString>(report, QStringLiteral("namespace"));
+        const QString *name = argument<QString>(report, QStringLiteral("localName"));
+        if (!token || !space || !name)
+        {
+            return std::nullopt;
+        }
+        const Result<TypeId> id = TypeId::create(*space, *name);
+        if (!id.hasValue())
+        {
+            return std::nullopt;
+        }
+        type = id.value();
+    }
+    const QString prefix = QStringLiteral("cause.");
+    QVector<DiagnosticArgumentEntry> fields;
+    for (const DiagnosticArgumentEntry &item : args)
+    {
+        if (item.name().startsWith(prefix))
+        {
+            fields.append({item.name().mid(prefix.size()), item.value()});
+        }
+    }
+    const DiagnosticArgumentsCreationResult original = DiagnosticArguments::create(fields);
+    if (!original.valueOrNull())
+    {
+        return std::nullopt;
+    }
+    return InvalidInputDetails{*index, *cause, token, type, *original.valueOrNull()};
+}
+
 Result<ThemeDefinition> ThemeDefinition::create(const std::vector<Entry> &entries)
 {
     ThemeDefinition definition;

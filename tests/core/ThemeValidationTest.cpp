@@ -76,6 +76,8 @@ void selectedDuplicateDraft()
     const Composition result = EffectiveThemeDefinition::compose(base, {brand, draft, user});
     CHECK(!result.valueOrNull() && result.failureReason());
     CHECK(result.failureReason()->id() == ThemeDiagnostics::duplicateToken());
+    CHECK(ThemeDiagnostics::duplicateTokenDetails(*result.failureReason()) == ACCENT);
+    CHECK(!ThemeDiagnostics::invalidInputDetails(*result.failureReason()));
     CHECK(result.diagnostics().size() == 2);
     for (const Diagnostic &report : result.diagnostics())
     {
@@ -255,14 +257,44 @@ void repeatedErrorCodeAcrossLayers()
     {
         if (report.id() == ThemeDiagnostics::invalidInput())
         {
-            const quint64 index = argument<quint64>(report, QStringLiteral("inputIndex"));
-            const qint64 number = argument<qint64>(report, QStringLiteral("cause.inputIndex"));
-            CHECK(argument<QString>(report, QStringLiteral("tokenId")) == RADIUS.toString());
+            const std::optional<ThemeDiagnostics::InvalidInputDetails> details =
+                ThemeDiagnostics::invalidInputDetails(report);
+            CHECK(details && details->m_cause == error && details->m_tokenId == RADIUS && details->m_type == type);
+            const quint64 index = details->m_inputIndex;
+            const DiagnosticArgumentValue *raw = details->m_causeArguments.find(QStringLiteral("inputIndex"));
+            CHECK(raw && raw->getIf<qint64>());
+            const qint64 number = *raw->getIf<qint64>();
             firstLocated |= index == 1 && number == 17;
             secondLocated |= index == 2 && number == 31;
         }
     }
     CHECK(firstLocated && secondLocated);
+}
+
+void malformedLocation()
+{
+    const auto invalid = [](const DiagnosticId &id, const DiagnosticArguments &arguments)
+    {
+        const Diagnostic report =
+            Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Invalid."), arguments).value();
+        CHECK(!ThemeDiagnostics::invalidInputDetails(report));
+        CHECK(!ThemeDiagnostics::duplicateTokenDetails(report));
+    };
+    invalid(ThemeDiagnostics::duplicateToken(), {});
+    invalid(ThemeDiagnostics::invalidInput(), {});
+    const auto bad = [](const DiagnosticArgumentEntry &field)
+    {
+        return DiagnosticArguments::create({{QStringLiteral("inputIndex"), quint64{1}},
+                                            {QStringLiteral("causeDomain"), QStringLiteral("vendor")},
+                                            {QStringLiteral("causeCode"), QStringLiteral("Fault")},
+                                            field});
+    };
+    const DiagnosticArgumentsCreationResult partial = bad({QStringLiteral("namespace"), QStringLiteral("vendor")});
+    const DiagnosticArgumentsCreationResult mismatch = bad({QStringLiteral("tokenId"), quint64{42}});
+    const DiagnosticArgumentsCreationResult malformed = bad({QStringLiteral("tokenId"), QStringLiteral("a..b")});
+    invalid(ThemeDiagnostics::invalidInput(), *partial.valueOrNull());
+    invalid(ThemeDiagnostics::invalidInput(), *mismatch.valueOrNull());
+    invalid(ThemeDiagnostics::invalidInput(), *malformed.valueOrNull());
 }
 
 void reentrantValidation()
@@ -334,5 +366,6 @@ int main()
     nativeLiterals();
     selectedRegistryRules();
     repeatedErrorCodeAcrossLayers();
+    malformedLocation();
     reentrantValidation();
 }
