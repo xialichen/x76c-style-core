@@ -66,7 +66,8 @@ void setReplacesWholeDefinition()
     CHECK(valid(paint.apply(&user)) == PatchChange::Changed);
     const TokenDefinition fixed = user.find(BACKGROUND).value();
     CHECK(!fixed.referenceTarget() && !fixed.declaredType() && fixed.literalValue<Color>() == BLUE);
-    CHECK(user.find(ACCENT).value().literalValue<Color>() == GREEN && !user.find(ACCENT).value().declaredType());
+    const TokenDefinition accent = user.find(ACCENT).value();
+    CHECK(accent.literalValue<Color>() == GREEN && !accent.declaredType());
     CHECK(before.find(ACCENT).value().literalValue<Color>() == PURPLE);
 }
 
