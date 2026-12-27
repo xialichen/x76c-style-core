@@ -411,6 +411,8 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 在 [SPEC-02 独立施工验证](spec-02-runs.md) 的四组环境中，新宿主 `ThemePatchHost` 从源码接入，Debug 和 Release 均通过，共 8 次。它与逐票回归中的 `TokenIdHost` 分开计数。
 
+源码与安装包两种接入均使用对应平台、对应版本的独立精简 Qt 套件，应用开发组件只提供 Core、Gui，保留套件所需的工具和依赖。四套均实际检查 `QtCore`、`QtGui` 的包配置存在，未包含 `QtWidgets` 头文件目录、`qwidget.h`、Widgets 库或 `Qt5WidgetsConfig.cmake` / `Qt6WidgetsConfig.cmake`。逐份核对库构建、源码宿主与包消费者的 `CMakeCache.txt`，确认 Core、Gui 路径来自相应精简套件，不以禁用包查找或选择无头平台插件替代。Linux 运行时移除 `DISPLAY` 和 `WAYLAND_DISPLAY`。
+
 将安装目录改名，再在源码树外使用同一份补丁宿主工程通过 `find_package()` 接入。每个安装包还运行标识宿主和自定义材质程序。三个程序均通过，编译及链接检查未见 Widgets 依赖；包消费者不引用项目源码路径。
 
 | 安装包构建方式 | 每组环境组合 | 迁移包数 | 外部程序通过次数 |
@@ -418,4 +420,4 @@ cmake --build "$consumer/build" --target ThemePatchHost
 | Ninja Multi-Config | Debug 和 Release，各含动态、静态 | 16 | 48 |
 | CMake 3.16.8，Windows NMake、Linux Unix Makefiles | Release，动态、静态 | 8 | 24 |
 
-验收检查 `button.background` 的字面值或引用目标及 `accent` 的当前定义，不将原始引用当成已解析颜色，不在此处判定快照差异。
+验收检查 `button.background` 的字面值或引用目标及 `accent` 的当前定义。颜色字面值均显式声明 `Color`，以原始文本交付；不将原始引用当成已解析颜色，不在此处判定快照差异。
