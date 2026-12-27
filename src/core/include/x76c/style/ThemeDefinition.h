@@ -225,6 +225,15 @@ public:
         const std::vector<Result<ThemeLayer>> &layers = {},
         TypeRegistry registry = {});
 
+    /**
+     * 直接提交声明批次。即使某层声明重复，仍用原始输入检查该层内可独立判断的字面值。
+     * 不交付部分定义；其余规则与 compose() 相同。
+     */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> composeDeclarations(
+        std::vector<ThemeDefinition::Entry> base,
+        std::vector<std::vector<ThemeLayer::Entry>> layers = {},
+        TypeRegistry registry = {});
+
     /** 按区分大小写的完整标识读取原始定义副本，缺项时返回空，不求值引用。 */
     [[nodiscard]] std::optional<TokenDefinition> find(const TokenId &id) const
     {

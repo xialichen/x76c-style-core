@@ -114,6 +114,31 @@ void repeatedNamesInOneInput()
     CHECK(foundAccent && foundRadius);
 }
 
+void multipleIssuesInRawLayer()
+{
+    const ThemeLayer::Entry accent{ACCENT, TokenDefinition::literal(7)};
+    const ThemeLayer::Entry radius{RADIUS,
+                                   TokenDefinition::literal(std::numeric_limits<double>::quiet_NaN(), DIMENSION)};
+    const Composition rejected =
+        EffectiveThemeDefinition::composeDeclarations({}, {{accent, accent, radius}, {accent}});
+    CHECK(!rejected.hasValue());
+    bool duplicate = false;
+    bool badRadius = false;
+    for (const Diagnostic &report : rejected.diagnostics())
+    {
+        if (const std::optional<ThemeDiagnostics::InvalidInputDetails> info =
+                ThemeDiagnostics::invalidInputDetails(report))
+        {
+            CHECK(info->m_inputIndex == 1);
+            duplicate |= info->m_tokenId == ACCENT && info->m_cause == ThemeDiagnostics::duplicateToken();
+            badRadius |= info->m_tokenId == RADIUS && info->m_cause == DimensionDiagnostics::nonFinite();
+        }
+    }
+    CHECK(duplicate && badRadius);
+    const Composition fixed = EffectiveThemeDefinition::composeDeclarations({}, {{accent}});
+    CHECK(fixed.hasValue() && fixed.value().find(ACCENT));
+}
+
 void independentFailures()
 {
     const ThemeLayer::Entry entry{ACCENT, TokenDefinition::literal(1)};
@@ -295,6 +320,13 @@ void malformedLocation()
     invalid(ThemeDiagnostics::invalidInput(), *partial.valueOrNull());
     invalid(ThemeDiagnostics::invalidInput(), *mismatch.valueOrNull());
     invalid(ThemeDiagnostics::invalidInput(), *malformed.valueOrNull());
+    const DiagnosticArgumentsCreationResult conflict =
+        DiagnosticArguments::create({{QStringLiteral("inputIndex"), quint64{2}},
+                                     {QStringLiteral("causeDomain"), QStringLiteral("vendor")},
+                                     {QStringLiteral("causeCode"), QStringLiteral("Fault")},
+                                     {QStringLiteral("tokenId"), QStringLiteral("a")},
+                                     {QStringLiteral("cause.tokenId"), QStringLiteral("b")}});
+    invalid(ThemeDiagnostics::invalidInput(), *conflict.valueOrNull());
 
     const Diagnostic cause = Diagnostic::create(ThemeDiagnostics::duplicateToken(),
                                                 DiagnosticSeverity::Error,
@@ -383,6 +415,7 @@ int main()
     invalidDimensionBeforeRetyping();
     selectedDuplicateDraft();
     repeatedNamesInOneInput();
+    multipleIssuesInRawLayer();
     independentFailures();
     nativeLiterals();
     selectedRegistryRules();
