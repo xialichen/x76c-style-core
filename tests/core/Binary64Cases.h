@@ -6,6 +6,7 @@
 #include <QtGlobal>
 
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 namespace x76c::style::tests

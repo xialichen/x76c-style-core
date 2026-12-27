@@ -1,11 +1,11 @@
 #include <x76c/style/Color.h>
 
+#include "ConcurrentOperations.h"
+
 #include <array>
 #include <cmath>
-#include <condition_variable>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <thread>
 #include <type_traits>
@@ -220,37 +220,12 @@ void checkOperations(const Inputs &inputs, const Color &expected)
     rejected(Color::fromNormalized(inputs.m_p3), ColorDiagnostics::unsupportedSpace());
 }
 
-template <typename Operation> void runTogether(const Operation &operation)
-{
-    std::array<std::thread, 4> workers;
-    std::mutex mutex;
-    std::condition_variable start;
-    std::size_t ready = 0;
-    for (std::thread &worker : workers)
-    {
-        worker = std::thread(
-            [&mutex, &start, &ready, &operation, count = workers.size()]()
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                ++ready;
-                start.notify_all();
-                start.wait(lock, [&ready, count]() { return ready == count; });
-                lock.unlock();
-                operation();
-            });
-    }
-    for (std::thread &worker : workers)
-    {
-        worker.join();
-    }
-}
-
 void concurrentOperations()
 {
     const Inputs shared;
     std::unique_ptr<const Color> value = std::make_unique<const Color>(valid(Color::fromRatios(shared.m_ratios)));
     checkOperations(shared, *value);
-    runTogether(
+    x76c::style::tests::runTogether(
         [&shared, &value]()
         {
             const Inputs independent;
