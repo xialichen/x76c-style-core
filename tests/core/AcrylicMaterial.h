@@ -33,15 +33,24 @@ inline Diagnostic acrylicError(const QString &code)
     return Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Invalid acrylic material.")).value();
 }
 
-inline Result<AcrylicMaterial> parseAcrylic(const AcrylicInput &input)
+inline std::optional<Diagnostic> validateAcrylic(const AcrylicInput &input)
 {
     if (!input.m_radius || !input.m_tint || !input.m_noise)
     {
-        return Result<AcrylicMaterial>::failure(acrylicError(QStringLiteral("MissingField")));
+        return acrylicError(QStringLiteral("MissingField"));
     }
     if (input.m_radius->pixels() < 0)
     {
-        return Result<AcrylicMaterial>::failure(acrylicError(QStringLiteral("NegativeRadius")));
+        return acrylicError(QStringLiteral("NegativeRadius"));
+    }
+    return std::nullopt;
+}
+
+inline Result<AcrylicMaterial> parseAcrylic(const AcrylicInput &input)
+{
+    if (const std::optional<Diagnostic> error = validateAcrylic(input))
+    {
+        return Result<AcrylicMaterial>::failure(*error);
     }
     return Result<AcrylicMaterial>::success({*input.m_radius, *input.m_tint, *input.m_noise});
 }
@@ -51,13 +60,9 @@ inline Result<AcrylicInput> mergeAcrylic(const AcrylicInput &lower, const Acryli
     const AcrylicInput merged{upper.m_radius ? upper.m_radius : lower.m_radius,
                               upper.m_tint ? upper.m_tint : lower.m_tint,
                               upper.m_noise ? upper.m_noise : lower.m_noise};
-    if (!merged.m_radius || !merged.m_tint || !merged.m_noise)
+    if (const std::optional<Diagnostic> error = validateAcrylic(merged))
     {
-        return Result<AcrylicInput>::failure(acrylicError(QStringLiteral("MissingField")));
-    }
-    if (merged.m_radius->pixels() < 0)
-    {
-        return Result<AcrylicInput>::failure(acrylicError(QStringLiteral("NegativeRadius")));
+        return Result<AcrylicInput>::failure(*error);
     }
     return Result<AcrylicInput>::success(merged);
 }
@@ -70,6 +75,11 @@ inline bool equalAcrylic(const AcrylicMaterial &left, const AcrylicMaterial &rig
 inline Result<DesignType> acrylicType()
 {
     return DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic);
+}
+
+inline Result<DesignType> mergeableAcrylicType()
+{
+    return DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic);
 }
 } // namespace x76c::style::tests
 #endif // X76C_TESTS_ACRYLICMATERIAL_H

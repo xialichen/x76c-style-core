@@ -170,6 +170,14 @@ private:
     DesignType(Kind kind, const QString &name);
     struct Operations;
 
+    static Diagnostic unexpectedInput()
+    {
+        return Diagnostic::create(TypeDiagnostics::invalidInput(),
+                                  DiagnosticSeverity::Error,
+                                  QStringLiteral("Unexpected custom input type."))
+            .value();
+    }
+
     DesignType(const TypeId &id, const std::shared_ptr<const Operations> &operations)
         : m_kind(Kind::Custom), m_id(id), m_custom(operations)
     {
@@ -344,10 +352,7 @@ template <typename Input> Result<Input> DesignType::mergeCustom(const Input &low
             return Result<Input>::success(upper);
         }
     }
-    return Result<Input>::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
-                                                     DiagnosticSeverity::Error,
-                                                     QStringLiteral("Unexpected custom input type."))
-                                      .value());
+    return Result<Input>::failure(unexpectedInput());
 }
 
 template <typename Input> Result<DesignValue> DesignType::parseCustom(const Input &input) const
@@ -360,10 +365,7 @@ template <typename Input> Result<DesignValue> DesignType::parseCustom(const Inpu
             return (*parser)(DesignType(*this), input);
         }
     }
-    return Result<DesignValue>::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
-                                                           DiagnosticSeverity::Error,
-                                                           QStringLiteral("Unexpected custom input type."))
-                                            .value());
+    return Result<DesignValue>::failure(unexpectedInput());
 }
 
 template <typename T, detail::EnableBinaryNumber<T>> Result<DesignValue> DesignType::parseNumber(T input) const
