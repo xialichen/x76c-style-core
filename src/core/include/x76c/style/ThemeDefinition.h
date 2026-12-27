@@ -163,11 +163,45 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenDefinition> find(const TokenId &id) const;
 
 private:
+    friend class EffectiveThemeDefinition;
+
     ThemeDefinition() = default;
     std::map<TokenId, TokenDefinition> m_entries;
 };
 
 /** 主题层与主题定义使用同一种原始数据模型，每份输入独立创建。 */
 using ThemeLayer = ThemeDefinition;
+
+/** 组合后实际采用的只读定义，保留原始表达，不代表已通过解析和契约校验。 */
+class EffectiveThemeDefinition final
+{
+public:
+    /**
+     * 在显式基础定义上按顺序叠加所选层，同名项以后层的完整定义为准。允许空输入，不添加默认项。
+     * 仅在调用期间借用各层，不改写输入或先前结果。请提供合法输入；当前不查类型注册表，
+     * 不校验字面值，也不调用专用合并策略。
+     */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT Result<EffectiveThemeDefinition> compose(
+        const ThemeDefinition &base, const std::vector<std::reference_wrapper<const ThemeLayer>> &layers = {});
+
+    /** 按区分大小写的完整标识读取原始定义副本，缺项时返回空，不求值引用。 */
+    [[nodiscard]] std::optional<TokenDefinition> find(const TokenId &id) const
+    {
+        return m_definition->find(id);
+    }
+
+    /** 共享只读结果，移动也保留源值。 */
+    EffectiveThemeDefinition(const EffectiveThemeDefinition &) = default;
+    /** 整体替换为另一份组合结果。 */
+    EffectiveThemeDefinition &operator=(const EffectiveThemeDefinition &) = default;
+
+private:
+    explicit EffectiveThemeDefinition(std::shared_ptr<const ThemeDefinition> definition)
+        : m_definition(std::move(definition))
+    {
+    }
+
+    std::shared_ptr<const ThemeDefinition> m_definition;
+};
 } // namespace x76c::style
 #endif // X76C_STYLE_THEMEDEFINITION_H

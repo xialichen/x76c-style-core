@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)；主题校验、组合和补丁编辑仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[按指定层序组合合法输入](#按指定层序组合主题)；逐层校验、专用策略接入和补丁编辑仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -165,6 +165,21 @@ if (layer.hasValue())
 ```
 
 `find()` 缺项返回空。`literal()` 和 `reference()` 的第二个参数可传 `TypeId`；`declaredType()` 只读该项的声明，不要求已注册。字面值用 `storageType()` 查看原生类型，`literalValue<int>()` 只复制整数 `int`，不转换 `double`。扩展结构体无需注册为 Qt 元类型，但必须能稳定地按值复制并自行持有嵌套数据。直接传入的 `QString` 和 `QByteArray` 会独立复制，包括 `fromRawData()` 的内容。
+
+## 按指定层序组合主题
+
+同一头文件提供 `EffectiveThemeDefinition::compose()`。显式传入基础定义，可以为空；省略层列表时只用基础定义。以下 `base`、`brand` 和 `user` 是已创建的定义和层，调用期间须保持有效。
+
+```cpp
+const Result<EffectiveThemeDefinition> mainTheme = EffectiveThemeDefinition::compose(base, {brand});
+const Result<EffectiveThemeDefinition> preview = EffectiveThemeDefinition::compose(base, {brand, user});
+if (preview.hasValue())
+{
+    const std::optional<TokenDefinition> accent = preview.value().find(X76C_TOKEN_ID("accent"));
+}
+```
+
+当前只组合合法输入，同名项由后层整体替换，不查注册表或执行专用合并。结果保留显式类型和引用，不为缺失目标补选层。更换层序或取消选择时重新调用即可，原输入和此前的结果不变。见[独立验收](docs/validation/build.md#主题层序组合的独立验收)。
 
 ## 提交一条诊断的参数
 
