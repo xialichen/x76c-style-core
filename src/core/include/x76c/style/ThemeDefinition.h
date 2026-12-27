@@ -183,7 +183,7 @@ public:
 
 private:
     friend class DesignType;
-    friend class ThemePatch;
+    friend class ThemeDefinition;
 
     bool sameRawDefinition(const TokenDefinition &other) const;
 
@@ -197,6 +197,13 @@ private:
 
     std::optional<TypeId> m_type;
     Expression m_expression;
+};
+
+/** 补丁成功应用后，指定目标的修改情况。 */
+enum class PatchChange
+{
+    Changed,  ///< 已新增、替换或移除定义，包括无法确认相等时的替换。
+    Unchanged ///< 目标无修改。
 };
 
 /** 内存中的主题定义，可以为空或仅包含部分 Token。 */
@@ -216,19 +223,15 @@ private:
     friend class EffectiveThemeDefinition;
     friend class ThemePatch;
 
+    using PatchOperations = std::map<TokenId, std::optional<TokenDefinition>>;
+
     ThemeDefinition() = default;
+    Result<PatchChange> applyPatch(const PatchOperations &operations);
     std::map<TokenId, TokenDefinition> m_entries;
 };
 
 /** 主题层与主题定义使用同一种原始数据模型，每份输入独立创建。 */
 using ThemeLayer = ThemeDefinition;
-
-/** 补丁成功应用后，指定目标的修改情况。 */
-enum class PatchChange
-{
-    Changed,  ///< 已新增、替换或移除定义，包括无法确认相等时的替换。
-    Unchanged ///< 目标无修改。
-};
 
 /** 不绑定目标的主题补丁，可复制并重复应用。 */
 class ThemePatch final
@@ -287,7 +290,7 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<PatchChange> apply(ThemeDefinition *target) const;
 
 private:
-    using Operations = std::map<TokenId, std::optional<TokenDefinition>>;
+    using Operations = ThemeDefinition::PatchOperations;
 
     ThemePatch(const TokenId &id, const std::optional<TokenDefinition> &definition)
         : m_operations(Result<Operations>::success({{id, definition}}))

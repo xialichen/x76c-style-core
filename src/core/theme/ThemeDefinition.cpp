@@ -449,7 +449,7 @@ namespace
 {
 Diagnostic patchError(const DiagnosticId &id, const QString &message, const QVector<DiagnosticArgumentEntry> &fields)
 {
-    const auto args = DiagnosticArguments::create(fields);
+    const DiagnosticArgumentsCreationResult args = DiagnosticArguments::create(fields);
     return Diagnostic::create(id, DiagnosticSeverity::Error, message, *args.valueOrNull()).value();
 }
 } // namespace
@@ -502,12 +502,32 @@ ThemePatch ThemePatch::remove(const QString &id)
 ThemePatch ThemePatch::batch(const std::vector<ThemePatch> &patches)
 {
     Operations operations;
-    QVector<Diagnostic> errors;
+    std::optional<Diagnostic> primary;
+    QVector<Diagnostic> others;
+    const auto record = [&primary, &others](const Diagnostic &reason)
+    {
+        if (primary)
+        {
+            others.append(reason);
+        }
+        else
+        {
+            primary = reason;
+        }
+    };
     for (const ThemePatch &patch : patches)
     {
         if (!patch.m_operations.hasValue())
         {
-            errors += patch.m_operations.diagnostics();
+            const Diagnostic *reason = patch.m_operations.failureReason();
+            record(*reason);
+            for (const Diagnostic &report : patch.m_operations.diagnostics())
+            {
+                if (&report != reason)
+                {
+                    others.append(report);
+                }
+            }
             continue;
         }
         for (const auto &operation : patch.m_operations.value())
@@ -517,14 +537,13 @@ ThemePatch ThemePatch::batch(const std::vector<ThemePatch> &patches)
                 const Diagnostic reason = patchError(ThemeDiagnostics::patchConflict(),
                                                      QStringLiteral("Conflicting operations in a theme patch."),
                                                      {{QStringLiteral("tokenId"), operation.first.toString()}});
-                errors.append(reason);
+                record(reason);
             }
         }
     }
-    if (!errors.isEmpty())
+    if (primary)
     {
-        const Diagnostic reason = errors.takeFirst();
-        return ThemePatch(Result<Operations>::failure(reason, errors));
+        return ThemePatch(Result<Operations>::failure(*primary, others));
     }
     return ThemePatch(Result<Operations>::success(operations));
 }
@@ -542,18 +561,23 @@ Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
     {
         return detail::propagateFailure<PatchChange>(m_operations);
     }
+    return target->applyPatch(m_operations.value());
+}
+
+Result<PatchChange> ThemeDefinition::applyPatch(const PatchOperations &operations)
+{
     std::optional<ThemeDefinition> edited;
-    for (const auto &[id, definition] : m_operations.value())
+    for (const auto &[id, definition] : operations)
     {
-        const auto entry = target->m_entries.find(id);
-        const bool exists = entry != target->m_entries.end();
+        const auto entry = m_entries.find(id);
+        const bool exists = entry != m_entries.end();
         if (definition ? exists && entry->second.sameRawDefinition(*definition) : !exists)
         {
             continue;
         }
         if (!edited)
         {
-            edited.emplace(*target);
+            edited.emplace(*this);
         }
         if (definition)
         {
@@ -570,7 +594,7 @@ Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
     }
     // 结果本身也需要分配内存，必须在唯一一次提交前创建。
     const Result<PatchChange> changed = Result<PatchChange>::success(PatchChange::Changed);
-    target->m_entries.swap(edited->m_entries);
+    m_entries.swap(edited->m_entries);
     return changed;
 }
 
