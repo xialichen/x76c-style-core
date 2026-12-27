@@ -261,10 +261,16 @@ DiagnosticId ThemeDiagnostics::invalidInput()
 
 namespace
 {
+struct InputPosition
+{
+    quint64 m_index;
+    const TokenId *m_token = nullptr;
+    const TypeId *m_type = nullptr;
+};
+
 struct InputReports
 {
-    template <typename T>
-    void collect(const Result<T> &result, quint64 index, const TokenId *token = nullptr, const TypeId *type = nullptr)
+    template <typename T> void collect(const Result<T> &result, InputPosition position)
     {
         const Diagnostic *reason = result.failureReason();
         for (const Diagnostic &report : result.diagnostics())
@@ -279,13 +285,14 @@ struct InputReports
             }
             if (reason && (&report == reason || report.severity() == DiagnosticSeverity::Error))
             {
-                addLocation(report, index, token, type);
+                addLocation(report, position);
             }
         }
     }
 
-    void addLocation(const Diagnostic &reason, quint64 index, const TokenId *token, const TypeId *type)
+    void addLocation(const Diagnostic &reason, InputPosition position)
     {
+        const auto &[index, token, type] = position;
         QVector<DiagnosticArgumentEntry> entries{{QStringLiteral("inputIndex"), index},
                                                  {QStringLiteral("causeDomain"), reason.id().domain()},
                                                  {QStringLiteral("causeCode"), reason.id().code()}};
@@ -295,12 +302,9 @@ struct InputReports
             entries.append({QStringLiteral("namespace"), type->nameSpace()});
             entries.append({QStringLiteral("localName"), type->localName()});
         }
-        else if (const DiagnosticArgumentValue *id = reason.arguments().find(QStringLiteral("tokenId")))
+        else if (const std::optional<TokenId> id = reportedToken(reason))
         {
-            if (const QString *name = id->getIf<QString>())
-            {
-                entries.append({QStringLiteral("tokenId"), *name});
-            }
+            entries.append({QStringLiteral("tokenId"), id->toString()});
         }
         // 同一标识可能在不同层产生不同值的错误，定位记录本身必须保留这次报告的参数。
         for (const DiagnosticArgumentEntry &argument : reason.arguments())
@@ -331,7 +335,7 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
     for (std::size_t index = 0; index < inputs.size(); ++index)
     {
         const Result<ThemeDefinition> &input = inputs[index];
-        reports.collect(input, index);
+        reports.collect(input, {index});
         if (!input.hasValue())
         {
             continue;
@@ -348,7 +352,7 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
             {
                 continue;
             }
-            reports.collect(known.value().validateLiteral(item), index, &id, &*type);
+            reports.collect(known.value().validateLiteral(item), {index, &id, &*type});
         }
     }
     if (reports.m_failure)
