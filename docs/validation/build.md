@@ -323,6 +323,8 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Composition$' --outp
 
 对照 [DEF-06](scenarios.md#同一份输入中的重复定义) 和 [LAYER-01～11、14](scenarios.md#层的选择与顺序)，核对空输入、覆盖顺序、输入复用、未选层隔离和有效定义中的原始声明。契约必需项、引用求值和旧快照留待联验。
 
+[施工工单 #28](https://github.com/xialichen/x76c-style-core/issues/28) 复用上述宿主和命令。对照 [DECL-01～08、10](scenarios.md#字面值覆盖与类型声明) 和 [DECL-11～13、19](scenarios.md#引用与专用合并)，通过 `compose()` 和 `composeDeclarations()` 检查整体替换后的原生值、显式声明、直接引用目标及未知类型的嵌套字段。另验 MERGE-01～04、C-06 的组合结果，包括拒绝仅含 Alpha 的颜色。专用合并策略选择、契约、引用跟随和快照差异留待联验。
+
 ## 局部字面输入的独立验收
 
 [施工工单 #25](https://github.com/xialichen/x76c-style-core/issues/25) 复用[自定义设计类型宿主](../../tests/core/CustomTypeTest.cpp)和[材质示例](../../tests/core/AcrylicMaterial.h)，构建和运行命令同[自定义类型合并验收](#自定义类型合并的独立验收)。
