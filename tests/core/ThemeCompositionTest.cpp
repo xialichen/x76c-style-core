@@ -45,12 +45,19 @@ ThemeDefinition baseTheme(const TokenId &target = ACCENT)
                                           {RADIUS, TokenDefinition::literal(6, DIMENSION)}}));
 }
 
+template <typename Theme, typename T>
+void checkLiteral(const Theme &theme, const TokenId &id, const std::optional<TypeId> &type, const T &value)
+{
+    const std::optional<TokenDefinition> item = theme.find(id);
+    CHECK(item && !item->referenceTarget());
+    CHECK(item->declaredType() == type);
+    CHECK(item->literalValue<T>() == value);
+}
+
 template <typename Theme> void checkLiterals(const Theme &theme, const Color &color, int pixels)
 {
-    const std::optional<TokenDefinition> accent = theme.find(ACCENT);
-    CHECK(accent && accent->declaredType() == COLOR && accent->literalValue<Color>() == color);
-    const std::optional<TokenDefinition> radius = theme.find(RADIUS);
-    CHECK(radius && radius->declaredType() == DIMENSION && radius->literalValue<int>() == pixels);
+    checkLiteral(theme, ACCENT, COLOR, color);
+    checkLiteral(theme, RADIUS, DIMENSION, pixels);
 }
 
 template <typename Theme>
@@ -130,15 +137,12 @@ void undeclaredOverridesStayNative()
     for (const ThemeDefinition &base : {baseTheme(), timed, empty})
     {
         const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(base, {upper}));
-        const std::optional<TokenDefinition> radius = result.find(RADIUS);
-        CHECK(radius && !radius->declaredType() && radius->literalValue<int>() == 8);
-        const std::optional<TokenDefinition> accent = result.find(ACCENT);
-        CHECK(accent && !accent->declaredType() && accent->literalValue<QString>() == QStringLiteral("#8B5CF6"));
+        checkLiteral(result, RADIUS, std::nullopt, 8);
+        checkLiteral(result, ACCENT, std::nullopt, QStringLiteral("#8B5CF6"));
     }
     const ThemeLayer sameValue = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(6)}}));
     const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(baseTheme(), {sameValue}));
-    const std::optional<TokenDefinition> radius = result.find(RADIUS);
-    CHECK(radius && !radius->declaredType() && radius->literalValue<int>() == 6);
+    checkLiteral(result, RADIUS, std::nullopt, 6);
 }
 
 void explicitNumericReplacements()
@@ -152,12 +156,9 @@ void explicitNumericReplacements()
                                                             {{{amount, TokenDefinition::literal(150, DURATION)},
                                                               {RADIUS, TokenDefinition::literal(2, DIMENSION)},
                                                               {delay, TokenDefinition::literal(50, DURATION)}}}));
-    const std::optional<TokenDefinition> retyped = result.find(amount);
-    CHECK(retyped && retyped->declaredType() == DURATION && retyped->literalValue<int>() == 150);
-    const std::optional<TokenDefinition> radius = result.find(RADIUS);
-    CHECK(radius && radius->declaredType() == DIMENSION && radius->literalValue<int>() == 2);
-    const std::optional<TokenDefinition> duration = result.find(delay);
-    CHECK(duration && duration->declaredType() == DURATION && duration->literalValue<int>() == 50);
+    checkLiteral(result, amount, DURATION, 150);
+    checkLiteral(result, RADIUS, DIMENSION, 2);
+    checkLiteral(result, delay, DURATION, 50);
 }
 
 void completeColorReplacements()
@@ -172,10 +173,8 @@ void completeColorReplacements()
     const ThemeLayer upper = valid(ThemeLayer::create({{ACCENT, TokenDefinition::literal(red, COLOR)},
                                                        {BACKGROUND, TokenDefinition::literal(transparentRed, COLOR)}}));
     const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(base, {upper}));
-    const std::optional<TokenDefinition> accent = result.find(ACCENT);
-    CHECK(accent && accent->declaredType() == COLOR && accent->literalValue<Color>() == red);
-    const std::optional<TokenDefinition> background = result.find(BACKGROUND);
-    CHECK(background && background->declaredType() == COLOR && background->literalValue<Color>() == transparentRed);
+    checkLiteral(result, ACCENT, COLOR, red);
+    checkLiteral(result, BACKGROUND, COLOR, transparentRed);
 
     const ColorInput<ColorInteger> alphaOnly{{}, {}, {}, 128};
     const ThemeLayer partial = valid(ThemeLayer::create({{BACKGROUND, TokenDefinition::literal(alphaOnly, COLOR)}}));
