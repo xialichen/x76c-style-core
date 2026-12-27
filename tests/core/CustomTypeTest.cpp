@@ -69,6 +69,13 @@ AcrylicInput complete()
     return {valid(Dimension::fromPixels(8.5)), valid(Color::from8Bit({20, 30, 40, 128})), 12};
 }
 
+AcrylicInput tintedInput()
+{
+    AcrylicInput input = complete();
+    input.m_tint = valid(Color::from8Bit({21, 30, 40, 128}));
+    return input;
+}
+
 TypeRegistry materialTable()
 {
     return withType(valid(acrylicType()));
@@ -135,6 +142,11 @@ void reservedIdentifiers()
 
 const QString ELEVATION = QStringLiteral("Elevation");
 
+TypeId modernElevationId()
+{
+    return valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+}
+
 template <typename T> Result<T> accept(const T &value)
 {
     return Result<T>::success(value);
@@ -154,7 +166,7 @@ void independentNames()
 {
     std::atomic<int> calls{0};
     TypeRegistryBuilder builder;
-    const TypeId modern = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const TypeId modern = modernElevationId();
     const DesignType first = valid(builder.registerType(levelType(modern, calls)));
     checkConflict(builder.registerType(levelType(modern, calls)), modern);
     const TypeRegistry before = builder.build();
@@ -179,7 +191,7 @@ void isolatedElevations()
 {
     std::atomic<int> levelCalls{0};
     std::atomic<int> shadowCalls{0};
-    const TypeId id = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const TypeId id = modernElevationId();
     const TypeRegistry levels = withType(levelType(id, levelCalls));
     TypeRegistry current = levels;
     const DesignType level = valid(current.find(id));
@@ -211,7 +223,7 @@ void isolatedElevations()
 void matchingSignaturesAreNotIdentity()
 {
     std::atomic<int> calls{0};
-    const TypeId id = valid(TypeId::create(QStringLiteral("modern"), ELEVATION));
+    const TypeId id = modernElevationId();
     const DesignType first = valid(withType(levelType(id, calls)).find(id));
     const DesignType second = valid(withType(levelType(id, calls)).find(id));
     const DesignValue left = valid(first.parseCustom(3));
@@ -243,8 +255,7 @@ void sharedMaterial()
     CHECK(original.type().sameIdentity(shared));
     CHECK(original.asCustom<AcrylicMaterial>(shared).has_value());
     const DesignValue same = valid(shared.parseCustom(complete()));
-    AcrylicInput changed = complete();
-    changed.m_tint = valid(Color::from8Bit({21, 30, 40, 128}));
+    const AcrylicInput changed = tintedInput();
     const DesignValue tinted = valid(shared.parseCustom(changed));
     CHECK(original == same && original != tinted);
     CHECK(calls == 2);
@@ -291,8 +302,7 @@ void concurrentOperations()
     const TypeRegistry table = materialTable();
     const DesignType type = valid(table.find(acrylicId()));
     const AcrylicInput shared = complete();
-    AcrylicInput changed = shared;
-    changed.m_tint = valid(Color::from8Bit({21, 30, 40, 128}));
+    const AcrylicInput changed = tintedInput();
     const DesignValue expected = valid(type.parseCustom(shared));
     const DesignValue tinted = valid(type.parseCustom(changed));
     CHECK(expected != tinted);
