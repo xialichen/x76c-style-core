@@ -133,3 +133,16 @@ namespace x76c::style::TokenDiagnostics {
 ## 无效补丁目标
 
 [`ThemePatch::apply(nullptr)`](../../src/core/include/x76c/style/ThemeDefinition.h) 的失败原因为 `ThemeDiagnostics::invalidPatchTarget()`（域 `x76c.style.theme`，码 `InvalidPatchTarget`，严重程度 `Error`）。问题在于未提供编辑目标，不是 Token 标识有误，无公开参数。
+
+## 补丁操作错误
+
+`ThemePatch::apply()` 对合法目标报告整份补丁的错误。下列诊断均属 `x76c.style.theme` 域，严重程度为 `Error`，必需参数 `tokenId`（`QString`）为操作标识原文。非法标识或引用目标另保留 `TokenId::parse()` 的诊断。
+
+| `ThemeDiagnostics` 入口 | 域内码 | 含义及其他必需参数 |
+| --- | --- | --- |
+| `patchConflict()` | `PatchConflict` | 同一完整标识有多项操作。 |
+| `invalidPatchToken()` | `InvalidPatchToken` | 操作标识非法。 |
+| `missingPatchDefinition()` | `MissingPatchDefinition` | 设置时未提供定义。 |
+| `invalidPatchReference()` | `InvalidPatchReference` | `referenceTarget`（`QString`）是非法目标原文，`tokenId` 是发起引用的标识。 |
+
+用 `patchConflictDetails()` 读取冲突的完整标识，用 `patchOperationDetails()` 读取其余三类错误的原文。诊断标识或参数契约不匹配时返回空。

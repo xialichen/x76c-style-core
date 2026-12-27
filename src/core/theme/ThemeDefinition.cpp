@@ -397,6 +397,138 @@ bool TokenDefinition::sameRawDefinition(const TokenDefinition &other) const
            sameLiteral<ColorInput<ColorInteger>, ColorInput<long double>, ColorInput<ColorRatio>>(left, right);
 }
 
+DiagnosticId ThemeDiagnostics::patchConflict()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("PatchConflict")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::patchConflictDetails(const Diagnostic &report)
+{
+    return report.id() == patchConflict() ? reportedToken(report) : std::nullopt;
+}
+
+DiagnosticId ThemeDiagnostics::invalidPatchToken()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("InvalidPatchToken")).value();
+}
+
+DiagnosticId ThemeDiagnostics::missingPatchDefinition()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingPatchDefinition")).value();
+}
+
+DiagnosticId ThemeDiagnostics::invalidPatchReference()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("InvalidPatchReference")).value();
+}
+
+std::optional<ThemeDiagnostics::PatchOperationDetails> ThemeDiagnostics::patchOperationDetails(const Diagnostic &report)
+{
+    const QString *id = argument<QString>(report, QStringLiteral("tokenId"));
+    if (!id)
+    {
+        return std::nullopt;
+    }
+    const bool valid = TokenId::parse(*id).hasValue();
+    if ((!valid && report.id() == invalidPatchToken()) || (valid && report.id() == missingPatchDefinition()))
+    {
+        return PatchOperationDetails{*id, std::nullopt};
+    }
+    if (valid && report.id() == invalidPatchReference())
+    {
+        const QString *target = argument<QString>(report, QStringLiteral("referenceTarget"));
+        if (target && !TokenId::parse(*target).hasValue())
+        {
+            return PatchOperationDetails{*id, *target};
+        }
+    }
+    return std::nullopt;
+}
+
+namespace
+{
+Diagnostic patchError(const DiagnosticId &id, const QString &message, const QVector<DiagnosticArgumentEntry> &fields)
+{
+    const auto args = DiagnosticArguments::create(fields);
+    return Diagnostic::create(id, DiagnosticSeverity::Error, message, *args.valueOrNull()).value();
+}
+} // namespace
+
+ThemePatch ThemePatch::invalidToken(const QString &id, const Result<TokenId> &parsed)
+{
+    const Diagnostic reason = patchError(ThemeDiagnostics::invalidPatchToken(),
+                                         QStringLiteral("Invalid patch token."),
+                                         {{QStringLiteral("tokenId"), id}});
+    return ThemePatch(Result<Operations>::failure(reason, parsed.diagnostics()));
+}
+
+ThemePatch ThemePatch::set(const QString &id, const std::optional<TokenDefinition> &definition)
+{
+    const Result<TokenId> parsed = TokenId::parse(id);
+    if (!parsed.hasValue())
+    {
+        return invalidToken(id, parsed);
+    }
+    if (!definition)
+    {
+        const Diagnostic reason = patchError(ThemeDiagnostics::missingPatchDefinition(),
+                                             QStringLiteral("Set requires a token definition."),
+                                             {{QStringLiteral("tokenId"), id}});
+        return ThemePatch(Result<Operations>::failure(reason));
+    }
+    return set(parsed.value(), *definition);
+}
+
+ThemePatch ThemePatch::setReference(const TokenId &id, const QString &target, std::optional<TypeId> type)
+{
+    const Result<TokenId> parsed = TokenId::parse(target);
+    if (!parsed.hasValue())
+    {
+        const Diagnostic reason =
+            patchError(ThemeDiagnostics::invalidPatchReference(),
+                       QStringLiteral("Invalid patch reference target."),
+                       {{QStringLiteral("tokenId"), id.toString()}, {QStringLiteral("referenceTarget"), target}});
+        return ThemePatch(Result<Operations>::failure(reason, parsed.diagnostics()));
+    }
+    return set(id, TokenDefinition::reference(parsed.value(), type));
+}
+
+ThemePatch ThemePatch::remove(const QString &id)
+{
+    const Result<TokenId> parsed = TokenId::parse(id);
+    return parsed.hasValue() ? remove(parsed.value()) : invalidToken(id, parsed);
+}
+
+ThemePatch ThemePatch::batch(const std::vector<ThemePatch> &patches)
+{
+    Operations operations;
+    QVector<Diagnostic> errors;
+    for (const ThemePatch &patch : patches)
+    {
+        if (!patch.m_operations.hasValue())
+        {
+            errors += patch.m_operations.diagnostics();
+            continue;
+        }
+        for (const auto &operation : patch.m_operations.value())
+        {
+            if (!operations.insert(operation).second)
+            {
+                const Diagnostic reason = patchError(ThemeDiagnostics::patchConflict(),
+                                                     QStringLiteral("Conflicting operations in a theme patch."),
+                                                     {{QStringLiteral("tokenId"), operation.first.toString()}});
+                errors.append(reason);
+            }
+        }
+    }
+    if (!errors.isEmpty())
+    {
+        const Diagnostic reason = errors.takeFirst();
+        return ThemePatch(Result<Operations>::failure(reason, errors));
+    }
+    return ThemePatch(Result<Operations>::success(operations));
+}
+
 Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
 {
     if (!target)
@@ -406,26 +538,39 @@ Result<PatchChange> ThemePatch::apply(ThemeDefinition *target) const
                                                                QStringLiteral("A theme patch requires a target."))
                                                 .value());
     }
-    const auto entry = target->m_entries.find(m_id);
-    // 结果本身也需要分配内存，必须在提交修改前创建。
-    if (!m_definition)
+    if (!m_operations.hasValue())
     {
-        if (entry == target->m_entries.end())
-        {
-            return Result<PatchChange>::success(PatchChange::Unchanged);
-        }
-        const Result<PatchChange> changed = Result<PatchChange>::success(PatchChange::Changed);
-        target->m_entries.erase(entry);
-        return changed;
+        return detail::propagateFailure<PatchChange>(m_operations);
     }
-    if (entry != target->m_entries.end() && entry->second.sameRawDefinition(*m_definition))
+    std::optional<ThemeDefinition> edited;
+    for (const auto &[id, definition] : m_operations.value())
+    {
+        const auto entry = target->m_entries.find(id);
+        const bool exists = entry != target->m_entries.end();
+        if (definition ? exists && entry->second.sameRawDefinition(*definition) : !exists)
+        {
+            continue;
+        }
+        if (!edited)
+        {
+            edited.emplace(*target);
+        }
+        if (definition)
+        {
+            edited->m_entries.insert_or_assign(id, *definition);
+        }
+        else
+        {
+            edited->m_entries.erase(id);
+        }
+    }
+    if (!edited)
     {
         return Result<PatchChange>::success(PatchChange::Unchanged);
     }
+    // 结果本身也需要分配内存，必须在唯一一次提交前创建。
     const Result<PatchChange> changed = Result<PatchChange>::success(PatchChange::Changed);
-    ThemeDefinition edited = *target;
-    edited.m_entries.insert_or_assign(m_id, *m_definition);
-    target->m_entries.swap(edited.m_entries);
+    target->m_entries.swap(edited->m_entries);
     return changed;
 }
 

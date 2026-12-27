@@ -17,12 +17,15 @@
 
 #include "AcrylicMaterial.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -56,6 +59,189 @@ const Color PURPLE = valid(Color::from8Bit({128, 0, 128}));
 const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
 const TypeId DIMENSION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension")));
 const TypeId DURATION = valid(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration")));
+
+const TokenId DELAY = X76C_TOKEN_ID("delay");
+
+template <typename CheckReason>
+void rejectEveryOrder(const std::vector<ThemePatch> &operations, CheckReason checkReason)
+{
+    ThemeLayer layer = valid(ThemeLayer::create({{DELAY, TokenDefinition::literal(150, DURATION)}}));
+    CHECK(valid(ThemePatch::set(ACCENT, TokenDefinition::literal(BLUE, COLOR)).apply(&layer)) == PatchChange::Changed);
+    std::vector<std::size_t> order(operations.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    do
+    {
+        std::vector<ThemePatch> batch;
+        for (std::size_t index : order)
+        {
+            batch.push_back(operations[index]);
+        }
+        const Result<PatchChange> result = ThemePatch::batch(batch).apply(&layer);
+        CHECK(!result.hasValue() && result.failureReason());
+        CHECK(result.failureReason()->severity() == DiagnosticSeverity::Error);
+        checkReason(*result.failureReason());
+        CHECK(layer.find(ACCENT).value().literalValue<Color>() == BLUE);
+        CHECK(layer.find(ACCENT).value().declaredType() == COLOR);
+        CHECK(layer.find(DELAY).value().literalValue<int>() == 150);
+        CHECK(layer.find(DELAY).value().declaredType() == DURATION);
+        CHECK(!layer.find(RADIUS) && !layer.find(BACKGROUND));
+    } while (std::next_permutation(order.begin(), order.end()));
+}
+
+void rejectConflictingOperations()
+{
+    const ThemePatch paint = ThemePatch::set(ACCENT, TokenDefinition::literal(GREEN));
+    const ThemePatch clear = ThemePatch::remove(ACCENT);
+    const auto conflict = [](const Diagnostic &reason)
+    {
+        CHECK(reason.id().code() == QStringLiteral("PatchConflict"));
+        CHECK(reason.id() == ThemeDiagnostics::patchConflict());
+        CHECK(ThemeDiagnostics::patchConflictDetails(reason) == ACCENT);
+    };
+    rejectEveryOrder({paint, paint}, conflict);
+    rejectEveryOrder({paint, ThemePatch::set(ACCENT, TokenDefinition::literal(PURPLE))}, conflict);
+    rejectEveryOrder({clear, clear}, conflict);
+    rejectEveryOrder({paint, clear}, conflict);
+    rejectEveryOrder({paint, clear, ThemePatch::set(RADIUS, TokenDefinition::literal(8)), ThemePatch::remove(DELAY)},
+                     conflict);
+}
+
+void rejectMalformedOperation(const ThemePatch &operation, const DiagnosticId &id, const QString &token)
+{
+    rejectEveryOrder({ThemePatch::set(ACCENT, TokenDefinition::literal(GREEN)), operation, ThemePatch::remove(DELAY)},
+                     [&id, &token](const Diagnostic &reason)
+                     {
+                         CHECK(reason.id() == id);
+                         CHECK(ThemeDiagnostics::patchOperationDetails(reason).value().m_tokenId == token);
+                         CHECK(!ThemeDiagnostics::patchConflictDetails(reason));
+                     });
+}
+
+void rejectMismatchedPatchDiagnostics()
+{
+    const auto args = DiagnosticArguments::create(
+        {{QStringLiteral("tokenId"), BACKGROUND.toString()}, {QStringLiteral("referenceTarget"), quint64{0}}});
+    for (const DiagnosticId &id : {ThemeDiagnostics::invalidPatchReference(),
+                                   ThemeDiagnostics::invalidPatchToken(),
+                                   ThemeDiagnostics::duplicateToken()})
+    {
+        const Diagnostic report =
+            Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Invalid input."), *args.valueOrNull())
+                .value();
+        CHECK(!ThemeDiagnostics::patchOperationDetails(report));
+        CHECK(!ThemeDiagnostics::patchConflictDetails(report));
+    }
+}
+
+void rejectInvalidToken()
+{
+    QString buffer = QStringLiteral("button..radius");
+    const QString input = QString::fromRawData(buffer.constData(), buffer.size());
+    const ThemePatch set = ThemePatch::set(input, TokenDefinition::literal(8));
+    const ThemePatch remove = ThemePatch::remove(input);
+    buffer.fill(QLatin1Char('x'));
+    for (const ThemePatch &operation : {set, remove})
+    {
+        rejectMalformedOperation(operation, ThemeDiagnostics::invalidPatchToken(), QStringLiteral("button..radius"));
+    }
+}
+
+void rejectMissingDefinition()
+{
+    rejectMalformedOperation(ThemePatch::set(RADIUS.toString(), std::nullopt),
+                             ThemeDiagnostics::missingPatchDefinition(),
+                             RADIUS.toString());
+}
+
+void rejectInvalidReference()
+{
+    const ThemePatch invalid = ThemePatch::setReference(BACKGROUND, QStringLiteral("color..primary"), COLOR);
+    rejectEveryOrder({ThemePatch::set(ACCENT, TokenDefinition::literal(GREEN)), invalid, ThemePatch::remove(DELAY)},
+                     [](const Diagnostic &reason)
+                     {
+                         CHECK(reason.id() == ThemeDiagnostics::invalidPatchReference());
+                         const auto details = ThemeDiagnostics::patchOperationDetails(reason);
+                         CHECK(details && details->m_tokenId == BACKGROUND.toString());
+                         CHECK(details->m_referenceTarget == QStringLiteral("color..primary"));
+                     });
+}
+
+void preserveFailuresAcrossBatches()
+{
+    const ThemePatch invalid = ThemePatch::batch(
+        {ThemePatch::remove(QStringLiteral("button..radius")), ThemePatch::set(BACKGROUND.toString(), std::nullopt)});
+    ThemeDefinition base = valid(ThemeDefinition::create({}));
+    const Result<PatchChange> result =
+        ThemePatch::batch({ThemePatch::set(ACCENT, TokenDefinition::literal(BLUE)), invalid}).apply(&base);
+    CHECK(!result.hasValue() && !base.find(ACCENT));
+    bool missing = false;
+    bool located = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::missingPatchDefinition())
+        {
+            missing = ThemeDiagnostics::patchOperationDetails(report).value().m_tokenId == BACKGROUND.toString();
+        }
+        if (const auto details = TokenDiagnostics::emptySegmentDetails(report))
+        {
+            located = details->m_offset == 7;
+        }
+    }
+    CHECK(missing && located);
+}
+
+void applyIndependentNames()
+{
+    const TokenId upper = X76C_TOKEN_ID("Accent");
+    const TokenId parent = X76C_TOKEN_ID("button");
+    ThemePatch patch = ThemePatch::batch({ThemePatch::remove(ACCENT.toString()),
+                                          ThemePatch::set(upper.toString(), TokenDefinition::literal(GREEN)),
+                                          ThemePatch::set(parent, TokenDefinition::literal(1)),
+                                          ThemePatch::setReference(BACKGROUND, upper.toString(), COLOR)});
+    const ThemePatch moved = std::move(patch);
+    // 移动后源补丁仍可复用。
+    for (const ThemePatch &copy : {moved, patch}) // NOLINT(bugprone-use-after-move)
+    {
+        ThemeLayer layer = valid(ThemeLayer::create({{ACCENT, TokenDefinition::literal(BLUE)}}));
+        CHECK(valid(copy.apply(&layer)) == PatchChange::Changed);
+        CHECK(!layer.find(ACCENT));
+        CHECK(layer.find(upper).value().literalValue<Color>() == GREEN);
+        CHECK(layer.find(parent).value().literalValue<int>() == 1);
+        CHECK(layer.find(BACKGROUND).value().referenceTarget() == upper);
+        CHECK(layer.find(BACKGROUND).value().declaredType() == COLOR);
+    }
+}
+
+void replayMixedPatch()
+{
+    ThemeDefinition base = valid(ThemeDefinition::create(
+        {{ACCENT, TokenDefinition::literal(BLUE, COLOR)}, {RADIUS, TokenDefinition::literal(6, DIMENSION)}}));
+    const ThemePatch patch = ThemePatch::batch({ThemePatch::set(ACCENT, TokenDefinition::literal(BLUE, COLOR)),
+                                                ThemePatch::set(RADIUS, TokenDefinition::literal(8, DIMENSION)),
+                                                ThemePatch::remove(DELAY)});
+    for (PatchChange expected : {PatchChange::Changed, PatchChange::Unchanged})
+    {
+        CHECK(valid(patch.apply(&base)) == expected);
+        CHECK(base.find(ACCENT).value().literalValue<Color>() == BLUE);
+        CHECK(base.find(ACCENT).value().declaredType() == COLOR);
+        CHECK(base.find(RADIUS).value().literalValue<int>() == 8);
+        CHECK(base.find(RADIUS).value().declaredType() == DIMENSION);
+        CHECK(!base.find(DELAY));
+    }
+}
+
+void applyEmptyPatch()
+{
+    const ThemePatch empty = ThemePatch::batch({});
+    ThemeDefinition base = valid(ThemeDefinition::create({{ACCENT, TokenDefinition::literal(BLUE)}}));
+    ThemeLayer layer = valid(ThemeLayer::create({{BACKGROUND, TokenDefinition::reference(ACCENT)}}));
+    CHECK(valid(empty.apply(&base)) == PatchChange::Unchanged);
+    CHECK(valid(empty.apply(&layer)) == PatchChange::Unchanged);
+    CHECK(base.find(ACCENT).value().literalValue<Color>() == BLUE);
+    CHECK(layer.find(BACKGROUND).value().referenceTarget() == ACCENT);
+    const Result<PatchChange> rejected = empty.apply(nullptr);
+    CHECK(rejected.failureReason() && rejected.failureReason()->id() == ThemeDiagnostics::invalidPatchTarget());
+}
 
 void editIntegerDeclaration()
 {
@@ -308,6 +494,58 @@ struct UnreliableInput
     bool m_throws;
 };
 
+void keepBatchAcrossReadException()
+{
+    struct Input
+    {
+        Input() = default;
+
+        Input(const Input &other) : m_stored(true)
+        {
+            if (other.m_stored)
+            {
+                throw std::runtime_error("Cannot copy stored input");
+            }
+        }
+
+        bool m_stored = false;
+    };
+
+    ThemeDefinition base = valid(ThemeDefinition::create({{DELAY, TokenDefinition::literal(150)}}));
+    const ThemePatch patch =
+        ThemePatch::batch({ThemePatch::remove(DELAY), ThemePatch::set(MATERIAL, TokenDefinition::literal(Input{}))});
+    CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+    try
+    {
+        (void)base.find(MATERIAL).value().literalValue<Input>();
+        CHECK(false);
+    }
+    catch (const std::runtime_error &)
+    {
+    }
+    CHECK(!base.find(DELAY) && base.find(MATERIAL).value().storageType() == typeid(Input));
+    CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
+}
+
+void replayUnknownInputs()
+{
+    const TypeId unknown = tests::acrylicId();
+    ThemeLayer layer = valid(ThemeLayer::create(
+        {{DELAY, TokenDefinition::literal(150)}, {MATERIAL, TokenDefinition::literal(materialFields(128), unknown)}}));
+    const ThemePatch fields = ThemePatch::batch(
+        {ThemePatch::remove(DELAY), ThemePatch::set(MATERIAL, TokenDefinition::literal(materialFields(129), unknown))});
+    CHECK(valid(fields.apply(&layer)) == PatchChange::Changed);
+    CHECK(valid(fields.apply(&layer)) == PatchChange::Unchanged);
+    const ThemePatch opaque = ThemePatch::batch(
+        {fields, ThemePatch::set(RADIUS, TokenDefinition::literal(UnreliableInput{8, true}, unknown))});
+    CHECK(valid(opaque.apply(&layer)) == PatchChange::Changed);
+    CHECK(valid(opaque.apply(&layer)) == PatchChange::Changed);
+    CHECK(!layer.find(DELAY));
+    CHECK(layer.find(MATERIAL).value().declaredType() == unknown);
+    CHECK(layer.find(MATERIAL).value().literalValue<QJsonObject>() == materialFields(129));
+    CHECK(layer.find(RADIUS).value().literalValue<UnreliableInput>().value().m_value == 8);
+}
+
 void replaceUnsupportedInputs()
 {
     struct Opaque
@@ -495,6 +733,15 @@ void preserveRawLiteralAcrossReadFailure()
 
 int main()
 {
+    rejectConflictingOperations();
+    rejectMismatchedPatchDiagnostics();
+    rejectInvalidToken();
+    rejectMissingDefinition();
+    rejectInvalidReference();
+    preserveFailuresAcrossBatches();
+    applyIndependentNames();
+    replayMixedPatch();
+    applyEmptyPatch();
     editIntegerDeclaration();
     editReferenceWithoutResolution();
     editNativeNumbers();
@@ -507,6 +754,8 @@ int main()
     editJsonSamples();
     editTopLevelJson();
     cannotConfirmNestedNaN();
+    keepBatchAcrossReadException();
+    replayUnknownInputs();
     replaceUnsupportedInputs();
     sharedPayloadDoesNotProveEquality();
     setOnEmptyLayer();

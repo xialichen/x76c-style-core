@@ -355,9 +355,9 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Merge$' --output-on-
 
 对照 [DECL-14～18、20～21](scenarios.md#引用与专用合并)、[TYPE-11～12](scenarios.md#类型注册与自定义类型) 和 [PREP-06、09](scenarios.md#主题准备的阶段产物) 的组合部分，核对策略调用记录、独立注册表、连续覆盖的原始字段、拒绝后无部分结果及上层定位。另验成功和失败诊断、重入、异常传播及结果持有。DECL-21 的契约对照、完整值校验与快照随 SPEC-03 联验。
 
-## 单项主题补丁的独立验收
+## 主题补丁的独立验收
 
-[施工工单 #30](https://github.com/xialichen/x76c-style-core/issues/30)、[#31](https://github.com/xialichen/x76c-style-core/issues/31) 和 [#32](https://github.com/xialichen/x76c-style-core/issues/32) 的[独立宿主](../../tests/core/ThemePatchTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
+[施工工单 #30](https://github.com/xialichen/x76c-style-core/issues/30)、[#31](https://github.com/xialichen/x76c-style-core/issues/31)、[#32](https://github.com/xialichen/x76c-style-core/issues/32) 和 [#33](https://github.com/xialichen/x76c-style-core/issues/33) 的[独立宿主](../../tests/core/ThemePatchTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
 
 ```sh
 cmake --build build/core --config Debug --target X76CThemePatchTest
@@ -368,4 +368,6 @@ ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Patch$' --output-on-
 
 对照 [PATCH-27～33](scenarios.md#原始定义相等性与补丁结果)，核对重复设置、未解析引用、同色目标切换、固定与跟随、类型声明和原生存储类型变化。直接检查补丁结果和目标读回值，另验文本与字节的 null、空值、内嵌零及内置输入的原始字段。
 
-对照 [PATCH-26](scenarios.md#补丁应用与草稿校验) 的编辑部分和 [PATCH-34～36](scenarios.md#原始定义相等性与补丁结果)，核对未知材质的独立等值输入、嵌套字段修改、组合及编辑其他项后的完整保留。另验顶层对象、数组和 QJsonValue 及其存储类型切换、数值精度、嵌套 NaN 和不可比较或比较不可靠的扩展载荷。未知类型的实际依赖随 SPEC-03 联验，批量补丁和快照另验。
+对照 [PATCH-26](scenarios.md#补丁应用与草稿校验) 的编辑部分和 [PATCH-34～36](scenarios.md#原始定义相等性与补丁结果)，核对未知材质的独立等值输入、嵌套字段修改、组合及编辑其他项后的完整保留。另验顶层对象、数组和 QJsonValue 及其存储类型切换、数值精度、嵌套 NaN 和不可比较或比较不可靠的扩展载荷。未知类型的实际依赖随 SPEC-03 联验，快照另验。
+
+对照 [PATCH-09～11](scenarios.md#补丁的目标与冲突)、[PATCH-16～18](scenarios.md#补丁应用与草稿校验) 和 [PATCH-37～39](scenarios.md#原始定义相等性与补丁结果)，排列操作检查冲突、结构错误、诊断定位和失败后目标不变。另验完整标识独立、混合提交与重放、未知和不可比较输入、空补丁与无效目标。
