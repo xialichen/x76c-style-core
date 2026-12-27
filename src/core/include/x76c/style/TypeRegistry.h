@@ -85,6 +85,10 @@ private:
 };
 
 class DesignValue;
+class TokenDefinition;
+
+/** 自定义字面输入的检查结果。成功值仅表示通过检查，不是完整设计值。 */
+using InputValidation = Result<std::monostate>;
 
 /**
  * 可复制的不可变设计类型定义，不借用注册表。可并发解析独立或共享只读输入。
@@ -97,6 +101,7 @@ public:
      * 创建独立的自定义定义，不自动注册。parse 或 equal 为空时报告 TypeDiagnostics::invalidDefinition()。
      * parse 借用 Input，须校验并返回完整、可复制的 Value 或失败诊断；equal 只比较同一定义的值。
      * merge 可省略或传空，表示整体替换；否则按下层、上层顺序借用输入，返回可独立使用的原始输入或失败诊断。
+     * validate 可独立指定，须检查已提供的字段并自行决定是否允许缺项；省略或传空时按完整解析检查。
      * 所有回调须支持独立及共享只读输入的并发调用；回调异常原样传播，不代替可预期失败。
      * 定义持有回调。提供者须保证捕获的依赖有效、值及嵌套数据稳定，支持并发读取和任意线程清理。
      */
@@ -105,7 +110,8 @@ public:
         const TypeId &id,
         std::function<Result<Value>(const Input &)> parse,
         std::function<bool(const Value &, const Value &)> equal,
-        std::function<Result<Input>(const Input &, const Input &)> merge = {});
+        std::function<Result<Input>(const Input &, const Input &)> merge = {},
+        std::function<InputValidation(const Input &)> validate = {});
 
     /** 复制或移动共享同一定义，源定义仍可用。 */
     DesignType(const DesignType &) = default;
@@ -133,6 +139,18 @@ public:
      * 有策略时原样返回其结果及诊断，不回退。此处不解析，取得设计值仍须调用 parseCustom()。
      */
     template <typename Input> [[nodiscard]] Result<Input> mergeCustom(const Input &lower, const Input &upper) const;
+
+    /**
+     * 同步检查一份原始输入，不调用合并策略。若提供 validate，只调用该规则，否则按 parseCustom() 检查。
+     * 保留成功或失败诊断；内置定义或输入种类不符时报告 TypeDiagnostics::invalidInput()。
+     */
+    template <typename Input> [[nodiscard]] InputValidation validateCustom(const Input &input) const;
+
+    /**
+     * 无需知道 Input，按 validateCustom() 的规则检查已存字面值。调用方选定此定义，不读取类型声明。
+     * 引用、内置定义或原生存储类型不匹配时报告 TypeDiagnostics::invalidInput()，不做转换。
+     */
+    [[nodiscard]] X76C_STYLECORE_EXPORT InputValidation validateCustomLiteral(const TokenDefinition &definition) const;
 
     /** 按自定义规则同步解析。保留主因和附加诊断；输入类型不符或定义为内置时报告 TypeDiagnostics::invalidInput()。 */
     template <typename Input> [[nodiscard]] Result<DesignValue> parseCustom(const Input &input) const;
@@ -277,6 +295,8 @@ struct DesignType::Operations
     std::any m_parser;
     std::function<bool(const std::any &, const std::any &)> m_equal;
     std::any m_merge;
+    std::any m_validate;
+    InputValidation (*m_validateLiteral)(const DesignType &, const std::any &);
 };
 
 inline bool DesignType::hasMergePolicy() const noexcept
@@ -305,7 +325,8 @@ template <typename Input, typename Value>
 Result<DesignType> DesignType::custom(const TypeId &id,
                                       std::function<Result<Value>(const Input &)> parse,
                                       std::function<bool(const Value &, const Value &)> equal,
-                                      std::function<Result<Input>(const Input &, const Input &)> merge)
+                                      std::function<Result<Input>(const Input &, const Input &)> merge,
+                                      std::function<InputValidation(const Input &)> validate)
 {
     if (!parse || !equal)
     {
@@ -328,7 +349,16 @@ Result<DesignType> DesignType::custom(const TypeId &id,
     Operations operations{std::move(parser),
                           [equal = std::move(equal)](const std::any &left, const std::any &right)
                           { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); },
-                          {}};
+                          {},
+                          std::move(validate),
+                          [](const DesignType &type, const std::any &literal)
+                          {
+                              if (const auto *input = std::any_cast<std::remove_reference_t<Input>>(&literal))
+                              {
+                                  return type.validateCustom<Input>(*input);
+                              }
+                              return InputValidation::failure(unexpectedInput());
+                          }};
     if (merge)
     {
         operations.m_merge = std::move(merge);
@@ -353,6 +383,26 @@ template <typename Input> Result<Input> DesignType::mergeCustom(const Input &low
         }
     }
     return Result<Input>::failure(unexpectedInput());
+}
+
+template <typename Input> InputValidation DesignType::validateCustom(const Input &input) const
+{
+    // 校验回调可能重入替换定义，保留原实现直到返回或异常展开结束。
+    const std::shared_ptr<const Operations> operations = m_custom;
+    if (operations)
+    {
+        using Validator = std::function<InputValidation(const Input &)>;
+        if (const Validator *validate = std::any_cast<Validator>(&operations->m_validate); validate && *validate)
+        {
+            return (*validate)(input);
+        }
+    }
+    const Result<DesignValue> result = parseCustom<Input>(input);
+    if (!result.hasValue())
+    {
+        return InputValidation::failure(*result.failureReason(), result.diagnostics().mid(1));
+    }
+    return InputValidation::success({}, result.diagnostics());
 }
 
 template <typename Input> Result<DesignValue> DesignType::parseCustom(const Input &input) const

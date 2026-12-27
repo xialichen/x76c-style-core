@@ -33,17 +33,22 @@ inline Diagnostic acrylicError(const QString &code)
     return Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Invalid acrylic material.")).value();
 }
 
+inline std::optional<Diagnostic> validateAcrylicFields(const AcrylicInput &input)
+{
+    if (input.m_radius && input.m_radius->pixels() < 0)
+    {
+        return acrylicError(QStringLiteral("NegativeRadius"));
+    }
+    return std::nullopt;
+}
+
 inline std::optional<Diagnostic> validateAcrylic(const AcrylicInput &input)
 {
     if (!input.m_radius || !input.m_tint || !input.m_noise)
     {
         return acrylicError(QStringLiteral("MissingField"));
     }
-    if (input.m_radius->pixels() < 0)
-    {
-        return acrylicError(QStringLiteral("NegativeRadius"));
-    }
-    return std::nullopt;
+    return validateAcrylicFields(input);
 }
 
 inline Result<AcrylicMaterial> parseAcrylic(const AcrylicInput &input)
@@ -80,6 +85,20 @@ inline Result<DesignType> acrylicType()
 inline Result<DesignType> mergeableAcrylicType()
 {
     return DesignType::custom<AcrylicInput, AcrylicMaterial>(acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic);
+}
+
+inline Result<DesignType> partialAcrylicType()
+{
+    const auto validate = [](const AcrylicInput &input)
+    {
+        if (const std::optional<Diagnostic> error = validateAcrylicFields(input))
+        {
+            return InputValidation::failure(*error);
+        }
+        return InputValidation::success({});
+    };
+    return DesignType::custom<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic, validate);
 }
 } // namespace x76c::style::tests
 #endif // X76C_TESTS_ACRYLICMATERIAL_H

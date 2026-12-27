@@ -1,0 +1,14 @@
+# SPEC-02 独立施工验证
+
+以下各项均使用 C++17、Debug 和 Release；每个配置另跑 1 项源码宿主测试。表内核心测试数是各平台每个配置的 CTest 执行数，不是功能场景数量。只列实际通过的结果，各行反映该工单交付时的测试集。
+
+- Windows x64：MSVC 19.44、Qt 5.15.2 和 6.5.3。
+- Linux x64（Ubuntu WSL2）：GCC 13.3、Qt 5.15.16 和 6.5.3。
+- 逐个编译公开头文件使用 Linux 两套独立迁移的 Release 安装包，不依赖源码树或 Widgets。
+
+见[环境与构建验收](build.md)和[分阶段行为场景](scenarios.md)。引用解析、完整契约及快照差异的联合验收不计在这里。
+
+| 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
+| --- | ---: | ---: | --- | ---: |
+| [#24](https://github.com/xialichen/x76c-style-core/issues/24) 内存主题定义与主题层 | 39 | 38 | 通过 | 11 |
+| [#25](https://github.com/xialichen/x76c-style-core/issues/25) 自定义设计类型可以独立校验局部字面输入 | 39 | 38 | 通过 | 11 |

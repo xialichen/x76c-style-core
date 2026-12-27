@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)并[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)；校验、组合和补丁编辑仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)；主题校验、组合和补丁编辑仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -125,9 +125,15 @@ if (id.hasValue())
 
 回调须可安全并发调用，交付的值不能借用临时输入或依赖 GUI 资源。见[线程安全与依赖生命周期](docs/architecture/token-system.md#设计类型的线程安全契约)和[独立验收](docs/validation/build.md#自定义设计类型的独立验收)。
 
+### 检查自定义类型的局部字面输入
+
+`DesignType::custom()` 的第五个参数是可选的输入检查回调，第四个参数仍是合并策略。见[材质示例](tests/core/AcrylicMaterial.h)的 `partialAcrylicType()`。检查回调用 `InputValidation::success({})` 表示通过，或用 `InputValidation::failure(reason)` 说明拒绝原因。省略检查回调时，即使提供了合并策略，检查也要求输入能独立解析。
+
+调用 `type.validateCustom(input)`，用 `hasValue()` 判断是否通过。只提供非负半径可以通过示例的局部检查，负半径报告 `NegativeRadius`；两者单独调用 `parseCustom()` 都会报告 `MissingField`。检查不调用合并策略，也不交付设计值。已持有 `TokenDefinition` 时，可用 `type.validateCustomLiteral(definition)` 检查字面值，无需知道其 C++ 类型。见[独立验收](docs/validation/build.md#局部字面输入的独立验收)。
+
 ### 组合自定义类型的原始输入
 
-三参数 `custom()` 默认整体替换。要让材质支持部分更新，可在创建定义时显式传入第四个回调：
+三参数 `custom()` 默认整体替换。要让材质支持部分更新，可在创建定义时用第四个参数传入合并回调：
 
 ```cpp
 const Result<DesignType> definition = DesignType::custom<AcrylicInput, AcrylicMaterial>(

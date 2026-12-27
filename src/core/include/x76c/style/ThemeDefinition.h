@@ -136,6 +136,7 @@ public:
     TokenDefinition &operator=(const TokenDefinition &) = default;
 
 private:
+    friend class DesignType;
     using Literal = std::shared_ptr<const std::any>;
     using Expression = std::variant<Literal, TokenId>;
 
