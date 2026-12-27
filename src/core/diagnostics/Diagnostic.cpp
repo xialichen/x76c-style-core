@@ -25,11 +25,11 @@ std::optional<DiagnosticId> DiagnosticId::create(const QString &domain, const QS
 
 struct Diagnostic::Data
 {
-    DiagnosticId id;
-    DiagnosticSeverity severity;
-    QString message;
-    DiagnosticArguments arguments;
-    DiagnosticContext context;
+    DiagnosticId m_id;
+    DiagnosticSeverity m_severity;
+    QString m_message;
+    DiagnosticArguments m_arguments;
+    DiagnosticContext m_context;
 };
 
 std::optional<Diagnostic> Diagnostic::create(const DiagnosticId &id,
@@ -44,36 +44,36 @@ std::optional<Diagnostic> Diagnostic::create(const DiagnosticId &id,
     {
         return std::nullopt;
     }
-    const DiagnosticContext ownedContext{detail::ownedArgumentText(context.subject),
-                                         detail::ownedArgumentText(context.location),
-                                         detail::ownedArgumentText(context.additional)};
+    const DiagnosticContext ownedContext{detail::ownedArgumentText(context.m_subject),
+                                         detail::ownedArgumentText(context.m_location),
+                                         detail::ownedArgumentText(context.m_additional)};
     return Diagnostic(
         std::make_shared<const Data>(Data{id, severity, detail::ownedArgumentText(message), arguments, ownedContext}));
 }
 
 const DiagnosticId &Diagnostic::id() const & noexcept
 {
-    return m_data->id;
+    return m_data->m_id;
 }
 
 DiagnosticSeverity Diagnostic::severity() const noexcept
 {
-    return m_data->severity;
+    return m_data->m_severity;
 }
 
 const QString &Diagnostic::message() const & noexcept
 {
-    return m_data->message;
+    return m_data->m_message;
 }
 
 const DiagnosticArguments &Diagnostic::arguments() const & noexcept
 {
-    return m_data->arguments;
+    return m_data->m_arguments;
 }
 
 const DiagnosticContext &Diagnostic::context() const & noexcept
 {
-    return m_data->context;
+    return m_data->m_context;
 }
 
 namespace TokenDiagnostics
