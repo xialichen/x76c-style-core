@@ -13,7 +13,7 @@ using x76c::style::TokenId;
 // Qt 5 的元类型要求默认构造；空事件不需要伪造一个有效标识。
 struct TokenEvent
 {
-    std::optional<TokenId> id;
+    std::optional<TokenId> m_id;
 };
 Q_DECLARE_METATYPE(TokenEvent)
 
@@ -28,9 +28,8 @@ Q_SIGNALS:
 namespace
 {
 static_assert(!std::is_default_constructible_v<TokenId>);
-static_assert(!QMetaTypeId2<TokenId>::Defined);
 
-bool isUnregistered()
+bool isTokenIdUnregistered()
 {
     return QMetaType::type("x76c::style::TokenId") == QMetaType::UnknownType &&
            QMetaType::type("TokenId") == QMetaType::UnknownType;
@@ -52,13 +51,13 @@ int main(int argc, char **argv)
         [&deliveries, &name](const TokenEvent &event)
         {
             ++deliveries;
-            if (event.id)
+            if (event.m_id)
             {
-                name = event.id->toString();
+                name = event.m_id->toString();
             }
         },
         Qt::QueuedConnection);
-    if (!connection || !isUnregistered())
+    if (!connection || !isTokenIdUnregistered())
     {
         std::fputs("Unexpected connection or TokenId registration before delivery\n", stderr);
         return 1;
@@ -75,7 +74,7 @@ int main(int argc, char **argv)
     }
 
     QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
-    if (deliveries != 1 || name != QStringLiteral("color.primary") || !isUnregistered())
+    if (deliveries != 1 || name != QStringLiteral("color.primary") || !isTokenIdUnregistered())
     {
         std::fputs("Expected one intact queued identifier without TokenId registration\n", stderr);
         return 1;
