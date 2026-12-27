@@ -4,6 +4,8 @@
 #include <x76c/style/Result.h>
 #include <x76c/style/StyleCoreExport.h>
 
+#include <QtGlobal>
+
 #include <optional>
 #include <type_traits>
 

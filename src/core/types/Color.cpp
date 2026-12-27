@@ -7,13 +7,18 @@ namespace x76c::style
 {
 namespace
 {
+template <typename T> quint16 nearestLevel(quint16 lower, T value, T midpoint)
+{
+    const bool up = value > midpoint || (value == midpoint && lower % 2 != 0);
+    return static_cast<quint16>(lower + up);
+}
+
 quint16 normalizedLevel(long double x)
 {
     const quint16 lower = static_cast<quint16>(x * 65535);
     // 乘法单独舍入可能把中点附近的值误判为中点。只对差值舍入，保留真实方向。
     const long double delta = std::fma(x, 65535.0L, -(lower + 0.5L));
-    const bool up = delta > 0 || (delta == 0 && lower % 2 != 0);
-    return static_cast<quint16>(lower + up);
+    return nearestLevel(lower, delta, 0.0L);
 }
 
 DiagnosticId colorId(const QString &code)
@@ -102,8 +107,7 @@ Result<Color> Color::fromRatios(const ColorInput<ColorRatio> &input)
         const quint64 denominator = ratio.m_denominator.m_value;
         const quint64 lower = scaled / denominator;
         const quint64 twiceRemainder = 2 * (scaled % denominator);
-        const bool up = twiceRemainder > denominator || (twiceRemainder == denominator && lower % 2 != 0);
-        return static_cast<quint16>(lower + up);
+        return nearestLevel(static_cast<quint16>(lower), twiceRemainder, denominator);
     };
     return checked(input, valid, quantize);
 }
