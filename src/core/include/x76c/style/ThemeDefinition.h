@@ -38,6 +38,32 @@ namespace ThemeDiagnostics
 /** 应用补丁时未提供目标。严重程度为错误，无公开参数。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidPatchTarget();
 
+/** 同一补丁中标识重复。必需参数 tokenId（QString）是冲突的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId patchConflict();
+
+/** 仅在诊断为补丁冲突且标识合法时返回完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> patchConflictDetails(const Diagnostic &report);
+
+/** 操作标识非法。必需参数 tokenId（QString）为输入原文。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidPatchToken();
+
+/** 设置未提供定义。必需参数 tokenId（QString）为完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingPatchDefinition();
+
+/** 引用目标非法。必需参数 tokenId、referenceTarget（QString）分别为发起标识和非法目标原文。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidPatchReference();
+
+/** 补丁操作的结构错误位置。 */
+struct PatchOperationDetails
+{
+    QString m_tokenId;                        ///< 操作标识原文，可能非法。
+    std::optional<QString> m_referenceTarget; ///< 仅引用目标非法时提供，空文本也是原文。
+};
+
+/** 读取非法操作标识、缺少定义或非法引用目标的详情。诊断标识或参数不匹配时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<PatchOperationDetails> patchOperationDetails(
+    const Diagnostic &report);
+
 /** 同一份输入重复声明 Token。必需参数 tokenId（QString）是冲突的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateToken();
 /**
@@ -204,15 +230,41 @@ enum class PatchChange
     Unchanged ///< 目标无修改。
 };
 
-/** 不绑定目标的单项主题补丁，可复制并重复应用。 */
+/** 不绑定目标的主题补丁，可复制并重复应用。 */
 class ThemePatch final
 {
 public:
+    /**
+     * 合为一份补丁，空序列表示显式空补丁。按完整标识检查冲突，不按先后覆盖。
+     * 保留各输入的结构错误或冲突，统一由 apply() 报告，不交付部分修改。
+     */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePatch batch(const std::vector<ThemePatch> &patches);
+
+    /** 复制或移动均保留源补丁。 */
+    ThemePatch(const ThemePatch &) = default;
+    /** 整体替换补丁。 */
+    ThemePatch &operator=(const ThemePatch &) = default;
+
     /** 保存完整的新定义，不解析引用或校验字面值。 */
     [[nodiscard]] static ThemePatch set(const TokenId &id, const TokenDefinition &definition)
     {
         return ThemePatch(id, definition);
     }
+
+    /** 按完整文本检查操作标识，缺少定义也视为错误而非移除。失败原因由 apply() 报告。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePatch set(const QString &id,
+                                                              const std::optional<TokenDefinition> &definition);
+    static ThemePatch set(const char *, const std::optional<TokenDefinition> &) = delete;
+
+    /** 设置直接引用，按完整文本检查引用目标标识，不要求已有对应定义。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePatch setReference(const TokenId &id,
+                                                                       const QString &target,
+                                                                       std::optional<TypeId> type = {});
+    static ThemePatch setReference(const TokenId &, const char *, std::optional<TypeId> = {}) = delete;
+
+    /** 按完整文本检查待移除的标识，非法时不能按缺项处理。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePatch remove(const QString &id);
+    static ThemePatch remove(const char *) = delete;
 
     /** 仅移除目标中的指定项，缺项时成功且无修改。 */
     [[nodiscard]] static ThemePatch remove(const TokenId &id)
@@ -222,7 +274,8 @@ public:
 
     /**
      * 仅在调用期间借用可独占修改的主题定义或层。空指针返回 ThemeDiagnostics::invalidPatchTarget()。
-     * 移除缺项或设置能确认相同的原始定义返回 Unchanged。否则设置时新增或整体替换，返回 Changed。
+     * 结构错误或重复操作使整份补丁失败。成功时若任一项新增、替换或移除则返回 Changed；
+     * 空补丁、全部移除缺项或设置能确认相同的原始定义均返回 Unchanged。
      * 按完整标识比较表达方式、可选的完整类型声明和引用目标或字面值的原生类型及内容。
      * 不解析引用，不校验设计值，不继承旧字段或调用合并策略。不能确认相等时保留新定义。
      * 支持原生整数、浮点数、QString、QByteArray（区分 null 与非 null 空值）、TokenId、
@@ -234,12 +287,18 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<PatchChange> apply(ThemeDefinition *target) const;
 
 private:
-    ThemePatch(const TokenId &id, const std::optional<TokenDefinition> &definition) : m_id(id), m_definition(definition)
+    using Operations = std::map<TokenId, std::optional<TokenDefinition>>;
+
+    ThemePatch(const TokenId &id, const std::optional<TokenDefinition> &definition)
+        : m_operations(Result<Operations>::success({{id, definition}}))
     {
     }
 
-    TokenId m_id;
-    std::optional<TokenDefinition> m_definition;
+    static ThemePatch invalidToken(const QString &id, const Result<TokenId> &parsed);
+
+    explicit ThemePatch(const Result<Operations> &operations) : m_operations(operations) {}
+
+    Result<Operations> m_operations;
 };
 
 /** 组合后实际采用的只读定义，保留原始表达，不代表已通过解析和契约校验。 */
