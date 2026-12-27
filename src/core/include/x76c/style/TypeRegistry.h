@@ -94,15 +94,18 @@ class DesignType final
 {
 public:
     /**
-     * 创建独立的自定义定义，不自动注册。空回调报告 TypeDiagnostics::invalidDefinition()。
+     * 创建独立的自定义定义，不自动注册。parse 或 equal 为空时报告 TypeDiagnostics::invalidDefinition()。
      * parse 借用 Input，须校验并返回完整、可复制的 Value 或失败诊断；equal 只比较同一定义的值。
-     * 两者须支持独立及共享只读输入的并发调用；回调异常原样传播，不代替可预期失败。
+     * merge 可省略或传空，表示整体替换；否则按下层、上层顺序借用输入，返回可独立使用的原始输入或失败诊断。
+     * 所有回调须支持独立及共享只读输入的并发调用；回调异常原样传播，不代替可预期失败。
      * 定义持有回调。提供者须保证捕获的依赖有效、值及嵌套数据稳定，支持并发读取和任意线程清理。
      */
     template <typename Input, typename Value>
-    [[nodiscard]] static Result<DesignType> custom(const TypeId &id,
-                                                   std::function<Result<Value>(const Input &)> parse,
-                                                   std::function<bool(const Value &, const Value &)> equal);
+    [[nodiscard]] static Result<DesignType> custom(
+        const TypeId &id,
+        std::function<Result<Value>(const Input &)> parse,
+        std::function<bool(const Value &, const Value &)> equal,
+        std::function<Result<Input>(const Input &, const Input &)> merge = {});
 
     /** 复制或移动共享同一定义，源定义仍可用。 */
     DesignType(const DesignType &) = default;
@@ -120,6 +123,16 @@ public:
     {
         return m_kind == other.m_kind && m_custom == other.m_custom;
     }
+
+    /** 是否显式提供专用合并策略。内置类型均返回 false。 */
+    [[nodiscard]] bool hasMergePolicy() const noexcept;
+
+    /**
+     * 同步组合两份可复制的原始输入。调用者须确认两份字面值均显式声明此定义，不能仅凭名称或 Input 判断身份。
+     * 内置定义或 Input 不匹配时报 TypeDiagnostics::invalidInput()。无专用策略时只复制 upper；
+     * 有策略时原样返回其结果及诊断，不回退。此处不解析，取得设计值仍须调用 parseCustom()。
+     */
+    template <typename Input> [[nodiscard]] Result<Input> mergeCustom(const Input &lower, const Input &upper) const;
 
     /** 按自定义规则同步解析。保留主因和附加诊断；输入类型不符或定义为内置时报告 TypeDiagnostics::invalidInput()。 */
     template <typename Input> [[nodiscard]] Result<DesignValue> parseCustom(const Input &input) const;
@@ -255,7 +268,13 @@ struct DesignType::Operations
     template <typename Input> using Parser = std::function<Result<DesignValue>(const DesignType &, const Input &)>;
     std::any m_parser;
     std::function<bool(const std::any &, const std::any &)> m_equal;
+    std::any m_merge;
 };
+
+inline bool DesignType::hasMergePolicy() const noexcept
+{
+    return m_custom && m_custom->m_merge.has_value();
+}
 
 inline bool DesignValue::operator==(const DesignValue &other) const
 {
@@ -277,7 +296,8 @@ inline bool DesignValue::operator==(const DesignValue &other) const
 template <typename Input, typename Value>
 Result<DesignType> DesignType::custom(const TypeId &id,
                                       std::function<Result<Value>(const Input &)> parse,
-                                      std::function<bool(const Value &, const Value &)> equal)
+                                      std::function<bool(const Value &, const Value &)> equal,
+                                      std::function<Result<Input>(const Input &, const Input &)> merge)
 {
     if (!parse || !equal)
     {
@@ -299,8 +319,35 @@ Result<DesignType> DesignType::custom(const TypeId &id,
     };
     Operations operations{std::move(parser),
                           [equal = std::move(equal)](const std::any &left, const std::any &right)
-                          { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); }};
+                          { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); },
+                          {}};
+    if (merge)
+    {
+        operations.m_merge = std::move(merge);
+    }
     return Result<DesignType>::success(DesignType(id, std::make_shared<const Operations>(std::move(operations))));
+}
+
+template <typename Input> Result<Input> DesignType::mergeCustom(const Input &lower, const Input &upper) const
+{
+    // 策略可能重入替换定义，保留原实现直到返回或异常展开结束。
+    const std::shared_ptr<const Operations> operations = m_custom;
+    if (operations)
+    {
+        using Merge = std::function<Result<Input>(const Input &, const Input &)>;
+        if (const Merge *merge = std::any_cast<Merge>(&operations->m_merge))
+        {
+            return (*merge)(lower, upper);
+        }
+        if (!operations->m_merge.has_value() && std::any_cast<Operations::Parser<Input>>(&operations->m_parser))
+        {
+            return Result<Input>::success(upper);
+        }
+    }
+    return Result<Input>::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
+                                                     DiagnosticSeverity::Error,
+                                                     QStringLiteral("Unexpected custom input type."))
+                                      .value());
 }
 
 template <typename Input> Result<DesignValue> DesignType::parseCustom(const Input &input) const

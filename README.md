@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)。主题处理仍是后续工作。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)并[声明专用合并策略](#组合自定义类型的原始输入)。主题处理仍是后续工作。
 
 ## 创建第一个 Token 标识
 
@@ -124,6 +124,17 @@ if (id.hasValue())
 同一构建器中，即使再次提交同一定义，`registerType()` 也会拒绝并保留原定义。自定义类型不能占用内置标识。可从 `TypeDiagnostics::duplicateId()` 对应的[诊断参数](docs/design/diagnostics.md#设计类型注册冲突)取得冲突的两个字段，随后继续注册其他类型。要让两份表中的值可互读和比较，请把同一个 `DesignType` 分别交给两个构建器；用相同的名称、C++ 类型和回调重新调用 `custom()` 会创建独立身份。
 
 回调须可安全并发调用，交付的值不能借用临时输入或依赖 GUI 资源。见[线程安全与依赖生命周期](docs/architecture/token-system.md#设计类型的线程安全契约)和[独立验收](docs/validation/build.md#自定义设计类型的独立验收)。
+
+### 组合自定义类型的原始输入
+
+三参数 `custom()` 默认整体替换。要让材质支持部分更新，可在创建定义时显式传入第四个回调：
+
+```cpp
+const Result<DesignType> definition = DesignType::custom<AcrylicInput, AcrylicMaterial>(
+    acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic);
+```
+
+用 `type.hasMergePolicy()` 查询是否声明了专用策略。调用者确认两个字面值均显式声明了同一定义后，用 `const Result<AcrylicInput> merged = type.mergeCustom(lower, upper);` 组合原始输入。示例中，只提供新半径时，`mergeAcrylic` 保留下层染色和噪声强度；默认替换则只得到半径。合并失败要保留策略诊断，不能改用上层。成功后仍须调用 `type.parseCustom(merged.value())` 校验完整值，默认替换留下的单个半径会在这一步被拒绝。见[策略边界](docs/architecture/token-system.md#专用合并策略)与[独立验收](docs/validation/build.md#自定义类型合并的独立验收)。
 
 ## 提交一条诊断的参数
 

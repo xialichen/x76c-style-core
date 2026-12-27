@@ -46,6 +46,22 @@ inline Result<AcrylicMaterial> parseAcrylic(const AcrylicInput &input)
     return Result<AcrylicMaterial>::success({*input.m_radius, *input.m_tint, *input.m_noise});
 }
 
+inline Result<AcrylicInput> mergeAcrylic(const AcrylicInput &lower, const AcrylicInput &upper)
+{
+    const AcrylicInput merged{upper.m_radius ? upper.m_radius : lower.m_radius,
+                              upper.m_tint ? upper.m_tint : lower.m_tint,
+                              upper.m_noise ? upper.m_noise : lower.m_noise};
+    if (!merged.m_radius || !merged.m_tint || !merged.m_noise)
+    {
+        return Result<AcrylicInput>::failure(acrylicError(QStringLiteral("MissingField")));
+    }
+    if (merged.m_radius->pixels() < 0)
+    {
+        return Result<AcrylicInput>::failure(acrylicError(QStringLiteral("NegativeRadius")));
+    }
+    return Result<AcrylicInput>::success(merged);
+}
+
 inline bool equalAcrylic(const AcrylicMaterial &left, const AcrylicMaterial &right)
 {
     return left.m_radius == right.m_radius && left.m_tint == right.m_tint && left.m_noise == right.m_noise;
