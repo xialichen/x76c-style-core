@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -230,6 +231,17 @@ void editUnknownMaterial()
     }
 }
 
+QJsonValue firstMaterialSample(const ThemeDefinition &theme)
+{
+    const std::optional<TokenDefinition> material = theme.find(MATERIAL);
+    CHECK(material.has_value());
+    const std::optional<QJsonObject> fields = material->literalValue<QJsonObject>();
+    CHECK(fields.has_value());
+    const QJsonArray samples = fields->value(QStringLiteral("samples")).toArray();
+    CHECK(!samples.isEmpty());
+    return samples.at(0);
+}
+
 void editJsonSamples()
 {
     ThemeLayer layer = valid(ThemeLayer::create({}));
@@ -237,7 +249,7 @@ void editJsonSamples()
     const auto replace = [&layer, &key](const QJsonArray &samples)
     {
         replaceAndRepeat(layer, MATERIAL, tests::acrylicId(), QJsonObject{{key, samples}});
-        return layer.find(MATERIAL).value().literalValue<QJsonObject>()->value(key).toArray().at(0);
+        return firstMaterialSample(layer);
     };
     CHECK(replace({true}).isBool());
     CHECK(replace({true, 2}).isBool());
@@ -260,7 +272,7 @@ void cannotConfirmNestedNaN()
     const ThemePatch patch = ThemePatch::set(MATERIAL, TokenDefinition::literal(fields, tests::acrylicId()));
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
     CHECK(valid(patch.apply(&base)) == PatchChange::Changed);
-    CHECK(std::isnan(base.find(MATERIAL).value().literalValue<QJsonObject>()->value(key).toArray().at(0).toDouble()));
+    CHECK(std::isnan(firstMaterialSample(base).toDouble()));
 }
 
 struct UnreliableInput
