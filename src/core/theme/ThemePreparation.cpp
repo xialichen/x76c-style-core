@@ -1,6 +1,7 @@
 #include <x76c/style/ThemePreparation.h>
 
 #include <map>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -245,6 +246,25 @@ struct ThemePreparation::Resolution
             }
         }
         rejectValue(link.m_item);
+        // 解析失败不等于缺少定义，只有直接指向未定义项的边才是断点。
+        if (m_blockedByMissingTarget.count(link.m_target) != 0)
+        {
+            m_blockedByMissingTarget.insert(id);
+            return;
+        }
+        if (m_definition.entries().count(link.m_target) == 0)
+        {
+            m_blockedByMissingTarget.insert(id);
+            const DiagnosticArgumentsCreationResult arguments =
+                DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
+                                             {QStringLiteral("referenceTarget"), link.m_target.toString()}});
+            m_reports.append(Diagnostic::create(ThemeDiagnostics::missingReferenceTarget(),
+                                                DiagnosticSeverity::Error,
+                                                QStringLiteral("Reference target has no definition."),
+                                                *arguments.valueOrNull())
+                                 .value());
+            return;
+        }
         m_reports.append(tokenReport(
             ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
     }
@@ -276,11 +296,11 @@ struct ThemePreparation::Resolution
         }
     }
 
-    void checkCallerRequirements(const EffectiveThemeDefinition &definition)
+    void checkCallerRequirements()
     {
         for (const TokenId &id : m_options.m_requiredTokens)
         {
-            if (definition.entries().count(id) == 0)
+            if (m_definition.entries().count(id) == 0)
             {
                 m_complete = false;
                 m_reports.append(tokenReport(
@@ -289,11 +309,13 @@ struct ThemePreparation::Resolution
         }
     }
 
+    const EffectiveThemeDefinition &m_definition;
     const TypeRegistry &m_registry;
     const ThemePreparationOptions &m_options;
     QVector<Diagnostic> &m_reports;
     ThemeSnapshot::Values m_values{};
     References m_references{};
+    std::set<TokenId> m_blockedByMissingTarget{};
     bool m_complete = true;
     bool m_contractBlocked = false;
     bool m_contractViolated = false;
@@ -316,13 +338,13 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
     }
 
     result.m_definition = composed.value();
-    Resolution resolution{registry, options, result.m_diagnostics};
+    Resolution resolution{composed.value(), registry, options, result.m_diagnostics};
     for (const auto &[id, token] : composed.value().entries())
     {
         resolution.resolve(id, token);
     }
     resolution.resolveReferences();
-    resolution.checkCallerRequirements(composed.value());
+    resolution.checkCallerRequirements();
     if (options.m_contract)
     {
         if (!checkContract(*options.m_contract, composed.value(), result.m_diagnostics) ||

@@ -782,6 +782,138 @@ void unregisteredTypePreservesLookupReason()
     CHECK(found);
 }
 
+using Breakpoints = std::set<std::pair<QString, QString>>;
+
+Breakpoints missingReferences(const ThemePreparationResult &result)
+{
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    const DiagnosticId missing =
+        DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingReferenceTarget")).value();
+    Breakpoints found;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == missing)
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const DiagnosticArgumentValue *source = report.arguments().find(QStringLiteral("tokenId"));
+            const DiagnosticArgumentValue *target = report.arguments().find(QStringLiteral("referenceTarget"));
+            CHECK(source && source->getIf<QString>() && target && target->getIf<QString>());
+            found.emplace(*source->getIf<QString>(), *target->getIf<QString>());
+        }
+    }
+    return found;
+}
+
+void missingTargetsAreIdentifiedByDirectEdge()
+{
+    const TokenId action = X76C_TOKEN_ID("action.primary");
+    const TokenId brand = X76C_TOKEN_ID("color.brand");
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenId border = X76C_TOKEN_ID("input.border");
+    const ThemeDefinition::Entry broken{action, TokenDefinition::reference(brand)};
+    const Breakpoints shared{{action.toString(), brand.toString()}};
+    CHECK(missingReferences(ThemePreparation::prepareDeclarations({broken})) == shared);
+    const ThemeDefinition::Entry button{background, TokenDefinition::reference(action)};
+    const ThemeDefinition::Entry input{border, TokenDefinition::reference(action)};
+    const ThemePreparationResult indirect = ThemePreparation::prepareDeclarations({broken, button});
+    CHECK(missingReferences(indirect) == shared);
+    CHECK(indirect.definition().value().find(background).value().referenceTarget() == action);
+    CHECK(indirect.definition().value().find(action).value().referenceTarget() == brand);
+    const ThemePreparationResult both = ThemePreparation::prepareDeclarations({input, broken, button});
+    CHECK(missingReferences(both) == shared);
+    const EffectiveThemeDefinition definition = both.definition().value();
+    CHECK(definition.find(background).value().referenceTarget() == action);
+    CHECK(definition.find(border).value().referenceTarget() == action);
+    CHECK(definition.find(action).value().referenceTarget() == brand);
+    CHECK(!definition.find(brand));
+
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const TokenId outline = X76C_TOKEN_ID("color.outline");
+    const ThemeDefinition::Entry first{background, TokenDefinition::reference(primary)};
+    const ThemeDefinition::Entry second{border, TokenDefinition::reference(outline)};
+    const Breakpoints independent{{background.toString(), primary.toString()}, {border.toString(), outline.toString()}};
+    CHECK(missingReferences(ThemePreparation::prepareDeclarations({first, second})) == independent);
+    CHECK(missingReferences(ThemePreparation::prepareDeclarations({second, first})) == independent);
+}
+
+void userLayerBreaksTheSelectedReference()
+{
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenId secondary = X76C_TOKEN_ID("color.secondary");
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())},
+                                 {background, TokenDefinition::reference(ACCENT)}});
+    const Result<ThemeLayer> brand =
+        ThemeLayer::create({{ACCENT, TokenDefinition::literal(QStringLiteral("#800080"), colorType())}});
+    const Result<ThemeLayer> user = ThemeLayer::create({{background, TokenDefinition::reference(secondary)}});
+    const ThemePreparationResult result = ThemePreparation::prepare(base.value(), {brand.value(), user.value()});
+    const Breakpoints expected{{background.toString(), secondary.toString()}};
+    CHECK(missingReferences(result) == expected);
+    const EffectiveThemeDefinition definition = result.definition().value();
+    CHECK(definition.find(ACCENT).value().literalValue<QString>() == QStringLiteral("#800080"));
+    CHECK(definition.find(background).value().referenceTarget() == secondary);
+    CHECK(base.value().find(background).value().referenceTarget() == ACCENT);
+    bool located = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> details =
+            ThemeDiagnostics::missingReferenceTargetDetails(report);
+        if (report.id() == ThemeDiagnostics::missingReferenceTarget())
+        {
+            CHECK(details && details->m_tokenId == background && details->m_referenceTarget == secondary);
+            located = true;
+        }
+    }
+    CHECK(located);
+}
+
+void missingTargetDetailsRejectDamagedReports()
+{
+    using namespace ThemeDiagnostics;
+    const DiagnosticId id = missingReferenceTarget();
+    const DiagnosticId foreign = DiagnosticId::create(QStringLiteral("other"), id.code()).value();
+    const QVector<DiagnosticArgumentEntry> fields{{QStringLiteral("tokenId"), QStringLiteral("action.primary")},
+                                                  {QStringLiteral("referenceTarget"), QStringLiteral("color.brand")}};
+    CHECK(!missingReferenceTargetDetails(diagnosticWith(foreign, fields)));
+    CHECK(!missingReferenceTargetDetails(diagnosticWith(missingRequiredToken(), fields)));
+    for (int index = 0; index < 2; ++index)
+    {
+        QVector<DiagnosticArgumentEntry> damaged = fields;
+        damaged.removeAt(index);
+        CHECK(!missingReferenceTargetDetails(diagnosticWith(id, damaged)));
+        damaged.append({fields.at(index).name(), true});
+        CHECK(!missingReferenceTargetDetails(diagnosticWith(id, damaged)));
+        damaged.last() = {fields.at(index).name(), QStringLiteral("bad id")};
+        CHECK(!missingReferenceTargetDetails(diagnosticWith(id, damaged)));
+    }
+    CHECK(!missingReferenceTargetDetails(diagnosticWith(
+        id, {{QStringLiteral("tokenId"), ACCENT.toString()}, {QStringLiteral("referenceTarget"), ACCENT.toString()}})));
+}
+
+void onlyUndefinedTargetsBreakReferences()
+{
+    const TokenId missing = X76C_TOKEN_ID("missing");
+    const TokenId middle = X76C_TOKEN_ID("middle");
+    const TokenId cycle = X76C_TOKEN_ID("cycle");
+    const TokenId unknown = X76C_TOKEN_ID("unknown");
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{middle, TokenDefinition::reference(missing)},
+         {X76C_TOKEN_ID("first"), TokenDefinition::reference(middle)},
+         {X76C_TOKEN_ID("second"), TokenDefinition::reference(middle)},
+         {cycle, TokenDefinition::reference(cycle)},
+         {unknown, TokenDefinition::literal(8, tests::acrylicId())},
+         {X76C_TOKEN_ID("alias"), TokenDefinition::reference(unknown)},
+         {ACCENT, TokenDefinition::literal(8)},
+         {X76C_TOKEN_ID("typed"), TokenDefinition::reference(ACCENT, colorType())}});
+    const Breakpoints expected{{middle.toString(), missing.toString()}};
+    CHECK(missingReferences(result) == expected);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<TokenId> unsupported = ThemeDiagnostics::unsupportedExpressionDetails(report);
+        CHECK(unsupported != middle && unsupported != X76C_TOKEN_ID("first") && unsupported != X76C_TOKEN_ID("second"));
+    }
+}
+
 void unresolvedChainsDoNotPublishPartialValues()
 {
     const TokenId first = X76C_TOKEN_ID("button.radius");
@@ -868,6 +1000,10 @@ int main()
     optionalMaterialMustParseOnceRegistered();
     requirementDetailsRejectDamagedReports();
     unregisteredTypePreservesLookupReason();
+    missingTargetsAreIdentifiedByDirectEdge();
+    userLayerBreaksTheSelectedReference();
+    missingTargetDetailsRejectDamagedReports();
+    onlyUndefinedTargetsBreakReferences();
     unresolvedChainsDoNotPublishPartialValues();
     unsupportedExpressionsNeverBecomeNativeValues();
 }

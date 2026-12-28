@@ -17,3 +17,4 @@
 | [#40](https://github.com/xialichen/x76c-style-core/issues/40) 分别判断 Token 契约兼容性与本次使用要求 | 46 | 45 | 通过 | 13 |
 | [#41](https://github.com/xialichen/x76c-style-core/issues/41) 按契约处理额外 Token 与名称约束 | 46 | 45 | 通过 | 13 |
 | [#42](https://github.com/xialichen/x76c-style-core/issues/42) 解析直接及多级引用并保留目标的实际值类型 | 46 | 45 | 通过 | 13 |
+| [#43](https://github.com/xialichen/x76c-style-core/issues/43) 定位缺失引用目标及受影响的引用路径 | 46 | 45 | 通过 | 13 |

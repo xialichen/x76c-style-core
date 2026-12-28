@@ -149,6 +149,12 @@ namespace x76c::style::TokenDiagnostics {
 - `ThemeDiagnostics::tokenSegmentLimitExceeded()`（`TokenSegmentLimitExceeded`，`Error`）：必需 `tokenId`（`QString`）为超限的完整 Token 标识，必需 `maxSegments`（`quint64`）为契约允许的分段数上限（含）。`tokenSegmentLimitExceededDetails()` 仅在标识合法且分段数确实超限时返回标识和上限。
 - `ThemeDiagnostics::contractTypeConflict()`（`ContractTypeConflict`，`Error`）：五个必需参数均为 `QString`。`tokenId` 为完整 Token 标识；`declaredNamespace`、`declaredLocalName` 为有效定义显式声明的类型命名空间和局部名称；`expectedNamespace`、`expectedLocalName` 为契约要求的类型命名空间和局部名称。`contractTypeConflictDetails()` 返回两份不同的 `TypeId` 及对应的 `TokenId`，不把同一类型读成冲突。
 
+## 缺失引用目标
+
+`ThemeDiagnostics::missingReferenceTarget()`（域 `x76c.style.theme`，码 `MissingReferenceTarget`，严重程度 `Error`）表示组合完成后，直接引用目标在有效定义中不存在。两个必需参数均为 `QString`：`tokenId` 为直接引用方的完整 Token 标识，`referenceTarget` 为缺失目标的完整 Token 标识。已定义但无法解析的项不算缺失。
+
+`ThemeDiagnostics::missingReferenceTargetDetails()` 按值返回这两个 `TokenId`。域或码不符、参数缺失、类型或标识语法错误、两个标识相同时均返回空。共享断点的上游路径由本次有效定义中的直接引用关系区分，不要求逐条路径重复报告。
+
 ## 准备阶段不支持的表达式
 
 `ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。

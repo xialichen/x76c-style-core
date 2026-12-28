@@ -287,7 +287,9 @@ if (result.succeeded())
 
 直接和多级引用都跟随本次选层后的目标。例如 `button.radius → spacing.small`，目标声明为 `Dimension` 且值为 `8` 时，两项都能按尺寸读取；若上层把目标替换为未声明的整数 `8`，且两项均无类型要求，则两项都只能按原生整数读取。旧快照不变，`definition()` 仍保留直接引用。引用方的类型要求只检查目标的实际类型，不会把整数重新解析成尺寸。
 
-目标缺失、成环、类型不符或依赖不可用值的引用目前会阻止快照生成，尚未细分的引用错误报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
+目标缺失时准备失败，保留有效定义，不交付部分快照。用 `ThemeDiagnostics::missingReferenceTargetDetails(report)` 读取[直接断点](docs/design/diagnostics.md#缺失引用目标)。例如 `button.background` 和 `input.border` 都引用 `action.primary`，后者引用未定义的 `color.brand`。诊断中的 `m_tokenId` 是 `action.primary`，`m_referenceTarget` 是 `color.brand`。从两个起点分别在本次 `definition()` 中用 `find()` 查找定义、用 `referenceTarget()` 沿直接引用追溯，即可还原各自的路径。不同断点可能使用相同诊断标识，不能只按标识去重。
+
+成环、类型不符或依赖不可用值的引用目前也会阻止快照生成，尚未细分的引用错误报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
 
 ### 区分契约与本次要求
 
