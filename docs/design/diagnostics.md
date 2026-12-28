@@ -132,7 +132,7 @@ namespace x76c::style::TokenDiagnostics {
 
 ## 完整设计值解析失败
 
-组合完成后，准备操作保留 `DesignType::parseLiteral()` 的全部原诊断。完整解析失败时，为显式失败主因（不论严重程度）及其他每条 `Error` 分别补充 `ThemeDiagnostics::invalidDesignValue()`（域 `x76c.style.theme`，码 `InvalidDesignValue`，严重程度 `Error`），不将合并后的问题归于某一输入层。定位诊断的参数契约：
+组合完成后，准备操作保留 `DesignType::parseLiteral()` 的全部原诊断。完整解析失败时，为显式失败主因（不论严重程度）及其他每条 `Error` 分别补充 `ThemeDiagnostics::invalidDesignValue()`（域 `x76c.style.theme`，码 `InvalidDesignValue`，严重程度 `Error`），不将合并后的问题归于某一输入层。`ThemeDiagnostics::invalidDesignValueDetails()` 校验标识和参数，返回位置、主因标记及还原名称的原始参数；不匹配时返回空。定位诊断的参数契约：
 
 - 必需 `tokenId`、`namespace`、`localName`（`QString`）：有效定义中的完整 Token 标识、设计类型命名空间及局部名称。
 - 必需 `causeDomain`、`causeCode`（`QString`）：原诊断的域及码；必需 `primary`（`bool`）：是否为显式失败主因。
