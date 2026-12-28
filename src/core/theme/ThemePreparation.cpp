@@ -1,5 +1,6 @@
 #include <x76c/style/ThemePreparation.h>
 
+#include <cstddef>
 #include <map>
 #include <set>
 #include <utility>
@@ -225,15 +226,21 @@ struct ThemePreparation::Resolution
                 path.push_back(m_references.extract(next));
                 next = m_references.find(path.back().mapped().m_target);
             }
+            // 末端目标只有回到本链时才成环；从被指回的成员起，后缀上的每条边都属于该环。
+            std::size_t cycleStart = 0;
+            while (cycleStart < path.size() && path[cycleStart].key() != path.back().mapped().m_target)
+            {
+                ++cycleStart;
+            }
             while (!path.empty())
             {
-                resolveReference(path.back().key(), path.back().mapped());
+                resolveReference(path.back().key(), path.back().mapped(), path.size() > cycleStart);
                 path.pop_back();
             }
         }
     }
 
-    void resolveReference(const TokenId &id, const Reference &link)
+    void resolveReference(const TokenId &id, const Reference &link, bool cycle)
     {
         const ThemeSnapshot::Values::const_iterator target = m_values.find(link.m_target);
         if (target != m_values.end())
@@ -246,21 +253,23 @@ struct ThemePreparation::Resolution
             }
         }
         rejectValue(link.m_item);
-        // 解析失败不等于缺少定义，只有直接指向未定义项的边才是断点。
-        if (m_blockedByMissingTarget.count(link.m_target) != 0)
+        // 外部引用方只传播阻塞状态；环内各边即使目标已被标记也要分别报告。
+        if (!cycle && m_blockedReferences.count(link.m_target) != 0)
         {
-            m_blockedByMissingTarget.insert(id);
+            m_blockedReferences.insert(id);
             return;
         }
-        if (m_definition.entries().count(link.m_target) == 0)
+        if (cycle || m_definition.entries().count(link.m_target) == 0)
         {
-            m_blockedByMissingTarget.insert(id);
+            m_blockedReferences.insert(id);
             const DiagnosticArgumentsCreationResult arguments =
                 DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
                                              {QStringLiteral("referenceTarget"), link.m_target.toString()}});
-            m_reports.append(Diagnostic::create(ThemeDiagnostics::missingReferenceTarget(),
+            m_reports.append(Diagnostic::create(cycle ? ThemeDiagnostics::referenceCycle()
+                                                      : ThemeDiagnostics::missingReferenceTarget(),
                                                 DiagnosticSeverity::Error,
-                                                QStringLiteral("Reference target has no definition."),
+                                                cycle ? QStringLiteral("Reference forms a cycle.")
+                                                      : QStringLiteral("Reference target has no definition."),
                                                 *arguments.valueOrNull())
                                  .value());
             return;
@@ -315,7 +324,7 @@ struct ThemePreparation::Resolution
     QVector<Diagnostic> &m_reports;
     ThemeSnapshot::Values m_values{};
     References m_references{};
-    std::set<TokenId> m_blockedByMissingTarget{};
+    std::set<TokenId> m_blockedReferences{};
     bool m_complete = true;
     bool m_contractBlocked = false;
     bool m_contractViolated = false;

@@ -914,6 +914,139 @@ void onlyUndefinedTargetsBreakReferences()
     }
 }
 
+Breakpoints cycleEdges(const ThemePreparationResult &result)
+{
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    const DiagnosticId cycle =
+        DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceCycle")).value();
+    CHECK(ThemeDiagnostics::referenceCycle() == cycle);
+    Breakpoints edges;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<ThemeDiagnostics::ReferenceCycleDetails> edge =
+            ThemeDiagnostics::referenceCycleDetails(report);
+        CHECK(edge.has_value() == (report.id() == cycle));
+        if (edge)
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const DiagnosticArgumentValue *source = report.arguments().find(QStringLiteral("tokenId"));
+            const DiagnosticArgumentValue *target = report.arguments().find(QStringLiteral("referenceTarget"));
+            CHECK(source && source->getIf<QString>() && target && target->getIf<QString>());
+            CHECK(edge->m_tokenId.toString() == *source->getIf<QString>());
+            CHECK(edge->m_referenceTarget.toString() == *target->getIf<QString>());
+            edges.emplace(edge->m_tokenId.toString(), edge->m_referenceTarget.toString());
+        }
+    }
+    return edges;
+}
+
+void selfReferenceIsASingleMemberCycle()
+{
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{ACCENT, TokenDefinition::reference(ACCENT)}, {X76C_TOKEN_ID("usable"), TokenDefinition::literal(8)}});
+    const Breakpoints expected{{ACCENT.toString(), ACCENT.toString()}};
+    CHECK(cycleEdges(result) == expected);
+    CHECK(missingReferences(result).empty());
+    CHECK(result.definition().value().find(ACCENT).value().referenceTarget() == ACCENT);
+}
+
+void mutualReferencesSurviveDeclarationReordering()
+{
+    const TokenId action = X76C_TOKEN_ID("action.primary");
+    const TokenId brand = X76C_TOKEN_ID("color.brand");
+    const ThemeDefinition::Entry first{action, TokenDefinition::reference(brand)};
+    const ThemeDefinition::Entry second{brand, TokenDefinition::reference(action)};
+    const Breakpoints expected{{action.toString(), brand.toString()}, {brand.toString(), action.toString()}};
+    CHECK(cycleEdges(ThemePreparation::prepareDeclarations({first, second})) == expected);
+    CHECK(cycleEdges(ThemePreparation::prepareDeclarations({second, first})) == expected);
+}
+
+void externalReferencesLeadToButDoNotJoinTheCycle()
+{
+    const TokenId action = X76C_TOKEN_ID("action.primary");
+    const TokenId brand = X76C_TOKEN_ID("color.brand");
+    const TokenId button = X76C_TOKEN_ID("button.background");
+    const TokenId alias = X76C_TOKEN_ID("alias");
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{button, TokenDefinition::reference(action)},
+                                               {action, TokenDefinition::reference(brand)},
+                                               {brand, TokenDefinition::reference(action)},
+                                               {alias, TokenDefinition::reference(button)}});
+    const Breakpoints expected{{action.toString(), brand.toString()}, {brand.toString(), action.toString()}};
+    CHECK(cycleEdges(result) == expected);
+    CHECK(missingReferences(result).empty());
+    const EffectiveThemeDefinition definition = result.definition().value();
+    CHECK(definition.find(alias).value().referenceTarget() == button);
+    CHECK(definition.find(button).value().referenceTarget() == action);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(!ThemeDiagnostics::unsupportedExpressionDetails(report));
+    }
+}
+
+void cycleDetailsRequireTheCompleteIdentityAndBothTokens()
+{
+    using namespace ThemeDiagnostics;
+    const DiagnosticId id = referenceCycle();
+    const DiagnosticId foreign = DiagnosticId::create(QStringLiteral("other"), id.code()).value();
+    const QVector<DiagnosticArgumentEntry> fields{{QStringLiteral("tokenId"), ACCENT.toString()},
+                                                  {QStringLiteral("referenceTarget"), ACCENT.toString()}};
+    const std::optional<ReferenceCycleDetails> self = referenceCycleDetails(diagnosticWith(id, fields));
+    CHECK(self && self->m_tokenId == ACCENT && self->m_referenceTarget == ACCENT);
+    CHECK(!referenceCycleDetails(diagnosticWith(foreign, fields)));
+    CHECK(!referenceCycleDetails(diagnosticWith(missingReferenceTarget(), fields)));
+    for (int index = 0; index < 2; ++index)
+    {
+        QVector<DiagnosticArgumentEntry> damaged = fields;
+        damaged.removeAt(index);
+        CHECK(!referenceCycleDetails(diagnosticWith(id, damaged)));
+        damaged.append({fields.at(index).name(), true});
+        CHECK(!referenceCycleDetails(diagnosticWith(id, damaged)));
+        damaged.last() = {fields.at(index).name(), QStringLiteral("bad id")};
+        CHECK(!referenceCycleDetails(diagnosticWith(id, damaged)));
+    }
+}
+
+void selectedLayerClosesTheCycle()
+{
+    const TokenId a = X76C_TOKEN_ID("a");
+    const TokenId b = X76C_TOKEN_ID("b");
+    const Result<ThemeDefinition> base = ThemeDefinition::create(
+        {{a, TokenDefinition::reference(b)}, {b, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())}});
+    const Result<ThemeLayer> layer = ThemeLayer::create({{b, TokenDefinition::reference(a)}});
+    const ThemePreparationResult result = ThemePreparation::prepare(base.value(), {layer.value()});
+    const Breakpoints expected{{a.toString(), b.toString()}, {b.toString(), a.toString()}};
+    CHECK(cycleEdges(result) == expected);
+    const EffectiveThemeDefinition definition = result.definition().value();
+    CHECK(definition.find(a).value().referenceTarget() == b);
+    CHECK(definition.find(b).value().referenceTarget() == a);
+    CHECK(base.value().find(b).value().literalValue<QString>() == QStringLiteral("#0000ff"));
+    CHECK(ThemePreparation::prepare(base.value(), {}).succeeded());
+}
+
+void independentCyclesExcludeTheIncomingPath()
+{
+    const TokenId first = X76C_TOKEN_ID("ring.first");
+    const TokenId second = X76C_TOKEN_ID("ring.second");
+    const TokenId third = X76C_TOKEN_ID("ring.third");
+    const TokenId broken = X76C_TOKEN_ID("broken");
+    const TokenId missing = X76C_TOKEN_ID("missing");
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{X76C_TOKEN_ID("alias"), TokenDefinition::reference(second)},
+                                               {first, TokenDefinition::reference(second)},
+                                               {second, TokenDefinition::reference(third)},
+                                               {third, TokenDefinition::reference(first)},
+                                               {ACCENT, TokenDefinition::reference(ACCENT)},
+                                               {broken, TokenDefinition::reference(missing)}});
+    const Breakpoints cycles{{first.toString(), second.toString()},
+                             {second.toString(), third.toString()},
+                             {third.toString(), first.toString()},
+                             {ACCENT.toString(), ACCENT.toString()}};
+    const Breakpoints absent{{broken.toString(), missing.toString()}};
+    CHECK(cycleEdges(result) == cycles);
+    CHECK(missingReferences(result) == absent);
+}
+
 void unresolvedChainsDoNotPublishPartialValues()
 {
     const TokenId first = X76C_TOKEN_ID("button.radius");
@@ -1004,6 +1137,12 @@ int main()
     userLayerBreaksTheSelectedReference();
     missingTargetDetailsRejectDamagedReports();
     onlyUndefinedTargetsBreakReferences();
+    independentCyclesExcludeTheIncomingPath();
+    selectedLayerClosesTheCycle();
+    selfReferenceIsASingleMemberCycle();
+    mutualReferencesSurviveDeclarationReordering();
+    externalReferencesLeadToButDoNotJoinTheCycle();
+    cycleDetailsRequireTheCompleteIdentityAndBothTokens();
     unresolvedChainsDoNotPublishPartialValues();
     unsupportedExpressionsNeverBecomeNativeValues();
 }

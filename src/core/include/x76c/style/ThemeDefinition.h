@@ -194,6 +194,20 @@ struct MissingReferenceTargetDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<MissingReferenceTargetDetails> missingReferenceTargetDetails(
     const Diagnostic &report);
 
+/** @brief 有效定义中的循环引用。必需参数 tokenId、referenceTarget（QString）分别为环内引用方和直接目标的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId referenceCycle();
+
+/** @brief 一条环内直接引用。两个标识相同表示自引用，指向环的外部项不是成员。 */
+struct ReferenceCycleDetails
+{
+    TokenId m_tokenId;         ///< 循环成员。
+    TokenId m_referenceTarget; ///< 该成员在环内的直接引用目标。
+};
+
+/** @brief 按值读取环内引用；完整诊断标识不符或任一必需参数缺失、类型或语法错误时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ReferenceCycleDetails> referenceCycleDetails(
+    const Diagnostic &report);
+
 /** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 

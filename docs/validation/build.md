@@ -397,6 +397,13 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - PREP-07：用户层改引缺失的 `color.secondary`，有效定义仍保留品牌层紫色和用户层引用。
 - PREP-12：交换声明顺序，两次都定位 `button.background → color.primary` 和 `input.border → color.outline`。另验损坏参数、自引用、未知类型和类型不符的区分。
 
+[#44](https://github.com/xialichen/x76c-style-core/issues/44) 复用 `ThemePreparation.Native`。对照[引用链](scenarios.md#引用链与不可用依赖)和[阶段产物](scenarios.md#主题准备的阶段产物)，按环内直接引用集合检查，不约定诊断顺序：
+
+- REF-13：`accent` 自引用是单项循环，不是目标缺失；即使另有可用项也失败。另验详情读取及损坏参数拒绝。
+- REF-14：交换 `action.primary` 和 `color.brand` 的声明顺序，仍能读出相同的两条互引关系。
+- REF-15：从有效定义追溯 `button.background → action.primary`，前者不在环内。另验三项环、自引用与缺失目标共存。
+- PREP-08：上层将颜色 `b` 改为引用 `a` 后失败，保留 `a → b` 和 `b → a` 两条定义，诊断指出循环，无快照。
+
 ### Token 契约与本次要求
 
 [施工工单 #40](https://github.com/xialichen/x76c-style-core/issues/40) 的[独立宿主](../../tests/core/TokenContractTest.cpp)只使用核心公开接口，不需要应用对象、Widgets、运行时或文件。

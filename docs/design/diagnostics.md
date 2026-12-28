@@ -155,6 +155,12 @@ namespace x76c::style::TokenDiagnostics {
 
 `ThemeDiagnostics::missingReferenceTargetDetails()` 按值返回这两个 `TokenId`。域或码不符、参数缺失、类型或标识语法错误、两个标识相同时均返回空。共享断点的上游路径由本次有效定义中的直接引用关系区分，不要求逐条路径重复报告。
 
+## 循环引用
+
+`ThemeDiagnostics::referenceCycle()`（域 `x76c.style.theme`，码 `ReferenceCycle`，严重程度 `Error`）标出有效定义中循环的每条直接引用。两个必需参数均为 `QString`：`tokenId` 是循环成员的完整 Token 标识，`referenceTarget` 是它在环内直接引用的完整 Token 标识。两者相同表示自引用。
+
+`ThemeDiagnostics::referenceCycleDetails()` 按值返回这两个 `TokenId`。域或码不符、任一必需参数缺失、类型或标识语法错误时返回空。按直接目标连接各边即可区分不同的环，不依赖诊断顺序或起点。环外引用方不标为成员，可沿同次有效定义追溯到环。
+
 ## 准备阶段不支持的表达式
 
 `ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。
