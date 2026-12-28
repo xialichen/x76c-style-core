@@ -34,7 +34,7 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
     bool complete = true;
     for (const auto &[id, token] : composed.value().entries())
     {
-        const auto *literal = std::get_if<TokenDefinition::Literal>(&token.m_expression);
+        const TokenDefinition::Literal *literal = token.literalPayload();
         if (!literal || token.declaredType())
         {
             complete = false;
