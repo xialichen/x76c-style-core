@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(ThemePreparationHost LANGUAGES CXX)
+
+option(THEME_PREPARATION_HOST_USE_PACKAGE "Consume the installed StyleCore package" OFF)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+if(THEME_PREPARATION_HOST_USE_PACKAGE)
+    find_package(X76CStyleCore CONFIG REQUIRED)
+    set(testName ThemePreparation.InstalledHost)
+else()
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../.." stylecore)
+    set(testName ThemePreparation.SourceHost)
+endif()
+
+add_executable(ThemePreparationHost main.cpp)
+target_compile_features(ThemePreparationHost PRIVATE cxx_std_17)
+target_link_libraries(ThemePreparationHost PRIVATE X76C::StyleCore)
+if(MSVC)
+    target_compile_options(ThemePreparationHost PRIVATE /utf-8)
+endif()
+
+enable_testing()
+add_test(NAME ${testName} COMMAND ThemePreparationHost)

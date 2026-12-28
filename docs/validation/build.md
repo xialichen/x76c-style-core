@@ -480,6 +480,32 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Contract$' --output
 
 另验单项与分层取交集、空集与无限制、未声明或未分层的目标、声明不能补足缺失定义、自引用及诊断参数损坏。
 
+## 独立主题编辑器宿主
+
+[#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。
+
+从仓库根目录执行。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向按[安装包消费](#tokenid-安装包消费)迁移后的匹配安装前缀。使用干净目录，源码接入时不要加载已安装的 StyleCore。Windows 动态库运行时将 Qt 的 `bin` 加入 `PATH`，安装包接入时再加入迁移前缀的 `bin`。多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。
+
+```sh
+cmake -S tests/integration/ThemePreparationHost -B build/preparation-source -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/preparation-source --target ThemePreparationHost
+(cd build/preparation-source && ctest -V -R '^ThemePreparation\.SourceHost$')
+
+consumer=$(mktemp -d)
+cp -R tests/integration/ThemePreparationHost "$consumer/src"
+cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+    -DTHEME_PREPARATION_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build "$consumer/build" --target ThemePreparationHost
+(cd "$consumer/build" && ctest -V -R '^ThemePreparation\.InstalledHost$')
+```
+
+对照[多处诊断与重试隔离](scenarios.md#多处诊断与重试隔离)，检查 A、B、C 及释放输入后的摘要：
+
+- PREP-19：A 保留背景到 `missing.color` 的直接引用和错误，无快照，兼容性未定。仅修正引用得到兼容的 B，两项均为蓝色，无缺失错误。
+- PREP-20：A、B 均报告 `preview.note` 警告。C 改紫并移除额外项后兼容且无诊断。输入释放后重读三次结果，包括 B 快照中的蓝色和原生额外项。
+- PREP-21：每次准备前后核对基础定义、草稿层、契约和类型查找结果。可选的 `panel.material` 不补值，其自定义类型不自动注册。宿主不选择设计系统。运行时及应用外观另在[路径 B](../roadmap/first-milestone.md#b--保留应用自己的样式)联验。
+
 ## 主题层专用合并的独立验收
 
 [施工工单 #29](https://github.com/xialichen/x76c-style-core/issues/29) 的[独立宿主](../../tests/core/ThemeMergeTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。

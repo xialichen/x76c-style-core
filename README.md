@@ -347,6 +347,16 @@ button.m_allowedTargetLayers = std::set<QString>{roles};
 
 两个集合都可用于单项或分层，所有已设置的限制取交集。未设置不限制，显式空集禁止所有直接目标。限定目标层时，契约未声明或未分层的目标不匹配。契约声明不能替代主题定义。`action.primary` 仍可按自己的许可引用基础色，按钮可间接取得该颜色。按钮跳过它直接引用基础色时，用 [`ThemeDiagnostics::referenceTargetForbiddenDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 读取实际引用方和直接目标。
 
+### 在编辑器中修正草稿并重试
+
+[ThemePreparationHost](tests/integration/ThemePreparationHost/main.cpp) 用 `ThemePatch` 修改同一个草稿层，每次调用 `ThemePreparation::prepare()`，分别保留返回的 `ThemePreparationResult`。契约要求 `accent` 和 `button.background` 都是颜色，额外项只警告。
+
+- A：背景指向 `missing.color`。从 `definition()` 和 `missingReferenceTargetDetails()` 定位断点，用 `extraTokenDetails()` 定位额外项 `preview.note`。没有快照，契约检查未完成（`Undetermined`）。
+- B：只把背景的引用目标改为 `accent`。两项均为蓝色，契约兼容，快照仍含 `preview.note`，警告仍在。
+- C：覆盖 `accent` 为紫色，移除 `preview.note`。两项均为紫色，契约兼容，无诊断。
+
+历史结果由编辑器持有。即使释放输入，仍可读回 A 的原始断点和 B 的蓝色快照。按[源码与迁移安装包运行步骤](docs/validation/build.md#独立主题编辑器宿主)查看每步验证摘要，无需应用对象或 Widgets。
+
 ## 提交一条诊断的参数
 
 扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。
