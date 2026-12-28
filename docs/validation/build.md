@@ -355,7 +355,7 @@ ctest --test-dir build/core -C Debug -R '^(ThemeDefinition[.]Validation|TypeRegi
 
 核对内置类型的输入、单位和精度，材质的局部检查与完整解析、身份、原始数据、诊断、异常和重入，以及独立和共享只读输入的并发解析。组合后的完整校验、引用链恢复与快照生命周期分别随 [PREP-09](scenarios.md#主题准备的阶段产物)、[REF-20～21](scenarios.md#引用链与不可用依赖) 和 [TYPE-15](scenarios.md#类型注册与自定义类型) 联验。
 
-## 字面值主题准备的独立验收
+## 主题准备的独立验收
 
 [施工工单 #37](https://github.com/xialichen/x76c-style-core/issues/37)、[#38](https://github.com/xialichen/x76c-style-core/issues/38) 和 [#39](https://github.com/xialichen/x76c-style-core/issues/39) 的[独立测试](../../tests/core/ThemePreparationTest.cpp)只使用核心公开接口，不创建应用对象，不依赖 Widgets、文件或主题运行时。
 
@@ -381,7 +381,13 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - PREP-04：非必需的未知材质保留完整类型和字段，可定位但不进入快照；改为要求该项则失败。
 - PREP-18：未知材质的负半径不作非法值推断。另验注册后非必需的已知材质完整解析失败，以及诊断参数损坏。
 
-另验层序与选择、原生类型严格匹配、缺值区分、快照独立持有、解析回调重入与异常传播、主因及附加诊断，以及引用不会被当作原生值交付。
+另验层序与选择、原生类型严格匹配、缺值区分、快照独立持有、解析回调重入与异常传播、主因及附加诊断，以及不支持的表达式不会被当作原生值交付。
+
+[#42](https://github.com/xialichen/x76c-style-core/issues/42) 复用上述目标和命令。对照[引用与设计类型](scenarios.md#引用与设计类型)和[主题准备的阶段产物](scenarios.md#主题准备的阶段产物)：
+
+- REF-01、REF-04：同一直接引用随目标从尺寸变为原生整数，两项均按实际类型读取，不补写声明。
+- REF-08：首项分别由主题或契约要求尺寸，四项均为尺寸，三条直接引用不变。另验无要求的整数链、长时长链、共享材质目标的完整解析次数与异常传播。
+- PREP-01：品牌层覆盖蓝色为紫色，核对有效定义、当前快照的两项颜色和保留的蓝色快照。
 
 ### Token 契约与本次要求
 

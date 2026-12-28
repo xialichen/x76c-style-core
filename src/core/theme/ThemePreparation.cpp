@@ -1,6 +1,9 @@
 #include <x76c/style/ThemePreparation.h>
 
+#include <map>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace x76c::style
 {
@@ -183,23 +186,67 @@ struct ThemePreparation::Resolution
     void resolve(const TokenId &id, const TokenDefinition &token)
     {
         const TokenContract::Item item = checkItem(id);
-        const TokenDefinition::Literal *literal = token.literalPayload();
-        if (!literal)
-        {
-            rejectValue(item);
-            m_reports.append(tokenReport(
-                ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
-            return;
-        }
         const std::optional<TypeId> declared = token.declaredType();
         // 声明冲突由契约检查报告；仍按主题自身的类型独立校验数据。
         const std::optional<TypeId> type = declared ? declared : item.m_type;
+        const TokenDefinition::Literal *literal = token.literalPayload();
+        if (!literal)
+        {
+            m_references.emplace(id, Reference{token.referenceTarget().value(), type, item});
+            return;
+        }
         if (!type)
         {
             m_values.emplace(id, *literal);
             return;
         }
         parse(id, token, *type, item);
+    }
+
+    struct Reference
+    {
+        TokenId m_target;
+        std::optional<TypeId> m_expected;
+        TokenContract::Item m_item;
+    };
+
+    using References = std::map<TokenId, Reference>;
+
+    void resolveReferences()
+    {
+        // 从待处理集合取出整条链，遇到已取出的节点即停止（包括环）。逆序回填后，其他链可复用结果。
+        std::vector<References::node_type> path;
+        while (!m_references.empty())
+        {
+            References::iterator next = m_references.begin();
+            while (next != m_references.end())
+            {
+                path.push_back(m_references.extract(next));
+                next = m_references.find(path.back().mapped().m_target);
+            }
+            while (!path.empty())
+            {
+                resolveReference(path.back().key(), path.back().mapped());
+                path.pop_back();
+            }
+        }
+    }
+
+    void resolveReference(const TokenId &id, const Reference &link)
+    {
+        const ThemeSnapshot::Values::const_iterator target = m_values.find(link.m_target);
+        if (target != m_values.end())
+        {
+            const DesignValue *value = std::get_if<DesignValue>(&target->second);
+            if (!link.m_expected || (value && value->type().id() == *link.m_expected))
+            {
+                m_values.emplace(id, target->second);
+                return;
+            }
+        }
+        rejectValue(link.m_item);
+        m_reports.append(tokenReport(
+            ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
     }
 
     void parse(const TokenId &id, const TokenDefinition &token, const TypeId &typeId, const TokenContract::Item &item)
@@ -246,6 +293,7 @@ struct ThemePreparation::Resolution
     const ThemePreparationOptions &m_options;
     QVector<Diagnostic> &m_reports;
     ThemeSnapshot::Values m_values{};
+    References m_references{};
     bool m_complete = true;
     bool m_contractBlocked = false;
     bool m_contractViolated = false;
@@ -273,6 +321,7 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
     {
         resolution.resolve(id, token);
     }
+    resolution.resolveReferences();
     resolution.checkCallerRequirements(composed.value());
     if (options.m_contract)
     {
