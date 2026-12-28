@@ -11,11 +11,14 @@ DiagnosticId ThemeDiagnostics::invalidDesignValue()
 
 namespace
 {
-Diagnostic tokenError(const DiagnosticId &reason, const TokenId &id, const QString &message)
+Diagnostic tokenReport(const DiagnosticId &reason,
+                       const TokenId &id,
+                       const QString &message,
+                       DiagnosticSeverity severity = DiagnosticSeverity::Error)
 {
     const DiagnosticArgumentsCreationResult arguments =
         DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()}});
-    return Diagnostic::create(reason, DiagnosticSeverity::Error, message, *arguments.valueOrNull()).value();
+    return Diagnostic::create(reason, severity, message, *arguments.valueOrNull()).value();
 }
 
 Diagnostic unavailable(const TokenId &id, const TypeId &type, const Diagnostic &reason, bool required)
@@ -70,19 +73,6 @@ void collectReports(QVector<Diagnostic> &reports,
     }
 }
 
-TokenContract::Item itemFor(const std::optional<TokenContract> &contract, const TokenId &id)
-{
-    if (contract)
-    {
-        const auto entry = contract->m_items.find(id);
-        if (entry != contract->m_items.end())
-        {
-            return entry->second;
-        }
-    }
-    return {};
-}
-
 Diagnostic typeConflict(const TokenId &id, const TypeId &declared, const TypeId &expected)
 {
     const DiagnosticArgumentsCreationResult arguments =
@@ -114,7 +104,7 @@ bool checkContract(const TokenContract &contract,
         }
         else if (item.m_required && !token)
         {
-            reports.append(tokenError(
+            reports.append(tokenReport(
                 ThemeDiagnostics::missingContractToken(), id, QStringLiteral("Contract token has no definition.")));
             satisfied = false;
         }
@@ -153,6 +143,44 @@ struct ThemePreparation::Resolution
     ThemeSnapshot::Values m_values{};
     bool m_complete = true;
     bool m_contractBlocked = false;
+    bool m_contractViolated = false;
+
+    TokenContract::Item checkItem(const TokenId &id)
+    {
+        if (!m_options.m_contract)
+        {
+            return {};
+        }
+        const TokenContract &contract = *m_options.m_contract;
+        if (contract.m_maxTokenSegments &&
+            static_cast<quint64>(id.toString().count(QLatin1Char('.'))) + 1 > *contract.m_maxTokenSegments)
+        {
+            m_contractViolated = true;
+            const DiagnosticArgumentsCreationResult arguments =
+                DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
+                                             {QStringLiteral("maxSegments"), *contract.m_maxTokenSegments}});
+            m_reports.append(Diagnostic::create(ThemeDiagnostics::tokenSegmentLimitExceeded(),
+                                                DiagnosticSeverity::Error,
+                                                QStringLiteral("Token name exceeds the contract segment limit."),
+                                                *arguments.valueOrNull())
+                                 .value());
+        }
+        const std::map<TokenId, TokenContract::Item>::const_iterator entry = contract.m_items.find(id);
+        if (entry != contract.m_items.end())
+        {
+            return entry->second;
+        }
+        if (contract.m_extraTokenPolicy != ExtraTokenPolicy::Allow)
+        {
+            const bool reject = contract.m_extraTokenPolicy == ExtraTokenPolicy::Reject;
+            m_contractViolated |= reject;
+            m_reports.append(tokenReport(ThemeDiagnostics::extraToken(),
+                                         id,
+                                         QStringLiteral("Token is not declared in the contract."),
+                                         reject ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+        }
+        return {};
+    }
 
     void rejectValue(const TokenContract::Item &item)
     {
@@ -162,12 +190,12 @@ struct ThemePreparation::Resolution
 
     void resolve(const TokenId &id, const TokenDefinition &token)
     {
-        const TokenContract::Item item = itemFor(m_options.m_contract, id);
+        const TokenContract::Item item = checkItem(id);
         const TokenDefinition::Literal *literal = token.literalPayload();
         if (!literal)
         {
             rejectValue(item);
-            m_reports.append(tokenError(
+            m_reports.append(tokenReport(
                 ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
             return;
         }
@@ -216,7 +244,7 @@ struct ThemePreparation::Resolution
             if (definition.entries().count(id) == 0)
             {
                 m_complete = false;
-                m_reports.append(tokenError(
+                m_reports.append(tokenReport(
                     ThemeDiagnostics::missingRequiredToken(), id, QStringLiteral("Required token has no definition.")));
             }
         }
@@ -248,7 +276,8 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
     resolution.checkCallerRequirements(composed.value());
     if (options.m_contract)
     {
-        if (!checkContract(*options.m_contract, composed.value(), result.m_diagnostics))
+        if (!checkContract(*options.m_contract, composed.value(), result.m_diagnostics) ||
+            resolution.m_contractViolated)
         {
             result.m_compatibility = ContractCompatibility::Incompatible;
             return result;

@@ -15,3 +15,4 @@
 | [#38](https://github.com/xialichen/x76c-style-core/issues/38) 将内置及自定义设计值交付到候选快照 | 45 | 44 | 通过 | 13 |
 | [#39](https://github.com/xialichen/x76c-style-core/issues/39) 无契约时按显式必需项准备主题并保留未知类型 | 45 | 44 | 通过 | 13 |
 | [#40](https://github.com/xialichen/x76c-style-core/issues/40) 分别判断 Token 契约兼容性与本次使用要求 | 46 | 45 | 通过 | 13 |
+| [#41](https://github.com/xialichen/x76c-style-core/issues/41) 按契约处理额外 Token 与名称约束 | 46 | 45 | 通过 | 13 |
