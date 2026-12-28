@@ -290,6 +290,27 @@ std::optional<TokenId> ThemeDiagnostics::missingRequiredTokenDetails(const Diagn
     return report.id() == missingRequiredToken() ? reportedToken(report) : std::nullopt;
 }
 
+DiagnosticId ThemeDiagnostics::missingReferenceTarget()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingReferenceTarget")).value();
+}
+
+std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> ThemeDiagnostics::missingReferenceTargetDetails(
+    const Diagnostic &report)
+{
+    if (report.id() != missingReferenceTarget())
+    {
+        return std::nullopt;
+    }
+    const std::optional<TokenId> source = reportedToken(report);
+    const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
+    if (!source || !target || *source == *target)
+    {
+        return std::nullopt;
+    }
+    return MissingReferenceTargetDetails{*source, *target};
+}
+
 DiagnosticId ThemeDiagnostics::unsupportedExpression()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnsupportedExpression")).value();

@@ -180,6 +180,20 @@ struct TokenSegmentLimitDetails
 /** @brief 从本次缺项诊断读取完整 Token 标识；诊断标识不符或参数无效时返回空。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> missingRequiredTokenDetails(const Diagnostic &report);
 
+/** @brief 有效定义缺少直接引用目标。必需参数 tokenId、referenceTarget（QString）分别为引用方和目标的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingReferenceTarget();
+
+/** @brief 缺失目标所在的直接引用关系。上游路径可沿本次有效定义中的引用追溯。 */
+struct MissingReferenceTargetDetails
+{
+    TokenId m_tokenId;         ///< 有效定义中直接引用缺失目标的项。
+    TokenId m_referenceTarget; ///< 在有效定义中不存在的直接目标。
+};
+
+/** @brief 按值读取断点；完整诊断标识不符或任一必需参数缺失、类型或语法错误、引用方与目标相同时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<MissingReferenceTargetDetails> missingReferenceTargetDetails(
+    const Diagnostic &report);
+
 /** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 

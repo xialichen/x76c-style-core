@@ -389,6 +389,14 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - REF-08：首项分别由主题或契约要求尺寸，四项均为尺寸，三条直接引用不变。另验无要求的整数链、长时长链、共享材质目标的完整解析次数与异常传播。
 - PREP-01：品牌层覆盖蓝色为紫色，核对有效定义、当前快照的两项颜色和保留的蓝色快照。
 
+[#43](https://github.com/xialichen/x76c-style-core/issues/43) 复用 `ThemePreparation.Native`。对照[引用链](scenarios.md#引用链与不可用依赖)、[阶段产物](scenarios.md#主题准备的阶段产物)和[多处诊断](scenarios.md#多处诊断与重试隔离)，检查失败后保留有效定义且没有快照：
+
+- REF-10：直接定位 `action.primary → color.brand`，核对完整诊断标识和参数。
+- REF-11：从 `button.background` 追溯到上述断点，不把 `action.primary` 当作缺失目标。
+- REF-12：增加 `input.border`，分别核对两条路径和共享断点。
+- PREP-07：用户层改引缺失的 `color.secondary`，有效定义仍保留品牌层紫色和用户层引用。
+- PREP-12：交换声明顺序，两次都定位 `button.background → color.primary` 和 `input.border → color.outline`。另验损坏参数、自引用、未知类型和类型不符的区分。
+
 ### Token 契约与本次要求
 
 [施工工单 #40](https://github.com/xialichen/x76c-style-core/issues/40) 的[独立宿主](../../tests/core/TokenContractTest.cpp)只使用核心公开接口，不需要应用对象、Widgets、运行时或文件。
