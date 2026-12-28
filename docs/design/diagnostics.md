@@ -130,6 +130,10 @@ namespace x76c::style::TokenDiagnostics {
 
 [`ThemeDefinition::create()` 和 `ThemeLayer::create()`](../../src/core/include/x76c/style/ThemeDefinition.h) 拒绝同一份输入内的重复声明时，失败原因为 `ThemeDiagnostics::duplicateToken()`（域 `x76c.style.theme`，码 `DuplicateToken`，严重程度 `Error`）。必需参数 `tokenId`（`QString`）是冲突的完整标识，如 `button.background`，不依赖文件名或行号。
 
+## 准备阶段不支持的表达式
+
+`ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。
+
 ## 无效补丁目标
 
 [`ThemePatch::apply(nullptr)`](../../src/core/include/x76c/style/ThemeDefinition.h) 的失败原因为 `ThemeDiagnostics::invalidPatchTarget()`（域 `x76c.style.theme`，码 `InvalidPatchTarget`，严重程度 `Error`）。问题在于未提供编辑目标，不是 Token 标识有误，无公开参数。

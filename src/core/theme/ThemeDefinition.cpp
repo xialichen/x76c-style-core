@@ -198,6 +198,16 @@ std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &ke
 }
 } // namespace
 
+DiagnosticId ThemeDiagnostics::unsupportedExpression()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnsupportedExpression")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::unsupportedExpressionDetails(const Diagnostic &report)
+{
+    return report.id() == unsupportedExpression() ? reportedToken(report) : std::nullopt;
+}
+
 std::optional<TokenId> ThemeDiagnostics::duplicateTokenDetails(const Diagnostic &report)
 {
     return report.id() == duplicateToken() ? reportedToken(report) : std::nullopt;

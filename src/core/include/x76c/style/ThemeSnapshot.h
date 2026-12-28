@@ -1,0 +1,59 @@
+#ifndef X76C_STYLE_THEMESNAPSHOT_H
+#define X76C_STYLE_THEMESNAPSHOT_H
+
+#include <x76c/style/TokenId.h>
+
+#include <any>
+#include <map>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace x76c::style
+{
+/** @brief 可独立保留的只读主题快照，副本共享不可变的值。 */
+class ThemeSnapshot final
+{
+public:
+    /** @brief 是否未收录任何可用值。 */
+    [[nodiscard]] bool isEmpty() const noexcept
+    {
+        return m_values->empty();
+    }
+
+    /** @brief 是否收录此完整标识的可用值，与预期类型无关。 */
+    [[nodiscard]] bool contains(const TokenId &id) const
+    {
+        return m_values->find(id) != m_values->end();
+    }
+
+    /** @brief 仅在原生存储类型严格匹配 T 时返回副本，不作转换。
+     *  返回空时，contains(id) 为真表示类型不匹配，否则表示未收录。
+     */
+    template <typename T> [[nodiscard]] std::optional<T> nativeValue(const TokenId &id) const
+    {
+        const auto found = m_values->find(id);
+        if (found != m_values->end())
+        {
+            const std::shared_ptr<const std::any> owner = found->second;
+            if (const T *value = std::any_cast<T>(owner.get()))
+            {
+                return std::optional<T>(std::in_place, *value);
+            }
+        }
+        return std::nullopt;
+    }
+
+    ThemeSnapshot(const ThemeSnapshot &) = default;
+    ThemeSnapshot &operator=(const ThemeSnapshot &) = default;
+
+private:
+    friend class ThemePreparation;
+    using Values = std::map<TokenId, std::shared_ptr<const std::any>>;
+
+    explicit ThemeSnapshot(Values values) : m_values(std::make_shared<const Values>(std::move(values))) {}
+
+    std::shared_ptr<const Values> m_values;
+};
+} // namespace x76c::style
+#endif // X76C_STYLE_THEMESNAPSHOT_H
