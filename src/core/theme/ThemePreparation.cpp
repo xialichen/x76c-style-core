@@ -11,6 +11,29 @@ DiagnosticId ThemeDiagnostics::invalidDesignValue()
 
 namespace
 {
+Diagnostic tokenError(const DiagnosticId &reason, const TokenId &id, const QString &message)
+{
+    const DiagnosticArgumentsCreationResult arguments =
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()}});
+    return Diagnostic::create(reason, DiagnosticSeverity::Error, message, *arguments.valueOrNull()).value();
+}
+
+Diagnostic unavailable(const TokenId &id, const TypeId &type, const Diagnostic &reason, bool required)
+{
+    const DiagnosticArgumentsCreationResult arguments =
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
+                                     {QStringLiteral("namespace"), type.nameSpace()},
+                                     {QStringLiteral("localName"), type.localName()},
+                                     {QStringLiteral("causeDomain"), reason.id().domain()},
+                                     {QStringLiteral("causeCode"), reason.id().code()},
+                                     {QStringLiteral("required"), required}});
+    return Diagnostic::create(ThemeDiagnostics::unavailableType(),
+                              required ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning,
+                              QStringLiteral("No implementation for the declared design type."),
+                              *arguments.valueOrNull())
+        .value();
+}
+
 Diagnostic invalidValue(const TokenId &id, const TypeId &type, const Diagnostic &reason, bool primary)
 {
     QVector<DiagnosticArgumentEntry> entries{{QStringLiteral("tokenId"), id.toString()},
@@ -50,24 +73,29 @@ void collectReports(QVector<Diagnostic> &reports,
 
 ThemePreparationResult ThemePreparation::prepare(const ThemeDefinition &base,
                                                  const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
-                                                 TypeRegistry registry)
+                                                 TypeRegistry registry,
+                                                 ThemePreparationOptions options)
 {
     return finish(EffectiveThemeDefinition::composeSelected(
                       base, layers, registry, EffectiveThemeDefinition::MergeFailure::CollectIndependent),
-                  registry);
+                  registry,
+                  options);
 }
 
 ThemePreparationResult ThemePreparation::prepareDeclarations(std::vector<ThemeDefinition::Entry> base,
                                                              std::vector<std::vector<ThemeLayer::Entry>> layers,
-                                                             TypeRegistry registry)
+                                                             TypeRegistry registry,
+                                                             ThemePreparationOptions options)
 {
     return finish(EffectiveThemeDefinition::composeEntries(
                       base, layers, registry, EffectiveThemeDefinition::MergeFailure::CollectIndependent),
-                  registry);
+                  registry,
+                  options);
 }
 
 ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefinition> &composed,
-                                                const TypeRegistry &registry)
+                                                const TypeRegistry &registry,
+                                                const ThemePreparationOptions &options)
 {
     ThemePreparationResult result;
     result.m_diagnostics = composed.diagnostics();
@@ -94,7 +122,12 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
             if (!type.hasValue())
             {
                 result.m_diagnostics += type.diagnostics();
-                complete = false;
+                const bool required = options.m_requiredTokens.count(id) != 0;
+                result.m_diagnostics.append(unavailable(id, *declared, *type.failureReason(), required));
+                if (required)
+                {
+                    complete = false;
+                }
                 continue;
             }
             const Result<DesignValue> parsed = type.value().parseLiteral(token);
@@ -110,13 +143,17 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
             continue;
         }
         complete = false;
-        const DiagnosticArgumentsCreationResult arguments =
-            DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()}});
-        result.m_diagnostics.append(Diagnostic::create(ThemeDiagnostics::unsupportedExpression(),
-                                                       DiagnosticSeverity::Error,
-                                                       QStringLiteral("Unsupported theme expression."),
-                                                       *arguments.valueOrNull())
-                                        .value());
+        result.m_diagnostics.append(
+            tokenError(ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
+    }
+    for (const TokenId &id : options.m_requiredTokens)
+    {
+        if (composed.value().entries().count(id) == 0)
+        {
+            complete = false;
+            result.m_diagnostics.append(tokenError(
+                ThemeDiagnostics::missingRequiredToken(), id, QStringLiteral("Required token has no definition.")));
+        }
     }
     if (complete)
     {

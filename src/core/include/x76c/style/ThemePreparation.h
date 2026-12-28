@@ -6,12 +6,14 @@
 #include <x76c/style/StyleCoreExport.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
 #include <QVector>
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace x76c::style
@@ -52,8 +54,15 @@ private:
     QVector<Diagnostic> m_diagnostics;
 };
 
+/** @brief 仅作用于本次准备的选项，不改变输入或后续准备。 */
+struct ThemePreparationOptions
+{
+    std::set<TokenId> m_requiredTokens; ///< 显式要求取得可用值的 Token，默认无要求，不裁剪快照。
+};
+
 /** @brief 独立准备内存主题，不检查契约兼容性，不改变输入或生效状态。
  *  支持原生字面值和已注册类型的完整字面值，不解析引用。注册类型回调抛出的异常原样传播。
+ *  未知类型保留原定义并报告不可用，不进入快照。必需项缺失或不可用、已知类型的值非法均导致准备失败。
  */
 class ThemePreparation final
 {
@@ -62,17 +71,20 @@ public:
     [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePreparationResult
     prepare(const ThemeDefinition &base,
             const std::vector<std::reference_wrapper<const ThemeLayer>> &layers = {},
-            TypeRegistry registry = {});
+            TypeRegistry registry = {},
+            ThemePreparationOptions options = {});
 
     /** @brief 从尚未去重的原始声明准备；即使某份输入失败，仍检查其他独立输入。 */
     [[nodiscard]] static X76C_STYLECORE_EXPORT ThemePreparationResult
     prepareDeclarations(std::vector<ThemeDefinition::Entry> base,
                         std::vector<std::vector<ThemeLayer::Entry>> layers = {},
-                        TypeRegistry registry = {});
+                        TypeRegistry registry = {},
+                        ThemePreparationOptions options = {});
 
 private:
     static ThemePreparationResult finish(const Result<EffectiveThemeDefinition> &composed,
-                                         const TypeRegistry &registry);
+                                         const TypeRegistry &registry,
+                                         const ThemePreparationOptions &options);
     ThemePreparation() = delete;
 };
 } // namespace x76c::style
