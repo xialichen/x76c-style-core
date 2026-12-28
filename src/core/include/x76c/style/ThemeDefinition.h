@@ -131,7 +131,30 @@ struct UnavailableTypeDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<UnavailableTypeDetails> unavailableTypeDetails(
     const Diagnostic &report);
 
-/** @brief 本次必需项缺少定义。必需参数 tokenId（QString）为缺失的完整 Token 标识。 */
+/** @brief 主题与契约显式指定不同类型。必需参数均为 QString：tokenId 为完整 Token 标识，
+ *  declaredNamespace、declaredLocalName 为声明类型，expectedNamespace、expectedLocalName 为契约类型。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId contractTypeConflict();
+
+/** @brief 未经转换的双方类型标识。 */
+struct ContractTypeConflictDetails
+{
+    TokenId m_tokenId; ///< 冲突项。
+    TypeId m_declared; ///< 有效定义显式声明的类型。
+    TypeId m_expected; ///< 契约要求的类型。
+};
+
+/** @brief 完整诊断标识不符或必需参数无效时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ContractTypeConflictDetails> contractTypeConflictDetails(
+    const Diagnostic &report);
+
+/** @brief 契约必需项缺少定义。必需参数 tokenId（QString）为缺失的完整 Token 标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingContractToken();
+
+/** @brief 从契约缺项诊断读取完整标识；诊断标识不符或参数无效时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> missingContractTokenDetails(const Diagnostic &report);
+
+/** @brief 调用者显式要求的项缺少定义。必需参数 tokenId（QString）为缺失的完整 Token 标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingRequiredToken();
 
 /** @brief 从本次缺项诊断读取完整 Token 标识；诊断标识不符或参数无效时返回空。 */

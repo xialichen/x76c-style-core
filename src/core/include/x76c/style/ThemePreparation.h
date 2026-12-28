@@ -12,12 +12,35 @@
 #include <QVector>
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
 
 namespace x76c::style
 {
+/** @brief 按完整 Token 标识声明契约要求；未列出的项仍允许提供。 */
+struct TokenContract
+{
+    /** @brief 未指定类型时沿用主题声明或原生值；可选只允许省略，不豁免校验。 */
+    struct Item
+    {
+        std::optional<TypeId> m_type; ///< 要求的完整设计类型标识。
+        bool m_required = false;      ///< 是否必须提供可用值。
+    };
+
+    std::map<TokenId, Item> m_items; ///< 独立持有的各项声明。
+};
+
+/** @brief 仅反映指定契约，不包含调用者追加的要求。 */
+enum class ContractCompatibility
+{
+    NotProvided,  ///< 未提供契约。
+    Compatible,   ///< 契约要求均满足。
+    Incompatible, ///< 已确认违反契约。
+    Undetermined  ///< 其他错误阻止完成检查，且未确认违规。
+};
+
 /** @brief 一次准备的独立结果，产物和诊断均可按值保留。 */
 class ThemePreparationResult final
 {
@@ -26,6 +49,12 @@ public:
     [[nodiscard]] bool succeeded() const noexcept
     {
         return m_snapshot.has_value();
+    }
+
+    /** @brief 与准备成败独立读取；兼容时仍可能没有快照。 */
+    [[nodiscard]] ContractCompatibility compatibility() const noexcept
+    {
+        return m_compatibility;
     }
 
     /** @brief 仅在组合完整时提供有效主题定义。 */
@@ -49,6 +78,7 @@ public:
 private:
     friend class ThemePreparation;
     ThemePreparationResult() = default;
+    ContractCompatibility m_compatibility = ContractCompatibility::NotProvided;
     std::optional<EffectiveThemeDefinition> m_definition;
     std::optional<ThemeSnapshot> m_snapshot;
     QVector<Diagnostic> m_diagnostics;
@@ -57,10 +87,13 @@ private:
 /** @brief 仅作用于本次准备的选项，不改变输入或后续准备。 */
 struct ThemePreparationOptions
 {
-    std::set<TokenId> m_requiredTokens; ///< 显式要求取得可用值的 Token，默认无要求，不裁剪快照。
+    std::set<TokenId> m_requiredTokens;           ///< 显式要求取得可用值的 Token，默认无要求，不裁剪快照。
+    std::optional<TokenContract> m_contract = {}; ///< 可选契约，显式空契约仍参与判断。
 };
 
-/** @brief 独立准备内存主题，不检查契约兼容性，不改变输入或生效状态。
+/** @brief 独立准备内存主题，按本次契约和追加要求检查，不改变输入或生效状态。
+ *  仅在完整组合后按契约补足字面值的解析类型，不改写声明。显式类型冲突时不作转换。
+ *  契约必需项与本次显式要求取并集。调用者单独要求的项不可用不代表契约不兼容。
  *  支持原生字面值和已注册类型的完整字面值，不解析引用。注册类型回调抛出的异常原样传播。
  *  未知类型保留原定义并报告不可用，不进入快照。必需项缺失或不可用、已知类型的值非法均导致准备失败。
  */
@@ -82,6 +115,7 @@ public:
                         ThemePreparationOptions options = {});
 
 private:
+    struct Resolution;
     static ThemePreparationResult finish(const Result<EffectiveThemeDefinition> &composed,
                                          const TypeRegistry &registry,
                                          const ThemePreparationOptions &options);
