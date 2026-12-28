@@ -98,6 +98,20 @@ struct InvalidInputDetails
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidDesignValue();
 
+/** 完整值解析失败的位置、主因标记和原始诊断参数。 */
+struct InvalidDesignValueDetails
+{
+    TokenId m_tokenId;                    ///< 有效定义中的完整标识。
+    TypeId m_type;                        ///< 本次用于解析的设计类型。
+    DiagnosticId m_cause;                 ///< 原诊断标识。
+    bool m_primary;                       ///< 是否为解析失败的显式主因。
+    DiagnosticArguments m_causeArguments; ///< 保留原始名称和参数类型。
+};
+
+/** 检查完整标识与参数契约。诊断不符、缺少参数或类型错误时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InvalidDesignValueDetails> invalidDesignValueDetails(
+    const Diagnostic &report);
+
 /** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 

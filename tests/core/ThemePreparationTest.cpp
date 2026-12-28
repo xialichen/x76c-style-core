@@ -276,6 +276,13 @@ void incompleteMergedMaterialRetainsEffectiveFields()
     CHECK(original && located);
 }
 
+TypeRegistry registryWith(const Result<DesignType> &type)
+{
+    TypeRegistryBuilder builder;
+    CHECK(type.hasValue() && builder.registerType(type.value()).hasValue());
+    return builder.build();
+}
+
 void completeFailureLocatesPrimaryAndAdditionalErrors()
 {
     using namespace x76c::style::tests;
@@ -291,10 +298,8 @@ void completeFailureLocatesPrimaryAndAdditionalErrors()
     { return Result<AcrylicMaterial>::failure(primary, {additional}); };
     const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
         acrylicId(), parse, equalAcrylic, {}, validateAcrylicInput);
-    TypeRegistryBuilder builder;
-    CHECK(builder.registerType(type.value()).hasValue());
     const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
-        {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, builder.build());
+        {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, registryWith(type));
     CHECK(!result.succeeded() && result.definition() && !result.snapshot());
     bool mainLocated = false;
     bool otherLocated = false;
@@ -310,13 +315,24 @@ void completeFailureLocatesPrimaryAndAdditionalErrors()
         {
             continue;
         }
+        const auto details = ThemeDiagnostics::invalidDesignValueDetails(item);
+        CHECK(details && details->m_tokenId == ACCENT && details->m_type == acrylicId() && details->m_cause == cause);
+        const DiagnosticArgumentValue *causeField = details->m_causeArguments.find(QStringLiteral("field"));
+        CHECK(causeField && causeField->getIf<QString>());
         const DiagnosticArgumentValue *field = item.arguments().find(QStringLiteral("cause.field"));
         const DiagnosticArgumentValue *main = item.arguments().find(QStringLiteral("primary"));
         CHECK(field && field->getIf<QString>() && main && main->getIf<bool>());
+        CHECK(*causeField->getIf<QString>() == *field->getIf<QString>() && details->m_primary == *main->getIf<bool>());
         mainLocated |= *main->getIf<bool>() && *field->getIf<QString>() == QStringLiteral("radius");
         otherLocated |= !*main->getIf<bool>() && *field->getIf<QString>() == QStringLiteral("tint");
     }
     CHECK(mainLocated && otherLocated && original);
+    CHECK(!ThemeDiagnostics::invalidDesignValueDetails(primary));
+    const Diagnostic incomplete = Diagnostic::create(ThemeDiagnostics::invalidDesignValue(),
+                                                     DiagnosticSeverity::Error,
+                                                     QStringLiteral("Missing cause."))
+                                      .value();
+    CHECK(!ThemeDiagnostics::invalidDesignValueDetails(incomplete));
 }
 
 void completeParserCanReenterOrThrow()
@@ -345,9 +361,7 @@ void completeParserCanReenterOrThrow()
     };
     const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
         acrylicId(), parse, equalAcrylic, {}, validateAcrylicInput);
-    TypeRegistryBuilder builder;
-    CHECK(builder.registerType(type.value()).hasValue());
-    registry = builder.build();
+    registry = registryWith(type);
     const Result<Dimension> radius = Dimension::fromPixels(2);
     const Result<Color> tint = Color::from8Bit({0, 1, 2});
     const TokenDefinition token = TokenDefinition::literal(AcrylicInput{radius.value(), tint.value(), 1}, acrylicId());
@@ -355,8 +369,12 @@ void completeParserCanReenterOrThrow()
     const ThemePreparationResult result =
         ThemePreparation::prepareDeclarations({{ACCENT, token}, {other, token}}, {}, registry);
     CHECK(result.succeeded());
-    CHECK(result.snapshot()->designValue(ACCENT)->type().sameIdentity(type.value()));
-    CHECK(result.snapshot()->designValue(other)->type().sameIdentity(type.value()));
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    for (const TokenId &id : {ACCENT, other})
+    {
+        const std::optional<DesignValue> value = snapshot.designValue(id);
+        CHECK(value && value->type().sameIdentity(type.value()));
+    }
     bool warned = false;
     for (const Diagnostic &report : result.diagnostics())
     {
@@ -366,7 +384,7 @@ void completeParserCanReenterOrThrow()
     try
     {
         (void)ThemePreparation::prepareDeclarations(
-            {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, builder.build());
+            {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, registryWith(type));
         CHECK(false);
     }
     catch (const Interrupted &)

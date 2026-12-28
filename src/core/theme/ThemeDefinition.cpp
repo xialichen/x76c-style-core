@@ -214,16 +214,21 @@ std::optional<TokenId> ThemeDiagnostics::duplicateTokenDetails(const Diagnostic 
     return report.id() == duplicateToken() ? reportedToken(report) : std::nullopt;
 }
 
-std::optional<ThemeDiagnostics::InvalidInputDetails> ThemeDiagnostics::invalidInputDetails(const Diagnostic &report)
+namespace
 {
-    if (report.id() != invalidInput())
-    {
-        return std::nullopt;
-    }
-    const quint64 *index = argument<quint64>(report, QStringLiteral("inputIndex"));
+struct ReportedCause
+{
+    DiagnosticId m_id;
+    std::optional<TokenId> m_token;
+    std::optional<TypeId> m_type;
+    DiagnosticArguments m_arguments;
+};
+
+std::optional<ReportedCause> reportedCause(const Diagnostic &report)
+{
     const QString *domain = argument<QString>(report, QStringLiteral("causeDomain"));
     const QString *code = argument<QString>(report, QStringLiteral("causeCode"));
-    if (!index || !domain || !code)
+    if (!domain || !code)
     {
         return std::nullopt;
     }
@@ -268,7 +273,39 @@ std::optional<ThemeDiagnostics::InvalidInputDetails> ThemeDiagnostics::invalidIn
     {
         return std::nullopt;
     }
-    return InvalidInputDetails{*index, *cause, token, type, *original.valueOrNull()};
+    return ReportedCause{*cause, token, type, *original.valueOrNull()};
+}
+} // namespace
+
+std::optional<ThemeDiagnostics::InvalidInputDetails> ThemeDiagnostics::invalidInputDetails(const Diagnostic &report)
+{
+    if (report.id() != invalidInput())
+    {
+        return std::nullopt;
+    }
+    const quint64 *index = argument<quint64>(report, QStringLiteral("inputIndex"));
+    const std::optional<ReportedCause> cause = reportedCause(report);
+    if (!index || !cause)
+    {
+        return std::nullopt;
+    }
+    return InvalidInputDetails{*index, cause->m_id, cause->m_token, cause->m_type, cause->m_arguments};
+}
+
+std::optional<ThemeDiagnostics::InvalidDesignValueDetails> ThemeDiagnostics::invalidDesignValueDetails(
+    const Diagnostic &report)
+{
+    if (report.id() != invalidDesignValue())
+    {
+        return std::nullopt;
+    }
+    const bool *primary = argument<bool>(report, QStringLiteral("primary"));
+    const std::optional<ReportedCause> cause = reportedCause(report);
+    if (!primary || !cause || !cause->m_token || !cause->m_type)
+    {
+        return std::nullopt;
+    }
+    return InvalidDesignValueDetails{*cause->m_token, *cause->m_type, cause->m_id, *primary, cause->m_arguments};
 }
 
 Result<ThemeDefinition> ThemeDefinition::create(const std::vector<Entry> &entries)
