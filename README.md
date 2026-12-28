@@ -261,7 +261,8 @@ if (preview.hasValue())
 #include <x76c/style/ThemePreparation.h>
 
 using namespace x76c::style;
-const ThemePreparationResult result = ThemePreparation::prepare(base, {user}, registry);
+const ThemePreparationOptions options{{X76C_TOKEN_ID("accent")}};
+const ThemePreparationResult result = ThemePreparation::prepare(base, {user}, registry, options);
 if (result.succeeded())
 {
     const ThemeSnapshot snapshot = result.snapshot().value();
@@ -273,12 +274,18 @@ if (result.succeeded())
 }
 ```
 
-空主题成功时有空快照。扁平主题无需分层。快照可独立保留：
+`prepare()` 和 `prepareDeclarations()` 的最后一个参数可省略。`options.m_requiredTokens` 只要求本次必须取得哪些值，不筛选快照。上例只要求 `accent`，仍可取得独立解析成功的 `button.radius`。缺少定义时，`ThemeDiagnostics::missingRequiredTokenDetails()` 指出缺项；空主题在无要求时产生空快照，有要求时仅交付空定义。
+
+扁平主题无需分层。快照可独立保留：
 
 - 未声明类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
 - 显式指定已注册类型时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
 
-原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。未注册类型保留注册表的 `TypeDiagnostics::unknownType()` 诊断，引用目前仍按[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)处理。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#字面值主题准备的独立验收)。
+原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。即使该项不是必需项，已知类型的非法值也会导致准备失败。
+
+未注册类型的完整标识和原始字段留在有效定义中，不推断字段是否合法，也不把原始数据放入快照。除保留注册表的 `TypeDiagnostics::unknownType()` 原诊断外，[`ThemeDiagnostics::unavailableTypeDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 还可定位 Token、完整类型和查找失败原因。非必需时报告警告，不阻止准备成功；本次要求该项时准备失败，无快照。
+
+引用目前仍按[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)处理。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#字面值主题准备的独立验收)。
 
 ## 提交一条诊断的参数
 

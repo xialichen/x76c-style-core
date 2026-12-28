@@ -112,6 +112,31 @@ struct InvalidDesignValueDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InvalidDesignValueDetails> invalidDesignValueDetails(
     const Diagnostic &report);
 
+/** @brief 有效定义所需的类型实现不可用。
+ * 必需参数 tokenId、namespace、localName（QString）定位 Token 和完整类型；causeDomain、causeCode
+ * （QString）为注册表查找失败的域和码。required（bool，必需）表示该项是否为本次必需项。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unavailableType();
+
+/** @brief 缺少类型实现的位置、查找原因及本次要求。 */
+struct UnavailableTypeDetails
+{
+    TokenId m_tokenId;    ///< 有效定义中的完整标识。
+    TypeId m_type;        ///< 缺少实现的完整类型。
+    DiagnosticId m_cause; ///< 注册表的未知类型诊断标识。
+    bool m_required;      ///< 为真时本次要求无法满足。
+};
+
+/** @brief 校验完整诊断标识和必需参数；不符合契约时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<UnavailableTypeDetails> unavailableTypeDetails(
+    const Diagnostic &report);
+
+/** @brief 本次必需项缺少定义。必需参数 tokenId（QString）为缺失的完整 Token 标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingRequiredToken();
+
+/** @brief 从本次缺项诊断读取完整 Token 标识；诊断标识不符或参数无效时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> missingRequiredTokenDetails(const Diagnostic &report);
+
 /** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 

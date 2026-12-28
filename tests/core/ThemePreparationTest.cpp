@@ -1,6 +1,7 @@
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 
+#include <QJsonObject>
 #include <QtGlobal>
 
 #include "AcrylicMaterial.h"
@@ -185,9 +186,9 @@ void flatLiteralsPreserveActualTypes()
     CHECK(prepared.definition()->find(radius)->literalValue<int>() == 8);
     const ThemeSnapshot snapshot = prepared.snapshot().value();
     const Result<Color> expected = Color::from8Bit({0, 0, 255});
-    CHECK(snapshot.designValue(ACCENT)->asColor() == expected.value());
-    CHECK(snapshot.designValue(radius)->asDimension()->pixels() == 8);
-    CHECK(!snapshot.designValue(radius)->asDuration());
+    CHECK(snapshot.designValue(ACCENT).value().asColor() == expected.value());
+    CHECK(snapshot.designValue(radius).value().asDimension().value().pixels() == 8);
+    CHECK(!snapshot.designValue(radius).value().asDuration());
     CHECK(snapshot.contains(radius) && !snapshot.storageType(radius) && !snapshot.nativeValue<int>(radius));
     CHECK(snapshot.contains(ACCENT) && !snapshot.storageType(ACCENT) && !snapshot.nativeValue<QString>(ACCENT));
 }
@@ -220,7 +221,7 @@ void mixedSnapshotKeepsRegisteredIdentity()
         CHECK(result.succeeded());
         return result.snapshot().value();
     }();
-    CHECK(snapshot.designValue(delay)->asDuration()->milliseconds() == 200);
+    CHECK(snapshot.designValue(delay).value().asDuration().value().milliseconds() == 200);
     CHECK(!snapshot.designValue(ACCENT) && !snapshot.designValue(X76C_TOKEN_ID("absent")));
     CHECK(snapshot.nativeValue<QString>(ACCENT) == QStringLiteral("#0000ff"));
     CHECK(snapshot.contains(panel) && !snapshot.storageType(panel));
@@ -388,6 +389,187 @@ void completeParserCanReenterOrThrow()
     }
 }
 
+const TokenId MATERIAL = X76C_TOKEN_ID("window.material");
+
+void checkUnavailableMaterial(const ThemePreparationResult &result, bool required)
+{
+    bool located = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::unavailableType())
+        {
+            CHECK(report.id().domain() == QStringLiteral("x76c.style.theme"));
+            CHECK(report.id().code() == QStringLiteral("UnavailableType"));
+            const ThemeDiagnostics::UnavailableTypeDetails details =
+                ThemeDiagnostics::unavailableTypeDetails(report).value();
+            if (details.m_tokenId == MATERIAL)
+            {
+                CHECK(details.m_type == tests::acrylicId());
+                CHECK(details.m_cause == TypeDiagnostics::unknownType());
+                CHECK(details.m_required == required);
+                CHECK(report.severity() == (required ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+                located = true;
+            }
+        }
+    }
+    CHECK(located);
+}
+
+void unknownMaterialKeepsOpaqueFields()
+{
+    const QJsonObject fields{{QStringLiteral("radius"), -1}};
+    const TypeId acrylic = tests::acrylicId();
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{MATERIAL, TokenDefinition::literal(fields, acrylic)}});
+    CHECK(result.succeeded());
+    checkUnavailableMaterial(result, false);
+    const TokenDefinition material = result.definition().value().find(MATERIAL).value();
+    CHECK(material.declaredType() == acrylic);
+    CHECK(material.literalValue<QJsonObject>() == fields);
+    CHECK(result.snapshot().value().isEmpty());
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::invalidDesignValue());
+    }
+}
+
+void requirementsVaryWithoutFilteringTheSnapshot()
+{
+    const TokenId radius = X76C_TOKEN_ID("button.radius");
+    const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
+    const QJsonObject fields{{QStringLiteral("radius"), -1}};
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())},
+                                 {radius, TokenDefinition::literal(8, dimension.value())},
+                                 {MATERIAL, TokenDefinition::literal(fields, tests::acrylicId())}});
+    ThemePreparationOptions options;
+    options.m_requiredTokens = {ACCENT};
+    const ThemePreparationResult colors = ThemePreparation::prepare(base.value(), {}, {}, options);
+    CHECK(colors.succeeded());
+    checkUnavailableMaterial(colors, false);
+    const ThemeSnapshot snapshot = colors.snapshot().value();
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    CHECK(snapshot.designValue(ACCENT).value().asColor() == blue.value());
+    CHECK(snapshot.designValue(radius).value().asDimension().value().pixels() == 8);
+    CHECK(!snapshot.contains(MATERIAL) && !snapshot.nativeValue<QJsonObject>(MATERIAL) &&
+          !snapshot.designValue(MATERIAL));
+
+    options.m_requiredTokens.insert(MATERIAL);
+    const ThemePreparationResult rejected = ThemePreparation::prepare(base.value(), {}, {}, options);
+    CHECK(!rejected.succeeded() && !rejected.snapshot());
+    checkUnavailableMaterial(rejected, true);
+    const TokenDefinition material = rejected.definition().value().find(MATERIAL).value();
+    CHECK(material.declaredType() == tests::acrylicId() && material.literalValue<QJsonObject>() == fields);
+    CHECK(ThemePreparation::prepare(base.value()).succeeded());
+}
+
+void missingRequirementsRetainCompletedDefinition()
+{
+    const TokenId width = X76C_TOKEN_ID("border.width");
+    const ThemePreparationOptions options{{width, ACCENT}};
+    const ThemePreparationResult empty = ThemePreparation::prepareDeclarations({}, {}, {}, options);
+    CHECK(!empty.succeeded() && !empty.snapshot());
+    CHECK(empty.definition() && !empty.definition()->find(width));
+    bool missingWidth = false;
+    bool missingAccent = false;
+    for (const Diagnostic &report : empty.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::missingRequiredToken())
+        {
+            CHECK(report.id().domain() == QStringLiteral("x76c.style.theme"));
+            CHECK(report.id().code() == QStringLiteral("MissingRequiredToken"));
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const TokenId token = ThemeDiagnostics::missingRequiredTokenDetails(report).value();
+            missingWidth |= token == width;
+            missingAccent |= token == ACCENT;
+        }
+    }
+    CHECK(missingWidth && missingAccent);
+
+    const ThemePreparationResult mixed = ThemePreparation::prepareDeclarations(
+        {{MATERIAL, TokenDefinition::literal(7, tests::acrylicId())}}, {}, {}, {{MATERIAL, width}});
+    CHECK(!mixed.succeeded() && mixed.definition() && !mixed.snapshot());
+    checkUnavailableMaterial(mixed, true);
+    bool missing = false;
+    for (const Diagnostic &report : mixed.diagnostics())
+    {
+        const std::optional<TokenId> token = ThemeDiagnostics::missingRequiredTokenDetails(report);
+        CHECK(token != MATERIAL);
+        missing |= token == width;
+    }
+    CHECK(missing);
+}
+
+void optionalMaterialMustParseOnceRegistered()
+{
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{MATERIAL, TokenDefinition::literal(tests::AcrylicInput{}, tests::acrylicId())},
+                                 {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())}});
+    const ThemePreparationOptions options{{ACCENT}};
+    const ThemePreparationResult opaque = ThemePreparation::prepare(base.value(), {}, {}, options);
+    CHECK(opaque.succeeded());
+    checkUnavailableMaterial(opaque, false);
+    const ThemePreparationResult known =
+        ThemePreparation::prepare(base.value(), {}, registryWith(tests::partialAcrylicType()), options);
+    CHECK(!known.succeeded() && known.definition() && !known.snapshot());
+    bool invalid = false;
+    for (const Diagnostic &report : known.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::unavailableType());
+        const std::optional<ThemeDiagnostics::InvalidDesignValueDetails> details =
+            ThemeDiagnostics::invalidDesignValueDetails(report);
+        invalid |= details && details->m_tokenId == MATERIAL && details->m_type == tests::acrylicId();
+    }
+    CHECK(invalid);
+}
+
+Diagnostic diagnosticWith(const DiagnosticId &id, const QVector<DiagnosticArgumentEntry> &fields)
+{
+    const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(fields);
+    CHECK(arguments.valueOrNull());
+    return Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Test."), *arguments.valueOrNull()).value();
+}
+
+void requirementDetailsRejectDamagedReports()
+{
+    using namespace ThemeDiagnostics;
+    const DiagnosticId cause = TypeDiagnostics::unknownType();
+    const TypeId type = tests::acrylicId();
+    const DiagnosticArgumentEntry token(QStringLiteral("tokenId"), MATERIAL.toString());
+    const QVector<DiagnosticArgumentEntry> fields{token,
+                                                  {QStringLiteral("namespace"), type.nameSpace()},
+                                                  {QStringLiteral("localName"), type.localName()},
+                                                  {QStringLiteral("causeDomain"), cause.domain()},
+                                                  {QStringLiteral("causeCode"), cause.code()},
+                                                  {QStringLiteral("required"), true}};
+    CHECK(unavailableTypeDetails(diagnosticWith(unavailableType(), fields)).value().m_required);
+    CHECK(missingRequiredTokenDetails(diagnosticWith(missingRequiredToken(), {token})) == MATERIAL);
+    const DiagnosticId foreignType = DiagnosticId::create(QStringLiteral("other"), unavailableType().code()).value();
+    const DiagnosticId foreignToken =
+        DiagnosticId::create(QStringLiteral("other"), missingRequiredToken().code()).value();
+    CHECK(!unavailableTypeDetails(diagnosticWith(foreignType, fields)));
+    CHECK(!unavailableTypeDetails(diagnosticWith(missingRequiredToken(), fields)));
+    CHECK(!missingRequiredTokenDetails(diagnosticWith(foreignToken, {token})));
+    CHECK(!missingRequiredTokenDetails(diagnosticWith(unavailableType(), fields)));
+    CHECK(!missingRequiredTokenDetails(diagnosticWith(missingRequiredToken(), {})));
+    for (int index = 0; index < fields.size(); ++index)
+    {
+        QVector<DiagnosticArgumentEntry> damaged = fields;
+        damaged.removeAt(index);
+        CHECK(!unavailableTypeDetails(diagnosticWith(unavailableType(), damaged)));
+        damaged.append({fields.at(index).name(), quint64{1}});
+        CHECK(!unavailableTypeDetails(diagnosticWith(unavailableType(), damaged)));
+        if (fields.at(index).name() != QStringLiteral("required"))
+        {
+            damaged.last() = {fields.at(index).name(), QString{}};
+            CHECK(!unavailableTypeDetails(diagnosticWith(unavailableType(), damaged)));
+        }
+    }
+    CHECK(!missingRequiredTokenDetails(diagnosticWith(missingRequiredToken(), {{token.name(), true}})));
+    CHECK(!missingRequiredTokenDetails(
+        diagnosticWith(missingRequiredToken(), {{token.name(), QStringLiteral("bad id")}})));
+}
+
 void unregisteredTypePreservesLookupReason()
 {
     const ThemePreparationResult result =
@@ -444,6 +626,11 @@ int main()
     incompleteMergedMaterialRetainsEffectiveFields();
     completeFailureLocatesPrimaryAndAdditionalErrors();
     completeParserCanReenterOrThrow();
+    unknownMaterialKeepsOpaqueFields();
+    requirementsVaryWithoutFilteringTheSnapshot();
+    missingRequirementsRetainCompletedDefinition();
+    optionalMaterialMustParseOnceRegistered();
+    requirementDetailsRejectDamagedReports();
     unregisteredTypePreservesLookupReason();
     unsupportedExpressionsNeverBecomeNativeValues();
 }

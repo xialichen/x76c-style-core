@@ -357,7 +357,7 @@ ctest --test-dir build/core -C Debug -R '^(ThemeDefinition[.]Validation|TypeRegi
 
 ## 字面值主题准备的独立验收
 
-[施工工单 #37](https://github.com/xialichen/x76c-style-core/issues/37) 和 [#38](https://github.com/xialichen/x76c-style-core/issues/38) 的[独立测试](../../tests/core/ThemePreparationTest.cpp)只使用核心公开接口，不创建应用对象，不依赖 Widgets、文件或主题运行时。
+[施工工单 #37](https://github.com/xialichen/x76c-style-core/issues/37)、[#38](https://github.com/xialichen/x76c-style-core/issues/38) 和 [#39](https://github.com/xialichen/x76c-style-core/issues/39) 的[独立测试](../../tests/core/ThemePreparationTest.cpp)只使用核心公开接口，不创建应用对象，不依赖 Widgets、文件或主题运行时。
 
 ```sh
 cmake --build build/core --config Debug --target X76CThemePreparationTest
@@ -373,6 +373,13 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - PREP-15：基础定义重复、已选层颜色非法，两处均可定位，不从未完成的组合推测引用关系。
 
 对照 [REQ-01](scenarios.md#契约与本次使用要求) 和 [RULE-01](scenarios.md#契约的引用约束)：不传契约或必需项，不作契约兼容性判断；只含显式颜色和尺寸的扁平主题可直接准备。混合主题另验时长、材质的注册身份及原生颜色文本。
+
+对照[契约与本次使用要求](scenarios.md#契约与本次使用要求)、[阶段产物](scenarios.md#主题准备的阶段产物)和[独立诊断](scenarios.md#多处诊断与重试隔离)：
+
+- REQ-02：无契约时只要求 `accent`，取得颜色并保留独立尺寸，不作兼容性判断。
+- REQ-03：要求缺少的 `border.width` 时失败，保留已完成的定义，无快照；能与必需项缺少类型实现区分。
+- PREP-04：非必需的未知材质保留完整类型和字段，可定位但不进入快照；改为要求该项则失败。
+- PREP-18：未知材质的负半径不作非法值推断。另验注册后非必需的已知材质完整解析失败，以及诊断参数损坏。
 
 另验层序与选择、原生类型严格匹配、缺值区分、快照独立持有、解析回调重入与异常传播、主因及附加诊断，以及引用不会被当作原生值交付。
 

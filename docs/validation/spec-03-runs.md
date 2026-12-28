@@ -13,3 +13,4 @@
 | [#36](https://github.com/xialichen/x76c-style-core/issues/36) 从已保存的字面输入取得完整设计值 | 44 | 43 | 通过 | 11 |
 | [#37](https://github.com/xialichen/x76c-style-core/issues/37) 独立准备空主题及原生字面值主题 | 45 | 44 | 通过 | 13 |
 | [#38](https://github.com/xialichen/x76c-style-core/issues/38) 将内置及自定义设计值交付到候选快照 | 45 | 44 | 通过 | 13 |
+| [#39](https://github.com/xialichen/x76c-style-core/issues/39) 无契约时按显式必需项准备主题并保留未知类型 | 45 | 44 | 通过 | 13 |

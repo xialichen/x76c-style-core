@@ -199,6 +199,16 @@ std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &ke
 }
 } // namespace
 
+DiagnosticId ThemeDiagnostics::missingRequiredToken()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingRequiredToken")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::missingRequiredTokenDetails(const Diagnostic &report)
+{
+    return report.id() == missingRequiredToken() ? reportedToken(report) : std::nullopt;
+}
+
 DiagnosticId ThemeDiagnostics::unsupportedExpression()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnsupportedExpression")).value();
@@ -306,6 +316,27 @@ std::optional<ThemeDiagnostics::InvalidDesignValueDetails> ThemeDiagnostics::inv
         return std::nullopt;
     }
     return InvalidDesignValueDetails{*cause->m_token, *cause->m_type, cause->m_id, *primary, cause->m_arguments};
+}
+
+DiagnosticId ThemeDiagnostics::unavailableType()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnavailableType")).value();
+}
+
+std::optional<ThemeDiagnostics::UnavailableTypeDetails> ThemeDiagnostics::unavailableTypeDetails(
+    const Diagnostic &report)
+{
+    if (report.id() != unavailableType())
+    {
+        return std::nullopt;
+    }
+    const bool *required = argument<bool>(report, QStringLiteral("required"));
+    const std::optional<ReportedCause> cause = reportedCause(report);
+    if (!required || !cause || !cause->m_token || !cause->m_type || cause->m_id != TypeDiagnostics::unknownType())
+    {
+        return std::nullopt;
+    }
+    return UnavailableTypeDetails{*cause->m_token, *cause->m_type, cause->m_id, *required};
 }
 
 Result<ThemeDefinition> ThemeDefinition::create(const std::vector<Entry> &entries)
