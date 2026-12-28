@@ -69,6 +69,58 @@ void collectReports(QVector<Diagnostic> &reports,
         }
     }
 }
+
+TokenContract::Item itemFor(const std::optional<TokenContract> &contract, const TokenId &id)
+{
+    if (contract)
+    {
+        const auto entry = contract->m_items.find(id);
+        if (entry != contract->m_items.end())
+        {
+            return entry->second;
+        }
+    }
+    return {};
+}
+
+Diagnostic typeConflict(const TokenId &id, const TypeId &declared, const TypeId &expected)
+{
+    const DiagnosticArgumentsCreationResult arguments =
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
+                                     {QStringLiteral("declaredNamespace"), declared.nameSpace()},
+                                     {QStringLiteral("declaredLocalName"), declared.localName()},
+                                     {QStringLiteral("expectedNamespace"), expected.nameSpace()},
+                                     {QStringLiteral("expectedLocalName"), expected.localName()}});
+    return Diagnostic::create(ThemeDiagnostics::contractTypeConflict(),
+                              DiagnosticSeverity::Error,
+                              QStringLiteral("Declared type differs from contract type."),
+                              *arguments.valueOrNull())
+        .value();
+}
+
+bool checkContract(const TokenContract &contract,
+                   const EffectiveThemeDefinition &definition,
+                   QVector<Diagnostic> &reports)
+{
+    bool satisfied = true;
+    for (const auto &[id, item] : contract.m_items)
+    {
+        const std::optional<TokenDefinition> token = definition.find(id);
+        const std::optional<TypeId> declared = token ? token->declaredType() : std::nullopt;
+        if (declared && item.m_type && declared != item.m_type)
+        {
+            reports.append(typeConflict(id, *declared, *item.m_type));
+            satisfied = false;
+        }
+        else if (item.m_required && !token)
+        {
+            reports.append(tokenError(
+                ThemeDiagnostics::missingContractToken(), id, QStringLiteral("Contract token has no definition.")));
+            satisfied = false;
+        }
+    }
+    return satisfied;
+}
 } // namespace
 
 ThemePreparationResult ThemePreparation::prepare(const ThemeDefinition &base,
@@ -93,71 +145,120 @@ ThemePreparationResult ThemePreparation::prepareDeclarations(std::vector<ThemeDe
                   options);
 }
 
+struct ThemePreparation::Resolution
+{
+    const TypeRegistry &m_registry;
+    const ThemePreparationOptions &m_options;
+    QVector<Diagnostic> &m_reports;
+    ThemeSnapshot::Values m_values{};
+    bool m_complete = true;
+    bool m_contractBlocked = false;
+
+    void rejectValue(const TokenContract::Item &item)
+    {
+        m_complete = false;
+        m_contractBlocked |= item.m_required || item.m_type.has_value();
+    }
+
+    void resolve(const TokenId &id, const TokenDefinition &token)
+    {
+        const TokenContract::Item item = itemFor(m_options.m_contract, id);
+        const TokenDefinition::Literal *literal = token.literalPayload();
+        if (!literal)
+        {
+            rejectValue(item);
+            m_reports.append(tokenError(
+                ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
+            return;
+        }
+        const std::optional<TypeId> declared = token.declaredType();
+        // 声明冲突由契约检查报告；仍按主题自身的类型独立校验数据。
+        const std::optional<TypeId> type = declared ? declared : item.m_type;
+        if (!type)
+        {
+            m_values.emplace(id, *literal);
+            return;
+        }
+        parse(id, token, *type, item);
+    }
+
+    void parse(const TokenId &id, const TokenDefinition &token, const TypeId &typeId, const TokenContract::Item &item)
+    {
+        const Result<DesignType> type = m_registry.find(typeId);
+        if (!type.hasValue())
+        {
+            const bool required = item.m_required || m_options.m_requiredTokens.count(id) != 0;
+            m_reports += type.diagnostics();
+            m_reports.append(unavailable(id, typeId, *type.failureReason(), required));
+            if (required)
+            {
+                m_complete = false;
+                m_contractBlocked |= item.m_required;
+            }
+            return;
+        }
+        const Result<DesignValue> parsed = type.value().parseLiteral(token);
+        collectReports(m_reports, parsed, id, typeId);
+        if (parsed.hasValue())
+        {
+            m_values.emplace(id, parsed.value());
+        }
+        else
+        {
+            rejectValue(item);
+        }
+    }
+
+    void checkCallerRequirements(const EffectiveThemeDefinition &definition)
+    {
+        for (const TokenId &id : m_options.m_requiredTokens)
+        {
+            if (definition.entries().count(id) == 0)
+            {
+                m_complete = false;
+                m_reports.append(tokenError(
+                    ThemeDiagnostics::missingRequiredToken(), id, QStringLiteral("Required token has no definition.")));
+            }
+        }
+    }
+};
+
 ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefinition> &composed,
                                                 const TypeRegistry &registry,
                                                 const ThemePreparationOptions &options)
 {
     ThemePreparationResult result;
     result.m_diagnostics = composed.diagnostics();
+
     if (!composed.hasValue())
     {
+        if (options.m_contract)
+        {
+            result.m_compatibility = ContractCompatibility::Undetermined;
+        }
         return result;
     }
 
     result.m_definition = composed.value();
-    ThemeSnapshot::Values values;
-    bool complete = true;
+    Resolution resolution{registry, options, result.m_diagnostics};
     for (const auto &[id, token] : composed.value().entries())
     {
-        const TokenDefinition::Literal *literal = token.literalPayload();
-        const std::optional<TypeId> declared = token.declaredType();
-        if (literal && !declared)
-        {
-            values.emplace(id, *literal);
-            continue;
-        }
-        if (literal)
-        {
-            const Result<DesignType> type = registry.find(*declared);
-            if (!type.hasValue())
-            {
-                result.m_diagnostics += type.diagnostics();
-                const bool required = options.m_requiredTokens.count(id) != 0;
-                result.m_diagnostics.append(unavailable(id, *declared, *type.failureReason(), required));
-                if (required)
-                {
-                    complete = false;
-                }
-                continue;
-            }
-            const Result<DesignValue> parsed = type.value().parseLiteral(token);
-            collectReports(result.m_diagnostics, parsed, id, *declared);
-            if (parsed.hasValue())
-            {
-                values.emplace(id, parsed.value());
-            }
-            else
-            {
-                complete = false;
-            }
-            continue;
-        }
-        complete = false;
-        result.m_diagnostics.append(
-            tokenError(ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
+        resolution.resolve(id, token);
     }
-    for (const TokenId &id : options.m_requiredTokens)
+    resolution.checkCallerRequirements(composed.value());
+    if (options.m_contract)
     {
-        if (composed.value().entries().count(id) == 0)
+        if (!checkContract(*options.m_contract, composed.value(), result.m_diagnostics))
         {
-            complete = false;
-            result.m_diagnostics.append(tokenError(
-                ThemeDiagnostics::missingRequiredToken(), id, QStringLiteral("Required token has no definition.")));
+            result.m_compatibility = ContractCompatibility::Incompatible;
+            return result;
         }
+        result.m_compatibility =
+            resolution.m_contractBlocked ? ContractCompatibility::Undetermined : ContractCompatibility::Compatible;
     }
-    if (complete)
+    if (resolution.m_complete)
     {
-        result.m_snapshot = ThemeSnapshot(std::move(values));
+        result.m_snapshot = ThemeSnapshot(std::move(resolution.m_values));
     }
     return result;
 }

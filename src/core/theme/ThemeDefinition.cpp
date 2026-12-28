@@ -197,7 +197,56 @@ std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &ke
     }
     return std::nullopt;
 }
+
+std::optional<TypeId> reportedType(const Diagnostic &report, const QString &namespaceKey, const QString &nameKey)
+{
+    const QString *space = argument<QString>(report, namespaceKey);
+    const QString *name = argument<QString>(report, nameKey);
+    if (space && name)
+    {
+        const Result<TypeId> type = TypeId::create(*space, *name);
+        if (type.hasValue())
+        {
+            return type.value();
+        }
+    }
+    return std::nullopt;
+}
 } // namespace
+
+DiagnosticId ThemeDiagnostics::contractTypeConflict()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ContractTypeConflict")).value();
+}
+
+std::optional<ThemeDiagnostics::ContractTypeConflictDetails> ThemeDiagnostics::contractTypeConflictDetails(
+    const Diagnostic &report)
+{
+    if (report.id() != contractTypeConflict())
+    {
+        return std::nullopt;
+    }
+    const std::optional<TokenId> id = reportedToken(report);
+    const std::optional<TypeId> declared =
+        reportedType(report, QStringLiteral("declaredNamespace"), QStringLiteral("declaredLocalName"));
+    const std::optional<TypeId> expected =
+        reportedType(report, QStringLiteral("expectedNamespace"), QStringLiteral("expectedLocalName"));
+    if (!id || !declared || !expected || declared == expected)
+    {
+        return std::nullopt;
+    }
+    return ContractTypeConflictDetails{*id, *declared, *expected};
+}
+
+DiagnosticId ThemeDiagnostics::missingContractToken()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingContractToken")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::missingContractTokenDetails(const Diagnostic &report)
+{
+    return report.id() == missingContractToken() ? reportedToken(report) : std::nullopt;
+}
 
 DiagnosticId ThemeDiagnostics::missingRequiredToken()
 {

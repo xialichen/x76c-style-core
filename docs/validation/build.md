@@ -366,7 +366,7 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 
 对照[主题准备的阶段产物](scenarios.md#主题准备的阶段产物)：
 
-- PREP-02：无契约时，空定义产生空快照；缺少契约必需项的分支留待契约接入。
+- PREP-02：无契约时，空定义产生空快照；缺少契约必需项的分支见下方契约验收。
 - PREP-05：用户层重复声明 `accent`，定位重复且不交付任何产物。
 - PREP-06：完整材质的专用合并被拒绝，不回退或单独交付颜色；另验回调异常传播。
 - PREP-09：半径和噪声字段专用合并成功，缺少染色颜色导致完整解析失败；可读取合并后的字段，定位原诊断、Token 与类型，无快照。
@@ -382,6 +382,26 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - PREP-18：未知材质的负半径不作非法值推断。另验注册后非必需的已知材质完整解析失败，以及诊断参数损坏。
 
 另验层序与选择、原生类型严格匹配、缺值区分、快照独立持有、解析回调重入与异常传播、主因及附加诊断，以及引用不会被当作原生值交付。
+
+### Token 契约与本次要求
+
+[施工工单 #40](https://github.com/xialichen/x76c-style-core/issues/40) 的[独立宿主](../../tests/core/TokenContractTest.cpp)只使用核心公开接口，不需要应用对象、Widgets、运行时或文件。
+
+```sh
+cmake --build build/core --config Debug --target X76CTokenContractTest
+ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Contract$' --output-on-failure
+```
+
+对照[契约与本次使用要求](scenarios.md#契约与本次使用要求)和[准备产物](scenarios.md#主题准备的阶段产物)：
+
+- REQ-04、13：只有合法强调色时兼容且成功，不补可选宽度、不引入私有要求。消费者独立采用另由路径 C 联验。
+- REQ-05、PREP-11：调用者追加宽度，兼容但失败，保留强调色定义，无快照，缺项不归因于契约。
+- REQ-06、07：调用者只要求强调色，不能削弱契约对宽度的要求；重复要求同一已有项不冲突。
+- REQ-11：同层重复导致无法判定；区别于无契约和显式空契约。另验已确认违规不被独立失败覆盖。
+- REQ-12：同一主题、注册表与契约依次成功、失败、成功，追加要求不遗留。
+- PREP-02：空主题无要求时有空快照，缺少契约必需项时仍有空定义但无快照。
+
+对照[可选项与设计类型校验](scenarios.md#可选项与设计类型校验)：核对两色与四项解析、时长与尺寸冲突、未知材质的保留与显式要求、注册后合法和负半径输入、解析异常传播。另验诊断的完整标识和损坏参数。删除材质声明后的 `Reject` 策略及直接、间接引用依赖分别随额外项策略和引用解析联验。
 
 ## 主题层专用合并的独立验收
 

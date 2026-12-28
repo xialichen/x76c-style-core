@@ -140,10 +140,12 @@ namespace x76c::style::TokenDiagnostics {
 
 ## 类型不可用与缺少必需项
 
-组合完成后，`x76c.style.theme` 域区分以下原因。对应的 `ThemeDiagnostics::unavailableTypeDetails()` 和 `ThemeDiagnostics::missingRequiredTokenDetails()` 校验完整诊断标识和必需参数，不符时返回空。
+组合完成后，`x76c.style.theme` 域区分以下原因。各自对应的同名 `Details` 读取函数校验完整诊断标识和必需参数，不符时返回空。
 
 - `ThemeDiagnostics::unavailableType()`（`UnavailableType`）：保留注册表的原诊断，另用此诊断定位缺少实现的字面值。必需 `tokenId`、`namespace`、`localName`（`QString`）为完整 Token 标识、类型命名空间及局部名称；必需 `causeDomain`、`causeCode`（`QString`）为 `TypeDiagnostics::unknownType()` 的域和码。必需 `required`（`bool`）表示该项是否为本次必需项，为真时定位诊断为 `Error`，否则为 `Warning`。原查找失败的严重程度不决定准备成败。
-- `ThemeDiagnostics::missingRequiredToken()`（`MissingRequiredToken`，`Error`）：必需 `tokenId`（`QString`）为本次要求但有效定义中不存在的完整 Token 标识。不用于已定义但无法解析的项。
+- `ThemeDiagnostics::missingRequiredToken()`（`MissingRequiredToken`，`Error`）：必需 `tokenId`（`QString`）为调用者本次显式要求但有效定义中不存在的完整 Token 标识。不用于已定义但无法解析的项。
+- `ThemeDiagnostics::missingContractToken()`（`MissingContractToken`，`Error`）：必需 `tokenId`（`QString`）为有效定义中缺少的契约必需项。两处均要求时可分别定位，不把调用者的要求写入契约。
+- `ThemeDiagnostics::contractTypeConflict()`（`ContractTypeConflict`，`Error`）：五个必需参数均为 `QString`。`tokenId` 为完整 Token 标识；`declaredNamespace`、`declaredLocalName` 为有效定义显式声明的类型命名空间和局部名称；`expectedNamespace`、`expectedLocalName` 为契约要求的类型命名空间和局部名称。`contractTypeConflictDetails()` 返回两份不同的 `TypeId` 及对应的 `TokenId`，不把同一类型读成冲突。
 
 ## 准备阶段不支持的表达式
 

@@ -255,7 +255,7 @@ if (preview.hasValue())
 
 ## 独立准备字面值主题
 
-[`ThemePreparation`](src/core/include/x76c/style/ThemePreparation.h) 接受内存定义、按顺序选中的层和类型注册表。它只生成候选产物，不切换主题，不作契约兼容性判断。以下示例假定 `base`、`user` 已创建成功，`registry` 为本次使用的注册表。
+[`ThemePreparation`](src/core/include/x76c/style/ThemePreparation.h) 接受内存定义、按顺序选中的层和类型注册表。它只生成候选产物，不切换主题。可以按需提供 Token 契约，不默认选择设计系统。以下示例假定 `base`、`user` 已创建成功，`registry` 为本次使用的注册表。
 
 ```cpp
 #include <x76c/style/ThemePreparation.h>
@@ -274,11 +274,11 @@ if (result.succeeded())
 }
 ```
 
-`prepare()` 和 `prepareDeclarations()` 的最后一个参数可省略。`options.m_requiredTokens` 只要求本次必须取得哪些值，不筛选快照。上例只要求 `accent`，仍可取得独立解析成功的 `button.radius`。缺少定义时，`ThemeDiagnostics::missingRequiredTokenDetails()` 指出缺项；空主题在无要求时产生空快照，有要求时仅交付空定义。
+`prepare()` 和 `prepareDeclarations()` 的最后一个参数可省略。`options.m_requiredTokens` 只要求本次必须取得哪些值，不筛选快照。上例只要求 `accent`，仍可取得独立解析成功的 `button.radius`。调用者显式要求的项缺失时，`ThemeDiagnostics::missingRequiredTokenDetails()` 指出缺项；空主题在无要求时产生空快照，缺少必需项时仅交付空定义。
 
 扁平主题无需分层。快照可独立保留：
 
-- 未声明类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
+- 主题和契约均未指定类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
 - 显式指定已注册类型时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
 
 原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。即使该项不是必需项，已知类型的非法值也会导致准备失败。
@@ -286,6 +286,27 @@ if (result.succeeded())
 未注册类型的完整标识和原始字段留在有效定义中，不推断字段是否合法，也不把原始数据放入快照。除保留注册表的 `TypeDiagnostics::unknownType()` 原诊断外，[`ThemeDiagnostics::unavailableTypeDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 还可定位 Token、完整类型和查找失败原因。非必需时报告警告，不阻止准备成功；本次要求该项时准备失败，无快照。
 
 引用目前仍按[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)处理。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#字面值主题准备的独立验收)。
+
+### 区分契约与本次要求
+
+样式库用 `TokenContract` 按完整标识声明各项，应用可在准备时追加要求。例如，沿用上面的 `base` 和 `registry`，假定主题只有合法的 `accent`：
+
+```cpp
+const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+const Result<TypeId> length = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
+const TokenId width = X76C_TOKEN_ID("border.width");
+TokenContract contract;
+contract.m_items = {{X76C_TOKEN_ID("accent"), {color.value(), true}}, {width, {length.value(), false}}};
+ThemePreparationOptions request;
+request.m_contract = contract;
+request.m_requiredTokens.insert(width);
+const ThemePreparationResult checked = ThemePreparation::prepare(base, {}, registry, request);
+// checked.compatibility() == ContractCompatibility::Compatible，但 checked.succeeded() 为 false。
+```
+
+契约必需项与调用者本次要求取并集。省略可选项不会补默认值，未提出的消费者需求不会自动加入。上例去掉追加要求即可成功；若改由契约要求宽度，缺失时则为 `Incompatible`。未提供契约是 `NotProvided`，显式空契约仍参与判断。组合失败或其他错误阻止完成检查且没有已确认的违规时为 `Undetermined`。
+
+组合完成后，契约可为无声明字面值指定解析类型，不改变有效定义。双方显式类型不同即不兼容，不按契约类型转换。可选项一旦提供也要校验；非法值、契约缺项与类型冲突可用[结构化诊断](docs/design/diagnostics.md#类型不可用与缺少必需项)区分。当前允许契约未列出的项。
 
 ## 提交一条诊断的参数
 
