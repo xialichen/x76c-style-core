@@ -161,6 +161,12 @@ namespace x76c::style::TokenDiagnostics {
 
 `ThemeDiagnostics::referenceCycleDetails()` 按值返回这两个 `TokenId`。域或码不符、任一必需参数缺失、类型或标识语法错误时返回空。按直接目标连接各边即可区分不同的环，不依赖诊断顺序或起点。环外引用方不标为成员，可沿同次有效定义追溯到环。
 
+## 引用类型不匹配
+
+`ThemeDiagnostics::referenceTypeMismatch()`（域 `x76c.style.theme`，码 `ReferenceTypeMismatch`，严重程度 `Error`）表示直接目标已解析，但仅有原生值或设计类型不同。四个必需参数均为 `QString`：`tokenId`、`referenceTarget` 分别是引用方与直接目标的完整 Token 标识，`expectedNamespace`、`expectedLocalName` 是引用方要求的设计类型的命名空间与本地名。
+
+`ThemeDiagnostics::referenceTypeMismatchDetails()` 按值返回两个 `TokenId` 和要求的 `TypeId`。域或码不符、参数缺失、类型不符、标识无效或两个 Token 标识相同时返回空。目标未解析时不能据原始数据报告类型不匹配。契约对引用方有类型要求且已确认违规时，兼容性为 `Incompatible`。仅主题声明要求类型时仍保留原有的 `UnsupportedExpression` 诊断，定位类型错误请用 `ReferenceTypeMismatch`。
+
 ## 准备阶段不支持的表达式
 
 `ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。

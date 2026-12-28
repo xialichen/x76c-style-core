@@ -291,7 +291,9 @@ if (result.succeeded())
 
 循环引用也会使准备失败，保留有效定义但不交付快照。用 [`ThemeDiagnostics::referenceCycleDetails(report)`](docs/design/diagnostics.md#循环引用) 读取环内直接引用。`m_tokenId` 与 `m_referenceTarget` 相同表示自引用。例如 `button.background → action.primary → color.brand → action.primary`，只有后两项相互引用，按钮背景可从本次有效定义追溯，但不是循环成员。
 
-类型不符或依赖其他不可用值的引用目前也会阻止快照生成，尚未细分的引用错误报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
+引用方可通过 `TokenDefinition::reference()` 的第二个参数或 `TokenContract::Item::m_type` 要求完整设计类型。目标是原生整数 `8` 时，要求尺寸的引用会失败；若契约为目标本身指定 `Dimension`，两项都能取得尺寸 `8`，有效定义仍保留原整数和引用。用 [`ThemeDiagnostics::referenceTypeMismatchDetails(report)`](docs/design/diagnostics.md#引用类型不匹配) 读取引用方、直接目标和要求的类型。已确认不满足契约类型要求时为 `Incompatible`；目标没有解析值时不推断类型不匹配。
+
+依赖其他不可用值时仍可能报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
 
 ### 区分契约与本次要求
 

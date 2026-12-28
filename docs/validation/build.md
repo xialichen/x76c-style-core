@@ -404,6 +404,20 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-o
 - REF-15：从有效定义追溯 `button.background → action.primary`，前者不在环内。另验三项环、自引用与缺失目标共存。
 - PREP-08：上层将颜色 `b` 改为引用 `a` 后失败，保留 `a → b` 和 `b → a` 两条定义，诊断指出循环，无快照。
 
+[#45](https://github.com/xialichen/x76c-style-core/issues/45) 的[独立宿主](../../tests/core/ReferenceTypeTest.cpp)分别通过主题声明和仅由契约要求引用方类型，对照[引用与设计类型](scenarios.md#引用与设计类型)：
+
+```sh
+cmake --build build/core --config Debug --target X76CReferenceTypeTest
+ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]ReferenceType$' --output-on-failure
+```
+
+- REF-02：尺寸引用尺寸，两项均为尺寸 `8`，引用与声明保持原样。
+- REF-03：时长引用尺寸失败，定位直接双方与要求的完整类型，区分契约违规和主题自身错误。
+- REF-05：原生整数 `8` 覆盖尺寸 `6` 后，引用不能取得尺寸；对照直接字面值可解析为尺寸。
+- REF-06：颜色引用原生文本 `"#FFFFFF"` 失败，目标不变；上游没有解析值时不追加类型不匹配。
+- REF-07：为目标本身增加尺寸契约后两项均取得尺寸 `8`，移除后重试仍失败，旧快照不变。
+- REF-09：交换声明顺序，尺寸和时长对同一整数 `150` 的两项要求均失败。另验同名不同命名空间的设计类型、异常传播、未解析目标及损坏诊断参数。
+
 ### Token 契约与本次要求
 
 [施工工单 #40](https://github.com/xialichen/x76c-style-core/issues/40) 的[独立宿主](../../tests/core/TokenContractTest.cpp)只使用核心公开接口，不需要应用对象、Widgets、运行时或文件。
