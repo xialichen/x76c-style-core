@@ -137,14 +137,6 @@ ThemePreparationResult ThemePreparation::prepareDeclarations(std::vector<ThemeDe
 
 struct ThemePreparation::Resolution
 {
-    const TypeRegistry &m_registry;
-    const ThemePreparationOptions &m_options;
-    QVector<Diagnostic> &m_reports;
-    ThemeSnapshot::Values m_values{};
-    bool m_complete = true;
-    bool m_contractBlocked = false;
-    bool m_contractViolated = false;
-
     TokenContract::Item checkItem(const TokenId &id)
     {
         if (!m_options.m_contract)
@@ -249,6 +241,14 @@ struct ThemePreparation::Resolution
             }
         }
     }
+
+    const TypeRegistry &m_registry;
+    const ThemePreparationOptions &m_options;
+    QVector<Diagnostic> &m_reports;
+    ThemeSnapshot::Values m_values{};
+    bool m_complete = true;
+    bool m_contractBlocked = false;
+    bool m_contractViolated = false;
 };
 
 ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefinition> &composed,
