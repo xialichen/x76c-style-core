@@ -17,7 +17,7 @@ namespace x76c::style
 {
 InputValidation DesignType::validateCustomLiteral(const TokenDefinition &definition) const
 {
-    const TokenDefinition::Literal *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
+    const TokenDefinition::Literal *literal = definition.literalPayload();
     if (!m_custom || !literal)
     {
         return InputValidation::failure(unexpectedInput());
@@ -98,7 +98,7 @@ InputValidation DesignType::validateLiteral(const TokenDefinition &definition) c
 
 Result<DesignValue> DesignType::parseLiteral(const TokenDefinition &definition) const
 {
-    const TokenDefinition::Literal *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
+    const TokenDefinition::Literal *literal = definition.literalPayload();
     if (!literal)
     {
         return invalidLiteral();

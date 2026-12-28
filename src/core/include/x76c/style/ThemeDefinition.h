@@ -158,7 +158,7 @@ public:
     /** 返回字面值的原生 C++ 存储类型；引用返回空。 */
     [[nodiscard]] std::optional<std::type_index> storageType() const noexcept
     {
-        if (const Literal *literal = std::get_if<Literal>(&m_expression))
+        if (const Literal *literal = literalPayload())
         {
             return (*literal)->type();
         }
@@ -168,7 +168,7 @@ public:
     /** 仅在原生存储类型匹配时复制原始数据，不进行转换。复制异常原样传播。 */
     template <typename T> [[nodiscard]] std::optional<T> literalValue() const
     {
-        const Literal *literal = std::get_if<Literal>(&m_expression);
+        const Literal *literal = literalPayload();
         if (!literal)
         {
             return std::nullopt;
@@ -196,6 +196,11 @@ private:
 
     using Literal = std::shared_ptr<const std::any>;
     using Expression = std::variant<Literal, TokenId>;
+
+    const Literal *literalPayload() const noexcept
+    {
+        return std::get_if<Literal>(&m_expression);
+    }
 
     TokenDefinition(const Expression &expression, const std::optional<TypeId> &type)
         : m_type(type), m_expression(expression)
