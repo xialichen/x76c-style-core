@@ -192,6 +192,13 @@ void flatLiteralsPreserveActualTypes()
     CHECK(snapshot.contains(ACCENT) && !snapshot.storageType(ACCENT) && !snapshot.nativeValue<QString>(ACCENT));
 }
 
+TypeRegistry registryWith(const Result<DesignType> &type)
+{
+    TypeRegistryBuilder builder;
+    CHECK(type.hasValue() && builder.registerType(type.value()).hasValue());
+    return builder.build();
+}
+
 void mixedSnapshotKeepsRegisteredIdentity()
 {
     using namespace x76c::style::tests;
@@ -204,14 +211,12 @@ void mixedSnapshotKeepsRegisteredIdentity()
     const AcrylicInput input{radius.value(), tint.value(), 9};
     const ThemeSnapshot snapshot = [&]()
     {
-        TypeRegistryBuilder builder;
-        CHECK(builder.registerType(type.value()).hasValue());
         const ThemePreparationResult result =
             ThemePreparation::prepareDeclarations({{panel, TokenDefinition::literal(input, acrylicId())},
                                                    {delay, TokenDefinition::literal(200, duration.value())},
                                                    {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"))}},
                                                   {},
-                                                  builder.build());
+                                                  registryWith(type));
         CHECK(result.succeeded());
         return result.snapshot().value();
     }();
@@ -234,8 +239,6 @@ void incompleteMergedMaterialRetainsEffectiveFields()
     { return Result<AcrylicInput>::success({lower.m_radius, upper.m_tint, upper.m_noise}); };
     const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
         acrylicId(), parseAcrylic, equalAcrylic, merge, validateAcrylicInput);
-    TypeRegistryBuilder builder;
-    CHECK(builder.registerType(type.value()).hasValue());
     const TokenId panel = X76C_TOKEN_ID("panel");
     const Result<Dimension> radius = Dimension::fromPixels(4);
     const Result<ThemeDefinition> base =
@@ -243,7 +246,7 @@ void incompleteMergedMaterialRetainsEffectiveFields()
                                  {ACCENT, TokenDefinition::literal(7)}});
     const Result<ThemeLayer> upper =
         ThemeLayer::create({{panel, TokenDefinition::literal(AcrylicInput{{}, {}, 12}, acrylicId())}});
-    const ThemePreparationResult result = ThemePreparation::prepare(base.value(), {upper.value()}, builder.build());
+    const ThemePreparationResult result = ThemePreparation::prepare(base.value(), {upper.value()}, registryWith(type));
     CHECK(!result.succeeded() && result.definition() && !result.snapshot());
     const TokenDefinition effective = result.definition()->find(panel).value();
     CHECK(effective.declaredType() == acrylicId());
@@ -274,13 +277,6 @@ void incompleteMergedMaterialRetainsEffectiveFields()
         }
     }
     CHECK(original && located);
-}
-
-TypeRegistry registryWith(const Result<DesignType> &type)
-{
-    TypeRegistryBuilder builder;
-    CHECK(type.hasValue() && builder.registerType(type.value()).hasValue());
-    return builder.build();
 }
 
 void completeFailureLocatesPrimaryAndAdditionalErrors()
@@ -392,6 +388,19 @@ void completeParserCanReenterOrThrow()
     }
 }
 
+void unregisteredTypePreservesLookupReason()
+{
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(7, x76c::style::tests::acrylicId())}});
+    bool found = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        found |= report.id() == TypeDiagnostics::unknownType();
+        CHECK(report.id() != ThemeDiagnostics::unsupportedExpression());
+    }
+    CHECK(found);
+}
+
 void unsupportedExpressionsNeverBecomeNativeValues()
 {
     const TokenId link = X76C_TOKEN_ID("button.background");
@@ -435,5 +444,6 @@ int main()
     incompleteMergedMaterialRetainsEffectiveFields();
     completeFailureLocatesPrimaryAndAdditionalErrors();
     completeParserCanReenterOrThrow();
+    unregisteredTypePreservesLookupReason();
     unsupportedExpressionsNeverBecomeNativeValues();
 }

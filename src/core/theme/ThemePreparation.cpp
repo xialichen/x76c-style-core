@@ -91,20 +91,23 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
         if (literal)
         {
             const Result<DesignType> type = registry.find(*declared);
-            if (type.hasValue())
+            if (!type.hasValue())
             {
-                const Result<DesignValue> parsed = type.value().parseLiteral(token);
-                collectReports(result.m_diagnostics, parsed, id, *declared);
-                if (parsed.hasValue())
-                {
-                    values.emplace(id, parsed.value());
-                }
-                else
-                {
-                    complete = false;
-                }
+                result.m_diagnostics += type.diagnostics();
+                complete = false;
                 continue;
             }
+            const Result<DesignValue> parsed = type.value().parseLiteral(token);
+            collectReports(result.m_diagnostics, parsed, id, *declared);
+            if (parsed.hasValue())
+            {
+                values.emplace(id, parsed.value());
+            }
+            else
+            {
+                complete = false;
+            }
+            continue;
         }
         complete = false;
         const DiagnosticArgumentsCreationResult arguments =
