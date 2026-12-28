@@ -306,7 +306,11 @@ const ThemePreparationResult checked = ThemePreparation::prepare(base, {}, regis
 
 契约必需项与调用者本次要求取并集。省略可选项不会补默认值，未提出的消费者需求不会自动加入。上例去掉追加要求即可成功；若改由契约要求宽度，缺失时则为 `Incompatible`。未提供契约是 `NotProvided`，显式空契约仍参与判断。组合失败或其他错误阻止完成检查且没有已确认的违规时为 `Undetermined`。
 
-组合完成后，契约可为无声明字面值指定解析类型，不改变有效定义。双方显式类型不同即不兼容，不按契约类型转换。可选项一旦提供也要校验；非法值、契约缺项与类型冲突可用[结构化诊断](docs/design/diagnostics.md#类型不可用与缺少必需项)区分。当前允许契约未列出的项。
+组合完成后，契约可为无声明字面值指定解析类型，不改变有效定义。双方显式类型不同即不兼容，不按契约类型转换。可选项一旦提供也要校验；非法值、契约缺项与类型冲突可用[结构化诊断](docs/design/diagnostics.md#类型不可用与缺少必需项)区分。
+
+`contract.m_extraTokenPolicy` 默认是 `ExtraTokenPolicy::Allow`，允许未声明的项且不警告。改为 `Warn` 会逐项警告，仍保留可用值；`Reject` 则判定不兼容，不生成快照。可选项也是声明，调用者追加要求不是声明。无契约时不区分额外项。
+
+例如设置 `contract.m_maxTokenSegments = 4;` 后，`navigation.sidebar.item.selected.background` 仍是合法的 `TokenId`，但与这份契约不兼容。上限默认不设，适用于有效定义中的所有项，包括额外项和类型暂不可用的项。见[独立验收](docs/validation/build.md#token-契约与本次要求)。
 
 ## 提交一条诊断的参数
 

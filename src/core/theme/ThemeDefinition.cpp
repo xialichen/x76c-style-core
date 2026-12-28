@@ -238,6 +238,38 @@ std::optional<ThemeDiagnostics::ContractTypeConflictDetails> ThemeDiagnostics::c
     return ContractTypeConflictDetails{*id, *declared, *expected};
 }
 
+DiagnosticId ThemeDiagnostics::extraToken()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ExtraToken")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::extraTokenDetails(const Diagnostic &report)
+{
+    return report.id() == extraToken() ? reportedToken(report) : std::nullopt;
+}
+
+DiagnosticId ThemeDiagnostics::tokenSegmentLimitExceeded()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("TokenSegmentLimitExceeded"))
+        .value();
+}
+
+std::optional<ThemeDiagnostics::TokenSegmentLimitDetails> ThemeDiagnostics::tokenSegmentLimitExceededDetails(
+    const Diagnostic &report)
+{
+    if (report.id() != tokenSegmentLimitExceeded())
+    {
+        return std::nullopt;
+    }
+    const std::optional<TokenId> token = reportedToken(report);
+    const quint64 *limit = argument<quint64>(report, QStringLiteral("maxSegments"));
+    if (!token || !limit || static_cast<quint64>(token->toString().count(QLatin1Char('.'))) + 1 <= *limit)
+    {
+        return std::nullopt;
+    }
+    return TokenSegmentLimitDetails{*token, *limit};
+}
+
 DiagnosticId ThemeDiagnostics::missingContractToken()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("MissingContractToken")).value();

@@ -10,6 +10,7 @@
 #include <x76c/style/TypeRegistry.h>
 
 #include <QVector>
+#include <QtGlobal>
 
 #include <functional>
 #include <map>
@@ -19,7 +20,15 @@
 
 namespace x76c::style
 {
-/** @brief 按完整 Token 标识声明契约要求；未列出的项仍允许提供。 */
+/** @brief 按有效定义中契约未声明的项执行，不受调用者追加要求影响。 */
+enum class ExtraTokenPolicy
+{
+    Allow, ///< 允许且不警告。
+    Warn,  ///< 允许并逐项警告。
+    Reject ///< 存在额外项即不兼容。
+};
+
+/** @brief 按完整 Token 标识声明契约要求；未列出的项默认允许提供。 */
 struct TokenContract
 {
     /** @brief 未指定类型时沿用主题声明或原生值；可选只允许省略，不豁免校验。 */
@@ -29,7 +38,11 @@ struct TokenContract
         bool m_required = false;      ///< 是否必须提供可用值。
     };
 
-    std::map<TokenId, Item> m_items; ///< 独立持有的各项声明。
+    std::map<TokenId, Item> m_items;                               ///< 独立持有的各项声明。
+    ExtraTokenPolicy m_extraTokenPolicy = ExtraTokenPolicy::Allow; ///< 额外 Token 策略。
+
+    /** @brief 有效定义中每个标识的分段数上限（含）；缺省不限，零仅允许空定义。 */
+    std::optional<quint64> m_maxTokenSegments = {};
 };
 
 /** @brief 仅反映指定契约，不包含调用者追加的要求。 */

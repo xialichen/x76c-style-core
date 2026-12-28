@@ -35,7 +35,7 @@ TypeId builtIn(const QString &name)
 const TypeId COLOR = builtIn(QStringLiteral("Color"));
 const TypeId DIMENSION = builtIn(QStringLiteral("Dimension"));
 
-ThemePreparationOptions example()
+ThemePreparationOptions accentAndOptionalWidth()
 {
     ThemePreparationOptions options;
     options.m_contract.emplace().m_items = {{ACCENT, {COLOR, true}}, {WIDTH, {DIMENSION, false}}};
@@ -57,13 +57,161 @@ bool hasMissing(const ThemePreparationResult &result,
     return false;
 }
 
+void checkDimension(const ThemeSnapshot &snapshot, const TokenId &id, int pixels)
+{
+    const std::optional<DesignValue> value = snapshot.designValue(id);
+    CHECK(value);
+    const std::optional<Dimension> dimension = value->asDimension();
+    CHECK(dimension);
+    CHECK(dimension->pixels() == pixels);
+}
+
+const TokenId OUTLINE = X76C_TOKEN_ID("outline.width");
+
+ThemePreparationResult prepareWithOutline(const ThemePreparationOptions &options)
+{
+    return ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR)},
+                                                  {WIDTH, TokenDefinition::literal(2, DIMENSION)},
+                                                  {OUTLINE, TokenDefinition::literal(3, DIMENSION)}},
+                                                 {},
+                                                 {},
+                                                 options);
+}
+
+void allowedExtrasRemainReadableWithoutWarnings()
+{
+    ThemePreparationOptions options = accentAndOptionalWidth();
+    options.m_requiredTokens.insert(OUTLINE);
+    const ThemePreparationResult implicit = prepareWithOutline(options);
+    options.m_contract->m_extraTokenPolicy = ExtraTokenPolicy::Allow;
+    const ThemePreparationResult allowed = prepareWithOutline(options);
+    options.m_contract.reset();
+    const ThemePreparationResult plain = prepareWithOutline(options);
+    for (const ThemePreparationResult *result : {&implicit, &allowed, &plain})
+    {
+        CHECK(result->succeeded());
+        CHECK(result->compatibility() ==
+              (result == &plain ? ContractCompatibility::NotProvided : ContractCompatibility::Compatible));
+        checkDimension(result->snapshot().value(), OUTLINE, 3);
+        for (const Diagnostic &report : result->diagnostics())
+        {
+            CHECK(report.id() != ThemeDiagnostics::extraToken());
+            CHECK(report.severity() != DiagnosticSeverity::Warning);
+        }
+    }
+}
+
+void checkExtra(const ThemePreparationResult &result, const TokenId &expected, DiagnosticSeverity severity)
+{
+    bool found = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        if (report.id() == ThemeDiagnostics::extraToken())
+        {
+            CHECK(ThemeDiagnostics::extraTokenDetails(report) == expected);
+            CHECK(report.severity() == severity);
+            found = true;
+        }
+    }
+    CHECK(found);
+}
+
+void warningsKeepRequiredAndUnrequestedExtras()
+{
+    ThemePreparationOptions options = accentAndOptionalWidth();
+    options.m_requiredTokens.insert(OUTLINE);
+    options.m_contract->m_extraTokenPolicy = ExtraTokenPolicy::Warn;
+    const ThemePreparationResult required = prepareWithOutline(options);
+    CHECK(required.succeeded() && required.compatibility() == ContractCompatibility::Compatible);
+    checkDimension(required.snapshot().value(), OUTLINE, 3);
+    checkExtra(required, OUTLINE, DiagnosticSeverity::Warning);
+
+    options.m_requiredTokens.clear();
+    options.m_contract->m_items.erase(WIDTH);
+    const ThemePreparationResult border =
+        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"))}},
+                                              {{{WIDTH, TokenDefinition::literal(2, DIMENSION)}}},
+                                              {},
+                                              options);
+    CHECK(border.succeeded() && border.compatibility() == ContractCompatibility::Compatible);
+    CHECK(border.definition()->find(ACCENT) && border.definition()->find(WIDTH));
+    CHECK(border.snapshot()->contains(ACCENT));
+    checkDimension(border.snapshot().value(), WIDTH, 2);
+    checkExtra(border, WIDTH, DiagnosticSeverity::Warning);
+}
+
+void rejectionDependsOnDeclarationsNotRequirements()
+{
+    ThemePreparationOptions options = accentAndOptionalWidth();
+    options.m_requiredTokens.insert(OUTLINE);
+    options.m_contract->m_extraTokenPolicy = ExtraTokenPolicy::Reject;
+    const ThemePreparationResult rejected = prepareWithOutline(options);
+    CHECK(!rejected.succeeded() && !rejected.snapshot());
+    CHECK(rejected.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(rejected.definition()->find(OUTLINE));
+    checkExtra(rejected, OUTLINE, DiagnosticSeverity::Error);
+    options.m_contract->m_items[OUTLINE] = {};
+    const ThemePreparationResult declared = prepareWithOutline(options);
+    CHECK(declared.succeeded() && declared.compatibility() == ContractCompatibility::Compatible);
+    checkDimension(declared.snapshot().value(), WIDTH, 2);
+    checkDimension(declared.snapshot().value(), OUTLINE, 3);
+}
+
+const TokenId BACKGROUND = X76C_TOKEN_ID("navigation.sidebar.item.selected.background");
+
+void segmentLimitBelongsToTheContract()
+{
+    const TokenId four = X76C_TOKEN_ID("navigation.sidebar.item.background");
+    const ThemeDefinition::Entry shortName{four, TokenDefinition::literal(1)};
+    const ThemeLayer::Entry longName{BACKGROUND, TokenDefinition::literal(2)};
+    ThemePreparationOptions options;
+    options.m_contract.emplace().m_items[BACKGROUND] = {};
+    const ThemePreparationResult unrestricted =
+        ThemePreparation::prepareDeclarations({shortName}, {{longName}}, {}, options);
+    CHECK(unrestricted.succeeded() && unrestricted.snapshot()->nativeValue<int>(BACKGROUND) == 2);
+    options.m_contract->m_maxTokenSegments = 4;
+    const ThemePreparationResult boundary = ThemePreparation::prepareDeclarations({shortName}, {}, {}, options);
+    CHECK(boundary.succeeded() && boundary.snapshot()->contains(four));
+    const ThemePreparationResult limited =
+        ThemePreparation::prepareDeclarations({shortName}, {{longName}}, {}, options);
+    CHECK(limited.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(!limited.snapshot() && limited.definition()->find(BACKGROUND));
+    for (const Diagnostic &report : limited.diagnostics())
+    {
+        CHECK(report.id() != TokenDiagnostics::emptyIdentifier() && report.id() != TokenDiagnostics::emptySegment());
+        CHECK(report.id() != TokenDiagnostics::invalidCharacter() &&
+              report.id() != TokenDiagnostics::unrepresentableIdentifier());
+    }
+}
+
+void misspellingsCannotSupplyRequiredTokens()
+{
+    const TokenId typo = X76C_TOKEN_ID("acccent");
+    const ThemeDefinition::Entry entry{typo, TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR)};
+    ThemePreparationOptions options = accentAndOptionalWidth();
+    for (const ExtraTokenPolicy policy : {ExtraTokenPolicy::Allow, ExtraTokenPolicy::Warn, ExtraTokenPolicy::Reject})
+    {
+        options.m_contract->m_extraTokenPolicy = policy;
+        const ThemePreparationResult result = ThemePreparation::prepareDeclarations({entry}, {}, {}, options);
+        CHECK(!result.snapshot() && result.compatibility() == ContractCompatibility::Incompatible);
+        CHECK(result.definition()->find(typo) && !result.definition()->find(ACCENT));
+        CHECK(hasMissing(result, ACCENT, ThemeDiagnostics::missingContractTokenDetails));
+        if (policy != ExtraTokenPolicy::Allow)
+        {
+            checkExtra(result,
+                       typo,
+                       policy == ExtraTokenPolicy::Warn ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error);
+        }
+    }
+}
+
 void callerRequirementsAreLocalToOnePreparation()
 {
     const Result<ThemeDefinition> base =
         ThemeDefinition::create({{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"))}});
     const ThemeDefinition &theme = base.value();
     const TypeRegistry registry;
-    ThemePreparationOptions options = example();
+    ThemePreparationOptions options = accentAndOptionalWidth();
     const ThemePreparationResult first = ThemePreparation::prepare(theme, {}, registry, options);
     CHECK(first.succeeded() && first.compatibility() == ContractCompatibility::Compatible);
     CHECK(!first.snapshot()->contains(WIDTH) && !first.definition()->find(WIDTH));
@@ -142,7 +290,7 @@ void explicitTypeConflictIsNotAnInvalidDimension()
     CHECK(corrected.succeeded() && corrected.compatibility() == ContractCompatibility::Compatible);
     const ThemeSnapshot snapshot = corrected.snapshot().value();
     CHECK(snapshot.designValue(ACCENT)->asColor() && snapshot.designValue(PRIMARY_TEXT)->asColor());
-    CHECK(snapshot.designValue(RADIUS)->asDimension()->pixels() == 8);
+    checkDimension(snapshot, RADIUS, 8);
     CHECK(snapshot.designValue(ANIMATION_DURATION)->asDuration() == duration.value());
     CHECK(conflict.compatibility() == ContractCompatibility::Incompatible && !onlyColors.snapshot()->contains(RADIUS));
 }
@@ -152,6 +300,65 @@ Diagnostic diagnosticWith(const DiagnosticId &id, const QVector<DiagnosticArgume
     const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(fields);
     CHECK(arguments.valueOrNull());
     return Diagnostic::create(id, DiagnosticSeverity::Error, QStringLiteral("Test."), *arguments.valueOrNull()).value();
+}
+
+void aNameViolationKeepsIndependentWarnings()
+{
+    using namespace ThemeDiagnostics;
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_maxTokenSegments = 4;
+    contract.m_extraTokenPolicy = ExtraTokenPolicy::Warn;
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{BACKGROUND, TokenDefinition::literal(QJsonObject{}, tests::acrylicId())}}, {}, {}, options);
+    CHECK(!result.snapshot() && result.compatibility() == ContractCompatibility::Incompatible);
+    checkExtra(result, BACKGROUND, DiagnosticSeverity::Warning);
+    bool located = false;
+    bool unavailable = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<UnavailableTypeDetails> type = unavailableTypeDetails(report);
+        unavailable |= type && type->m_tokenId == BACKGROUND && !type->m_required;
+        if (report.id() == tokenSegmentLimitExceeded())
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const std::optional<TokenSegmentLimitDetails> details = tokenSegmentLimitExceededDetails(report);
+            CHECK(details && details->m_tokenId == BACKGROUND && details->m_maxSegments == 4);
+            located = true;
+        }
+    }
+    CHECK(located && unavailable);
+}
+
+void policyDiagnosticsRequireCompleteAndConsistentArguments()
+{
+    using namespace ThemeDiagnostics;
+    const DiagnosticId extra = extraToken();
+    const DiagnosticId limit = tokenSegmentLimitExceeded();
+    const QString domain = QStringLiteral("x76c.style.theme");
+    CHECK(extra == DiagnosticId::create(domain, QStringLiteral("ExtraToken")).value());
+    CHECK(limit == DiagnosticId::create(domain, QStringLiteral("TokenSegmentLimitExceeded")).value());
+    const DiagnosticArgumentEntry token(QStringLiteral("tokenId"), BACKGROUND.toString());
+    const DiagnosticArgumentEntry maximum(QStringLiteral("maxSegments"), quint64{4});
+    CHECK(extraTokenDetails(diagnosticWith(extra, {token})) == BACKGROUND);
+    CHECK(tokenSegmentLimitExceededDetails(diagnosticWith(limit, {token, maximum})).value().m_maxSegments == 4);
+    CHECK(!extraTokenDetails(diagnosticWith(limit, {token, maximum})));
+    CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(extra, {token, maximum})));
+    CHECK(!extraTokenDetails(
+        diagnosticWith(DiagnosticId::create(QStringLiteral("other"), extra.code()).value(), {token})));
+    CHECK(!tokenSegmentLimitExceededDetails(
+        diagnosticWith(DiagnosticId::create(QStringLiteral("other"), limit.code()).value(), {token, maximum})));
+    CHECK(!extraTokenDetails(diagnosticWith(extra, {})));
+    CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(limit, {maximum})));
+    for (const DiagnosticArgumentEntry &bad :
+         QVector<DiagnosticArgumentEntry>{{token.name(), false}, {token.name(), QStringLiteral("a..b")}})
+    {
+        CHECK(!extraTokenDetails(diagnosticWith(extra, {bad})));
+        CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(limit, {bad, maximum})));
+    }
+    CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(limit, {token})));
+    CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(limit, {token, {maximum.name(), qint64{4}}})));
+    CHECK(!tokenSegmentLimitExceededDetails(diagnosticWith(limit, {token, {maximum.name(), quint64{5}}})));
 }
 
 void damagedContractReportsAreRejected()
@@ -188,6 +395,28 @@ void damagedContractReportsAreRejected()
     }
     fields[1] = {QStringLiteral("declaredNamespace"), DIMENSION.nameSpace()};
     CHECK(!contractTypeConflictDetails(diagnosticWith(conflict, fields)));
+}
+
+void unknownMaterialIsExtraOnlyAfterRemovingItsDeclaration()
+{
+    ThemePreparationOptions options = materialContract();
+    options.m_contract->m_extraTokenPolicy = ExtraTokenPolicy::Reject;
+    std::vector<ThemeDefinition::Entry> base = colors();
+    base.emplace_back(MATERIAL, TokenDefinition::literal(QJsonObject{}, tests::acrylicId()));
+    const ThemePreparationResult declared = ThemePreparation::prepareDeclarations(base, {}, {}, options);
+    CHECK(declared.succeeded() && !declared.snapshot()->contains(MATERIAL));
+    for (const Diagnostic &report : declared.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::extraToken());
+    }
+    options.m_contract->m_items.erase(MATERIAL);
+    const ThemePreparationResult rejected = ThemePreparation::prepareDeclarations(base, {}, {}, options);
+    CHECK(!rejected.snapshot() && rejected.compatibility() == ContractCompatibility::Incompatible);
+    checkExtra(rejected, MATERIAL, DiagnosticSeverity::Error);
+    options.m_contract->m_extraTokenPolicy = ExtraTokenPolicy::Warn;
+    const ThemePreparationResult warned = ThemePreparation::prepareDeclarations(base, {}, {}, options);
+    CHECK(warned.succeeded() && !warned.snapshot()->contains(MATERIAL));
+    checkExtra(warned, MATERIAL, DiagnosticSeverity::Warning);
 }
 
 void unknownMaterialNeedsAnImplementationOnlyWhenRequired()
@@ -299,7 +528,7 @@ void optionalMaterialUsesCompleteParsing()
 
 void incompleteChecksDoNotMaskKnownViolations()
 {
-    ThemePreparationOptions options = example();
+    ThemePreparationOptions options = accentAndOptionalWidth();
     options.m_requiredTokens.insert(ACCENT);
     const ThemeDefinition::Entry unresolved{ACCENT, TokenDefinition::reference(X76C_TOKEN_ID("missing.color"))};
     const ThemePreparationResult blocked = ThemePreparation::prepareDeclarations({unresolved}, {}, {}, options);
@@ -361,11 +590,19 @@ void compatibilityNeedsAContractAndCompleteComposition()
 
 int main()
 {
+    allowedExtrasRemainReadableWithoutWarnings();
+    warningsKeepRequiredAndUnrequestedExtras();
+    rejectionDependsOnDeclarationsNotRequirements();
+    segmentLimitBelongsToTheContract();
+    misspellingsCannotSupplyRequiredTokens();
     compatibilityNeedsAContractAndCompleteComposition();
     contractRequirementsCannotBeWeakened();
     callerRequirementsAreLocalToOnePreparation();
     explicitTypeConflictIsNotAnInvalidDimension();
+    aNameViolationKeepsIndependentWarnings();
+    policyDiagnosticsRequireCompleteAndConsistentArguments();
     damagedContractReportsAreRejected();
+    unknownMaterialIsExtraOnlyAfterRemovingItsDeclaration();
     unknownMaterialNeedsAnImplementationOnlyWhenRequired();
     optionalMaterialUsesCompleteParsing();
     incompleteChecksDoNotMaskKnownViolations();

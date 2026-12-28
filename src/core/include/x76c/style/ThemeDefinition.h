@@ -148,6 +148,26 @@ struct ContractTypeConflictDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ContractTypeConflictDetails> contractTypeConflictDetails(
     const Diagnostic &report);
 
+/** @brief 契约未声明的额外项；必需参数 tokenId（QString）为完整 Token 标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId extraToken();
+
+/** @brief 从额外项诊断读取完整标识；诊断标识不符或参数无效时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> extraTokenDetails(const Diagnostic &report);
+
+/** @brief 标识超出契约分段数上限；必需参数为 tokenId（QString）和 maxSegments（quint64）。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId tokenSegmentLimitExceeded();
+
+/** @brief 契约命名约束的违规位置与限制，不表示通用标识语法错误。 */
+struct TokenSegmentLimitDetails
+{
+    TokenId m_tokenId;     ///< 有效定义中超限的完整标识。
+    quint64 m_maxSegments; ///< 契约允许的最大分段数（含）。
+};
+
+/** @brief 校验完整诊断标识及参数，标识不符、参数无效或未超限时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenSegmentLimitDetails> tokenSegmentLimitExceededDetails(
+    const Diagnostic &report);
+
 /** @brief 契约必需项缺少定义。必需参数 tokenId（QString）为缺失的完整 Token 标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingContractToken();
 
