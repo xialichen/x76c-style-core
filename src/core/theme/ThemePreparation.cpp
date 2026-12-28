@@ -272,11 +272,6 @@ struct ThemePreparation::Resolution
             {
                 m_contractViolated = true;
             }
-            else
-            {
-                // 仅主题自身的要求未满足时，保留原有的表达式错误供旧调用方读取。
-                reportUnsupported(id);
-            }
             return;
         }
         rejectValue(link.m_item);
