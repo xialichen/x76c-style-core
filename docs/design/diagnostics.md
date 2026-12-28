@@ -148,6 +148,7 @@ namespace x76c::style::TokenDiagnostics {
 - `ThemeDiagnostics::extraToken()`（`ExtraToken`）：必需 `tokenId`（`QString`）为有效定义中契约未声明的完整 Token 标识。`Warn` 时为 `Warning`，`Reject` 时为 `Error`，`Allow` 或无契约时不产生。`extraTokenDetails()` 返回该 `TokenId`。
 - `ThemeDiagnostics::literalForbidden()`（`LiteralForbidden`，`Error`）：必需 `tokenId`（`QString`）为使用了契约禁止的字面值的完整 Token 标识。`literalForbiddenDetails()` 返回该 `TokenId`，不表示值本身非法。
 - `ThemeDiagnostics::referenceForbidden()`（`ReferenceForbidden`，`Error`）：必需 `tokenId`（`QString`）为使用了契约禁止的引用的完整 Token 标识。`referenceForbiddenDetails()` 返回引用方的 `TokenId`，而非目标。
+- `ThemeDiagnostics::referenceTargetForbidden()`（`ReferenceTargetForbidden`，`Error`）：有效定义中的直接关系违反契约的目标标识或目标分层许可。必需参数 `tokenId`、`referenceTarget`（均为 `QString`）分别为直接引用方和实际直接目标的完整标识。`referenceTargetForbiddenDetails()` 按值返回对应的两个 `TokenId`；域或码不符、任一参数缺失、类型或标识语法错误时返回空。自引用时两者可相同。该诊断不表示目标缺失，也不追究间接依赖。
 - `ThemeDiagnostics::tokenSegmentLimitExceeded()`（`TokenSegmentLimitExceeded`，`Error`）：必需 `tokenId`（`QString`）为超限的完整 Token 标识，必需 `maxSegments`（`quint64`）为契约允许的分段数上限（含）。`tokenSegmentLimitExceededDetails()` 仅在标识合法且分段数确实超限时返回标识和上限。
 - `ThemeDiagnostics::contractTypeConflict()`（`ContractTypeConflict`，`Error`）：五个必需参数均为 `QString`。`tokenId` 为完整 Token 标识；`declaredNamespace`、`declaredLocalName` 为有效定义显式声明的类型命名空间和局部名称；`expectedNamespace`、`expectedLocalName` 为契约要求的类型命名空间和局部名称。`contractTypeConflictDetails()` 返回两份不同的 `TypeId` 及对应的 `TokenId`，不把同一类型读成冲突。
 

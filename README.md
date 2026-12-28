@@ -334,6 +334,19 @@ contract.m_layerPermissions[swatches].m_allowReference = false;
 
 两种表达默认都允许。分层名由契约自定，精确匹配，与输入主题层无关。未分层或没有匹配规则时只看本项；同时设限时须两者都允许。只检查组合后每项实际采用的表达，包括引用链中间项。即使最终同色，禁止的表达仍为 `Incompatible`；上层修正表达也不能掩盖下层非法数据。用 `ThemeDiagnostics::literalForbiddenDetails()` 或 `referenceForbiddenDetails()` [读取违规项](docs/design/diagnostics.md#类型不可用与缺少必需项)。
 
+还可以限定直接目标。例如，按钮只允许引用 `action.primary`，且目标必须属于 `roles` 层：
+
+```cpp
+const TokenId action = X76C_TOKEN_ID("action.primary");
+const QString roles = QStringLiteral("roles");
+contract.m_items[action].m_layer = roles;
+TokenContract::Permissions &button = contract.m_items[X76C_TOKEN_ID("button.background")].m_permissions;
+button.m_allowedTargets = std::set<TokenId>{action};
+button.m_allowedTargetLayers = std::set<QString>{roles};
+```
+
+两个集合都可用于单项或分层，所有已设置的限制取交集。未设置不限制，显式空集禁止所有直接目标。限定目标层时，契约未声明或未分层的目标不匹配。契约声明不能替代主题定义。`action.primary` 仍可按自己的许可引用基础色，按钮可间接取得该颜色。按钮跳过它直接引用基础色时，用 [`ThemeDiagnostics::referenceTargetForbiddenDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 读取实际引用方和直接目标。
+
 ## 提交一条诊断的参数
 
 扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。

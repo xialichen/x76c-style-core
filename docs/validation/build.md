@@ -460,6 +460,17 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Contract$' --output
 - RULE-09：自定义分层禁止字面值，上层用同色字面值覆盖中间项时定位该项。另验单项与分层许可取交集，以及两种诊断的完整标识和损坏参数。
 - RULE-11：上层改为合法引用，下层显式声明的非法颜色仍导致组合失败，定位基础定义中的按钮项。
 
+[施工工单 #48](https://github.com/xialichen/x76c-style-core/issues/48) 复用 `ThemePreparation.Contract`，对照[契约的引用约束](scenarios.md#契约的引用约束)和[准备产物](scenarios.md#主题准备的阶段产物)：
+
+- RULE-05：按自定义分层允许组件引用语义项、语义项引用原始项，三项均读回蓝色。
+- RULE-06、PREP-10：组件跳过语义项时不兼容，保留违规引用，无快照，诊断定位直接双方而非目标缺失。
+- RULE-07：单独限制组件的直接目标，不禁止经语义项间接取得蓝色。
+- RULE-08：语义项绕道另一语义项时，只定位该违规关系。
+- RULE-10：下层字面值或直接指向原始项，上层改为指向语义项后均成功。
+- RULE-12：固定主题只改直接目标许可，兼容性随之改变，原输入不变。
+
+另验单项与分层取交集、空集与无限制、未声明或未分层的目标、声明不能补足缺失定义、自引用及诊断参数损坏。
+
 ## 主题层专用合并的独立验收
 
 [施工工单 #29](https://github.com/xialichen/x76c-style-core/issues/29) 的[独立宿主](../../tests/core/ThemeMergeTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。

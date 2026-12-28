@@ -106,14 +106,10 @@ Diagnostic typeConflict(const TokenId &id, const TypeId &declared, const TypeId 
         .value();
 }
 
-bool allowsExpression(const TokenContract::Permissions &permissions, bool reference)
+template <typename Predicate>
+bool permitted(const TokenContract &contract, const TokenContract::Item &item, Predicate allows)
 {
-    return reference ? permissions.m_allowReference : permissions.m_allowLiteral;
-}
-
-bool allowsExpression(const TokenContract &contract, const TokenContract::Item &item, bool reference)
-{
-    if (!allowsExpression(item.m_permissions, reference))
+    if (!allows(item.m_permissions))
     {
         return false;
     }
@@ -123,7 +119,22 @@ bool allowsExpression(const TokenContract &contract, const TokenContract::Item &
     }
     const std::map<QString, TokenContract::Permissions>::const_iterator layer =
         contract.m_layerPermissions.find(*item.m_layer);
-    return layer == contract.m_layerPermissions.end() || allowsExpression(layer->second, reference);
+    return layer == contract.m_layerPermissions.end() || allows(layer->second);
+}
+
+bool allowsTarget(const TokenContract &contract, const TokenContract::Permissions &rules, const TokenId &target)
+{
+    if (rules.m_allowedTargets && rules.m_allowedTargets->count(target) == 0)
+    {
+        return false;
+    }
+    if (!rules.m_allowedTargetLayers)
+    {
+        return true;
+    }
+    const std::map<TokenId, TokenContract::Item>::const_iterator entry = contract.m_items.find(target);
+    return entry != contract.m_items.end() && entry->second.m_layer &&
+           rules.m_allowedTargetLayers->count(*entry->second.m_layer) != 0;
 }
 
 bool checkContract(const TokenContract &contract,
@@ -134,14 +145,32 @@ bool checkContract(const TokenContract &contract,
     for (const auto &[id, item] : contract.m_items)
     {
         const std::optional<TokenDefinition> token = definition.find(id);
-        const bool reference = token && token->referenceTarget().has_value();
-        if (token && !allowsExpression(contract, item, reference))
+        const std::optional<TokenId> target = token ? token->referenceTarget() : std::nullopt;
+        const bool reference = target.has_value();
+        if (token && !permitted(contract,
+                                item,
+                                [reference](const TokenContract::Permissions &rules)
+                                { return reference ? rules.m_allowReference : rules.m_allowLiteral; }))
         {
             reports.append(
                 tokenReport(reference ? ThemeDiagnostics::referenceForbidden() : ThemeDiagnostics::literalForbidden(),
                             id,
                             reference ? QStringLiteral("Contract forbids a reference.")
                                       : QStringLiteral("Contract forbids a literal.")));
+            satisfied = false;
+        }
+        if (target && !permitted(contract,
+                                 item,
+                                 [&contract, &target](const TokenContract::Permissions &rules)
+                                 { return allowsTarget(contract, rules, *target); }))
+        {
+            const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(
+                {{QStringLiteral("tokenId"), id.toString()}, {QStringLiteral("referenceTarget"), target->toString()}});
+            reports.append(Diagnostic::create(ThemeDiagnostics::referenceTargetForbidden(),
+                                              DiagnosticSeverity::Error,
+                                              QStringLiteral("Contract forbids this direct reference target."),
+                                              *arguments.valueOrNull())
+                               .value());
             satisfied = false;
         }
         const std::optional<TypeId> declared = token ? token->declaredType() : std::nullopt;

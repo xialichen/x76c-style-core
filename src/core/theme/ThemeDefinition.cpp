@@ -212,7 +212,9 @@ std::optional<ReportedReference> reportedReference(const Diagnostic &report, con
     }
     const std::optional<TokenId> source = reportedToken(report);
     const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
-    if (!source || !target || (*source == *target && reason != ThemeDiagnostics::referenceCycle()))
+    if (!source || !target ||
+        (*source == *target && reason != ThemeDiagnostics::referenceCycle() &&
+         reason != ThemeDiagnostics::referenceTargetForbidden()))
     {
         return std::nullopt;
     }
@@ -287,6 +289,22 @@ DiagnosticId ThemeDiagnostics::referenceForbidden()
 std::optional<TokenId> ThemeDiagnostics::referenceForbiddenDetails(const Diagnostic &report)
 {
     return report.id() == referenceForbidden() ? reportedToken(report) : std::nullopt;
+}
+
+DiagnosticId ThemeDiagnostics::referenceTargetForbidden()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceTargetForbidden")).value();
+}
+
+std::optional<ThemeDiagnostics::ReferenceTargetForbiddenDetails> ThemeDiagnostics::referenceTargetForbiddenDetails(
+    const Diagnostic &report)
+{
+    const std::optional<ReportedReference> edge = reportedReference(report, referenceTargetForbidden());
+    if (!edge)
+    {
+        return std::nullopt;
+    }
+    return ReferenceTargetForbiddenDetails{edge->m_source, edge->m_target};
 }
 
 DiagnosticId ThemeDiagnostics::tokenSegmentLimitExceeded()

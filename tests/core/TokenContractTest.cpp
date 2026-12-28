@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "AcrylicMaterial.h"
@@ -42,9 +43,9 @@ ThemePreparationOptions accentAndOptionalWidth()
     return options;
 }
 
-bool hasMissing(const ThemePreparationResult &result,
-                const TokenId &token,
-                std::optional<TokenId> (*read)(const Diagnostic &))
+bool hasTokenDiagnostic(const ThemePreparationResult &result,
+                        const TokenId &token,
+                        std::optional<TokenId> (*read)(const Diagnostic &))
 {
     for (const Diagnostic &report : result.diagnostics())
     {
@@ -163,6 +164,137 @@ const TokenId BLUE = X76C_TOKEN_ID("color.blue.500");
 const TokenId BUTTON = X76C_TOKEN_ID("button.background");
 const TokenDefinition BLUE_LITERAL = TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR);
 
+const TokenId ACTION = X76C_TOKEN_ID("action.primary");
+
+void checkForbiddenEdge(const ThemePreparationResult &result, const TokenId &source, const TokenId &target)
+{
+    using namespace ThemeDiagnostics;
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    CHECK(result.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(result.definition().value().find(source).value().referenceTarget() == target);
+    bool located = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(report.id() != missingReferenceTarget());
+        if (report.id() == referenceTargetForbidden())
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const std::optional<ReferenceTargetForbiddenDetails> edge = referenceTargetForbiddenDetails(report);
+            CHECK(edge && edge->m_tokenId == source && edge->m_referenceTarget == target);
+            located = true;
+        }
+    }
+    CHECK(located);
+}
+
+void onlyEffectiveDirectTargetsNeedPermission()
+{
+    const std::vector<ThemeDefinition::Entry> shortcut{
+        {BLUE, BLUE_LITERAL}, {ACTION, TokenDefinition::reference(BLUE)}, {BUTTON, TokenDefinition::reference(BLUE)}};
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items = {{BLUE, {COLOR, true}}, {ACTION, {COLOR, true}}, {BUTTON, {COLOR, true}}};
+    TokenContract::Permissions &button = contract.m_items[BUTTON].m_permissions;
+    const ThemePreparationResult allowed = ThemePreparation::prepareDeclarations(shortcut, {}, {}, options);
+    CHECK(allowed.succeeded() && allowed.compatibility() == ContractCompatibility::Compatible);
+    button.m_allowedTargets = std::set<TokenId>{ACTION, BUTTON};
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(shortcut, {}, {}, options), BUTTON, BLUE);
+    const ThemePreparationResult repaired =
+        ThemePreparation::prepareDeclarations(shortcut, {{{BUTTON, TokenDefinition::reference(ACTION)}}}, {}, options);
+    CHECK(repaired.succeeded() && repaired.compatibility() == ContractCompatibility::Compatible);
+    CHECK(repaired.definition().value().find(BUTTON).value().referenceTarget() == ACTION);
+    CHECK(allowed.definition().value().find(BUTTON).value().referenceTarget() == BLUE);
+    CHECK(shortcut.back().second.referenceTarget() == BLUE);
+    button.m_allowedTargets.emplace();
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(shortcut, {}, {}, options), BUTTON, BLUE);
+}
+
+void designLayersCheckEachLinkIndependently()
+{
+    const QString raw = QStringLiteral("palette");
+    const QString semantic = QStringLiteral("roles");
+    const QString components = QStringLiteral("controls");
+    const TokenId alternate = X76C_TOKEN_ID("action.alt");
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items = {{BLUE, {COLOR, true, {}, raw}},
+                        {ACTION, {COLOR, true, {}, semantic}},
+                        {alternate, {COLOR, false, {}, semantic}},
+                        {BUTTON, {COLOR, true, {}, components}}};
+    contract.m_layerPermissions[raw].m_allowReference = false;
+    contract.m_layerPermissions[semantic].m_allowLiteral = false;
+    contract.m_layerPermissions[semantic].m_allowedTargetLayers = std::set<QString>{raw};
+    TokenContract::Permissions &controls = contract.m_layerPermissions[components];
+    controls.m_allowLiteral = false;
+    controls.m_allowedTargetLayers = std::set<QString>{semantic};
+    const ThemeDefinition::Entry source{BLUE, BLUE_LITERAL};
+    const ThemeDefinition::Entry middle{ACTION, TokenDefinition::reference(BLUE)};
+    const ThemeDefinition::Entry button{BUTTON, TokenDefinition::reference(ACTION)};
+    const std::vector<ThemeDefinition::Entry> base{source, middle, button};
+    const ThemePreparationResult linked = ThemePreparation::prepareDeclarations(base, {}, {}, options);
+    CHECK(linked.succeeded() && linked.compatibility() == ContractCompatibility::Compatible);
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    for (const TokenId &id : {BLUE, ACTION, BUTTON})
+    {
+        CHECK(linked.snapshot().value().designValue(id).value().asColor() == blue.value());
+    }
+    const ThemeDefinition::Entry shortcut{BUTTON, TokenDefinition::reference(BLUE)};
+    checkForbiddenEdge(
+        ThemePreparation::prepareDeclarations({source, middle, shortcut}, {}, {}, options), BUTTON, BLUE);
+    for (const ThemeDefinition::Entry &lower : {shortcut, ThemeDefinition::Entry{BUTTON, BLUE_LITERAL}})
+    {
+        const ThemePreparationResult repaired =
+            ThemePreparation::prepareDeclarations({source, middle, lower}, {{button}}, {}, options);
+        CHECK(repaired.succeeded() && repaired.compatibility() == ContractCompatibility::Compatible);
+        CHECK(repaired.definition().value().find(BUTTON).value().referenceTarget() == ACTION);
+    }
+    const ThemePreparationResult detour = ThemePreparation::prepareDeclarations(
+        base,
+        {{{ACTION, TokenDefinition::reference(alternate)}, {alternate, TokenDefinition::reference(BLUE)}}},
+        {},
+        options);
+    checkForbiddenEdge(detour, ACTION, alternate);
+}
+
+void targetPermissionsIntersectEvenBeforeResolution()
+{
+    const QString controls = QStringLiteral("controls");
+    const QString palette = QStringLiteral("palette");
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items[BUTTON].m_layer = controls;
+    TokenContract::Permissions &item = contract.m_items[BUTTON].m_permissions;
+    TokenContract::Permissions &layer = contract.m_layerPermissions[controls];
+    item.m_allowedTargets = std::set<TokenId>{BLUE};
+    layer.m_allowedTargetLayers = std::set<QString>{palette};
+    const std::vector<ThemeDefinition::Entry> base{{BLUE, BLUE_LITERAL}, {BUTTON, TokenDefinition::reference(BLUE)}};
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(base, {}, {}, options), BUTTON, BLUE);
+    contract.m_items[BLUE].m_layer = std::nullopt;
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(base, {}, {}, options), BUTTON, BLUE);
+    contract.m_items[BLUE].m_layer = palette;
+    CHECK(ThemePreparation::prepareDeclarations(base, {}, {}, options).succeeded());
+    const ThemePreparationResult missing = ThemePreparation::prepareDeclarations({base.back()}, {}, {}, options);
+    CHECK(!missing.succeeded() && missing.definition() && !missing.snapshot());
+    CHECK(!missing.definition().value().find(BLUE));
+    bool located = false;
+    for (const Diagnostic &report : missing.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::referenceTargetForbidden());
+        const std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> edge =
+            ThemeDiagnostics::missingReferenceTargetDetails(report);
+        located |= edge && edge->m_tokenId == BUTTON && edge->m_referenceTarget == BLUE;
+    }
+    CHECK(located);
+    item.m_allowedTargets.emplace();
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(base, {}, {}, options), BUTTON, BLUE);
+    item.m_allowedTargets.reset();
+    layer.m_allowedTargetLayers.emplace();
+    checkForbiddenEdge(ThemePreparation::prepareDeclarations(base, {}, {}, options), BUTTON, BLUE);
+    const ThemePreparationResult self =
+        ThemePreparation::prepareDeclarations({{BUTTON, TokenDefinition::reference(BUTTON)}}, {}, {}, options);
+    checkForbiddenEdge(self, BUTTON, BUTTON);
+}
+
 void equalColorsDoNotExcuseForbiddenLiterals()
 {
     ThemePreparationOptions options;
@@ -185,7 +317,7 @@ void equalColorsDoNotExcuseForbiddenLiterals()
         ThemePreparation::prepareDeclarations({source, {BUTTON, BLUE_LITERAL}}, {}, {}, options);
     CHECK(!fixed.succeeded() && fixed.definition() && !fixed.snapshot());
     CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(hasTokenDiagnostic(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
     for (const Diagnostic &report : fixed.diagnostics())
     {
         CHECK(report.id() != ThemeDiagnostics::invalidDesignValue() && report.id() != ThemeDiagnostics::invalidInput());
@@ -212,8 +344,8 @@ void customLayerChecksOnlyEffectiveExpressions()
         ThemePreparation::prepareDeclarations(base, {{{action, BLUE_LITERAL}}}, {}, options);
     CHECK(!fixed.succeeded() && !fixed.snapshot() && fixed.definition());
     CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(fixed, action, ThemeDiagnostics::literalForbiddenDetails));
-    CHECK(!hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(hasTokenDiagnostic(fixed, action, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(!hasTokenDiagnostic(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
     CHECK(linked.definition().value().find(action).value().referenceTarget() == BLUE);
     CHECK(!fixed.definition().value().find(action).value().referenceTarget());
 
@@ -253,11 +385,11 @@ void neitherPermissionCanOverrideADenial()
     contract.m_items[BUTTON].m_permissions.m_allowLiteral = false;
     const ThemePreparationResult linked = ThemePreparation::prepareDeclarations({source, link}, {}, {}, options);
     CHECK(linked.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(linked, BUTTON, ThemeDiagnostics::referenceForbiddenDetails));
+    CHECK(hasTokenDiagnostic(linked, BUTTON, ThemeDiagnostics::referenceForbiddenDetails));
     const ThemePreparationResult fixed =
         ThemePreparation::prepareDeclarations({source, {BUTTON, BLUE_LITERAL}}, {}, {}, options);
     CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(hasTokenDiagnostic(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
     CHECK(ThemePreparation::prepareDeclarations({source}, {}, {}, options).succeeded());
 }
 
@@ -297,7 +429,7 @@ void misspellingsCannotSupplyRequiredTokens()
         const ThemePreparationResult result = ThemePreparation::prepareDeclarations({entry}, {}, {}, options);
         CHECK(!result.snapshot() && result.compatibility() == ContractCompatibility::Incompatible);
         CHECK(result.definition()->find(typo) && !result.definition()->find(ACCENT));
-        CHECK(hasMissing(result, ACCENT, ThemeDiagnostics::missingContractTokenDetails));
+        CHECK(hasTokenDiagnostic(result, ACCENT, ThemeDiagnostics::missingContractTokenDetails));
         if (policy != ExtraTokenPolicy::Allow)
         {
             checkExtra(result,
@@ -324,8 +456,8 @@ void callerRequirementsAreLocalToOnePreparation()
     const ThemePreparationResult missing = ThemePreparation::prepare(theme, {}, registry, options);
     CHECK(!missing.succeeded() && !missing.snapshot() && missing.compatibility() == ContractCompatibility::Compatible);
     CHECK(missing.definition()->find(ACCENT) && !missing.definition()->find(WIDTH));
-    CHECK(hasMissing(missing, WIDTH, ThemeDiagnostics::missingRequiredTokenDetails));
-    CHECK(!hasMissing(missing, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
+    CHECK(hasTokenDiagnostic(missing, WIDTH, ThemeDiagnostics::missingRequiredTokenDetails));
+    CHECK(!hasTokenDiagnostic(missing, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
     options.m_requiredTokens.clear();
     const ThemePreparationResult retry = ThemePreparation::prepare(theme, {}, registry, options);
     CHECK(retry.succeeded() && retry.compatibility() == ContractCompatibility::Compatible);
@@ -443,7 +575,29 @@ void rawColorCannotDelegateToAnotherBlue()
         {{BLUE, TokenDefinition::reference(brand)}, {brand, BLUE_LITERAL}}, {}, {}, options);
     CHECK(!result.succeeded() && result.definition() && !result.snapshot());
     CHECK(result.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(result, BLUE, ThemeDiagnostics::referenceForbiddenDetails));
+    CHECK(hasTokenDiagnostic(result, BLUE, ThemeDiagnostics::referenceForbiddenDetails));
+}
+
+void targetDiagnosticsRequireBothEnds()
+{
+    using namespace ThemeDiagnostics;
+    const DiagnosticId id = referenceTargetForbidden();
+    CHECK(id ==
+          DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceTargetForbidden")).value());
+    const DiagnosticArgumentEntry source(QStringLiteral("tokenId"), BUTTON.toString());
+    const DiagnosticArgumentEntry target(QStringLiteral("referenceTarget"), BLUE.toString());
+    const std::optional<ReferenceTargetForbiddenDetails> edge =
+        referenceTargetForbiddenDetails(diagnosticWith(id, {source, target}));
+    CHECK(edge && edge->m_tokenId == BUTTON && edge->m_referenceTarget == BLUE);
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(missingReferenceTarget(), {source, target})));
+    CHECK(!referenceTargetForbiddenDetails(
+        diagnosticWith(DiagnosticId::create(QStringLiteral("other"), id.code()).value(), {source, target})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {source})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {target})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {source, {target.name(), false}})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {{source.name(), false}, target})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {source, {target.name(), QStringLiteral("a..b")}})));
+    CHECK(!referenceTargetForbiddenDetails(diagnosticWith(id, {{source.name(), QStringLiteral("a..b")}, target})));
 }
 
 void expressionDiagnosticsRequireExactIdsAndValidTokens()
@@ -634,7 +788,7 @@ void optionalMaterialUsesCompleteParsing()
     options.m_contract->m_items.at(RADIUS).m_required = true;
     const ThemePreparationResult both = prepare(negative);
     CHECK(!both.snapshot() && both.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(both, RADIUS, ThemeDiagnostics::missingContractTokenDetails));
+    CHECK(hasTokenDiagnostic(both, RADIUS, ThemeDiagnostics::missingContractTokenDetails));
     for (const ThemePreparationResult *result : {&bad, &both})
     {
         bool found = false;
@@ -672,12 +826,12 @@ void incompleteChecksDoNotMaskKnownViolations()
     options.m_contract->m_items.at(WIDTH).m_required = true;
     const ThemePreparationResult both = ThemePreparation::prepareDeclarations({unresolved}, {}, {}, options);
     CHECK(!both.succeeded() && both.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(both, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
+    CHECK(hasTokenDiagnostic(both, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
     const ThemePreparationResult repaired = ThemePreparation::prepareDeclarations(
         {{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR)}}, {}, {}, options);
     CHECK(!repaired.snapshot() && repaired.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(repaired, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
-    CHECK(!hasMissing(repaired, WIDTH, ThemeDiagnostics::missingRequiredTokenDetails));
+    CHECK(hasTokenDiagnostic(repaired, WIDTH, ThemeDiagnostics::missingContractTokenDetails));
+    CHECK(!hasTokenDiagnostic(repaired, WIDTH, ThemeDiagnostics::missingRequiredTokenDetails));
 }
 
 void contractRequirementsCannotBeWeakened()
@@ -688,16 +842,16 @@ void contractRequirementsCannotBeWeakened()
     const ThemePreparationResult empty = ThemePreparation::prepareDeclarations({}, {}, {}, options);
     CHECK(empty.definition() && !empty.definition()->find(ACCENT) && !empty.snapshot());
     CHECK(empty.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(empty, ACCENT, missingContractTokenDetails));
-    CHECK(hasMissing(empty, WIDTH, missingContractTokenDetails));
-    CHECK(!hasMissing(empty, WIDTH, missingRequiredTokenDetails));
+    CHECK(hasTokenDiagnostic(empty, ACCENT, missingContractTokenDetails));
+    CHECK(hasTokenDiagnostic(empty, WIDTH, missingContractTokenDetails));
+    CHECK(!hasTokenDiagnostic(empty, WIDTH, missingRequiredTokenDetails));
     options.m_requiredTokens.insert(ACCENT);
     const ThemePreparationResult partial = ThemePreparation::prepareDeclarations(
         {{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"))}}, {}, {}, options);
     CHECK(!partial.succeeded() && partial.definition()->find(ACCENT));
     CHECK(partial.compatibility() == ContractCompatibility::Incompatible);
-    CHECK(hasMissing(partial, WIDTH, missingContractTokenDetails));
-    CHECK(!hasMissing(partial, ACCENT, missingContractTokenDetails));
+    CHECK(hasTokenDiagnostic(partial, WIDTH, missingContractTokenDetails));
+    CHECK(!hasTokenDiagnostic(partial, ACCENT, missingContractTokenDetails));
 }
 
 void compatibilityNeedsAContractAndCompleteComposition()
@@ -729,10 +883,14 @@ int main()
     allowedExtrasRemainReadableWithoutWarnings();
     warningsKeepRequiredAndUnrequestedExtras();
     rejectionDependsOnDeclarationsNotRequirements();
+    targetDiagnosticsRequireBothEnds();
     expressionDiagnosticsRequireExactIdsAndValidTokens();
     rawColorCannotDelegateToAnotherBlue();
     neitherPermissionCanOverrideADenial();
     customLayerChecksOnlyEffectiveExpressions();
+    onlyEffectiveDirectTargetsNeedPermission();
+    designLayersCheckEachLinkIndependently();
+    targetPermissionsIntersectEvenBeforeResolution();
     equalColorsDoNotExcuseForbiddenLiterals();
     segmentLimitBelongsToTheContract();
     misspellingsCannotSupplyRequiredTokens();
