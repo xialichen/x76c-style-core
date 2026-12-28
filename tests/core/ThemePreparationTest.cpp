@@ -1073,7 +1073,7 @@ void unresolvedChainsDoNotPublishPartialValues()
     CHECK(found);
 }
 
-void unsupportedExpressionsNeverBecomeNativeValues()
+void incompatibleReferencesNeverBecomeNativeValues()
 {
     const TokenId link = X76C_TOKEN_ID("button.background");
     const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
@@ -1083,20 +1083,25 @@ void unsupportedExpressionsNeverBecomeNativeValues()
     bool foundLink = false;
     for (const Diagnostic &report : result.diagnostics())
     {
-        if (report.id().domain() == QStringLiteral("x76c.style.theme") &&
-            report.id().code() == QStringLiteral("UnsupportedExpression"))
+        CHECK(report.id() != ThemeDiagnostics::unsupportedExpression());
+        if (const auto details = ThemeDiagnostics::referenceTypeMismatchDetails(report))
         {
-            CHECK(report.id() == ThemeDiagnostics::unsupportedExpression());
             CHECK(report.severity() == DiagnosticSeverity::Error);
-            const DiagnosticArgumentValue *argument = report.arguments().find(QStringLiteral("tokenId"));
-            CHECK(argument && argument->getIf<QString>());
-            const QString token = *argument->getIf<QString>();
-            const std::optional<TokenId> id = ThemeDiagnostics::unsupportedExpressionDetails(report);
-            CHECK(id && id->toString() == token);
-            foundLink |= token == link.toString();
+            foundLink |= details->m_tokenId == link && details->m_referenceTarget == ACCENT &&
+                         details->m_expected == colorType();
         }
     }
     CHECK(foundLink);
+}
+
+void unsupportedExpressionChecksItsOwnArguments()
+{
+    const TokenId link = X76C_TOKEN_ID("button.background");
+    const DiagnosticId unsupported =
+        DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnsupportedExpression")).value();
+    CHECK(unsupported == ThemeDiagnostics::unsupportedExpression());
+    CHECK(ThemeDiagnostics::unsupportedExpressionDetails(
+              diagnosticWith(unsupported, {{QStringLiteral("tokenId"), link.toString()}})) == link);
     const Diagnostic incomplete = Diagnostic::create(ThemeDiagnostics::unsupportedExpression(),
                                                      DiagnosticSeverity::Error,
                                                      QStringLiteral("Missing token."))
@@ -1144,5 +1149,6 @@ int main()
     externalReferencesLeadToButDoNotJoinTheCycle();
     cycleDetailsRequireTheCompleteIdentityAndBothTokens();
     unresolvedChainsDoNotPublishPartialValues();
-    unsupportedExpressionsNeverBecomeNativeValues();
+    incompatibleReferencesNeverBecomeNativeValues();
+    unsupportedExpressionChecksItsOwnArguments();
 }

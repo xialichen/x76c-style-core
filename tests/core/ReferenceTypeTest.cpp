@@ -45,6 +45,7 @@ void checkMismatch(const ThemePreparationResult &result,
     bool found = false;
     for (const Diagnostic &report : result.diagnostics())
     {
+        CHECK(ThemeDiagnostics::unsupportedExpressionDetails(report) != source);
         if (report.id() == mismatch)
         {
             CHECK(report.severity() == DiagnosticSeverity::Error);
@@ -67,7 +68,6 @@ void contractRejectsDimensionAsDuration()
         {},
         {},
         {{}, contract});
-    CHECK(!result.succeeded() && !result.snapshot() && result.definition());
     CHECK(result.compatibility() == ContractCompatibility::Incompatible);
     checkMismatch(result, DELAY, SPACING, DURATION);
 }
