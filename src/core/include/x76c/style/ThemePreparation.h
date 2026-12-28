@@ -53,7 +53,7 @@ private:
 };
 
 /** @brief 独立准备内存主题，不检查契约兼容性，不改变输入或生效状态。
- *  当前仅支持最终为无声明类型的字面值。注册类型回调抛出的异常原样传播。
+ *  支持原生字面值和已注册类型的完整字面值，不解析引用。注册类型回调抛出的异常原样传播。
  */
 class ThemePreparation final
 {
@@ -71,7 +71,8 @@ public:
                         TypeRegistry registry = {});
 
 private:
-    static ThemePreparationResult finish(const Result<EffectiveThemeDefinition> &composed);
+    static ThemePreparationResult finish(const Result<EffectiveThemeDefinition> &composed,
+                                         const TypeRegistry &registry);
     ThemePreparation() = delete;
 };
 } // namespace x76c::style
