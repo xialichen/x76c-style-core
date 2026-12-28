@@ -47,6 +47,9 @@ void selectedLayersPreserveNativeValues()
         return selected.snapshot().value();
     }();
     CHECK(!snapshot.isEmpty() && snapshot.contains(ACCENT));
+    CHECK(snapshot.storageType(ACCENT) == typeid(int));
+    CHECK(snapshot.storageType(label) == typeid(QString));
+    CHECK(snapshot.storageType(enabled) == typeid(bool));
     CHECK(snapshot.nativeValue<int>(ACCENT) == 8);
     CHECK(!snapshot.nativeValue<bool>(ACCENT));
     CHECK(!snapshot.nativeValue<double>(ACCENT));
@@ -57,6 +60,7 @@ void selectedLayersPreserveNativeValues()
     const ThemeSnapshot original = ThemePreparation::prepare(base.value()).snapshot().value();
     CHECK(original.nativeValue<int>(ACCENT) == 1);
     CHECK(!original.contains(enabled) && !original.nativeValue<bool>(enabled));
+    CHECK(!original.storageType(enabled));
     CHECK(snapshot.nativeValue<int>(ACCENT) == 8);
 }
 
@@ -80,6 +84,12 @@ void checkRejected(const ThemePreparationResult &result,
     qFatal("Missing diagnostic for selected input");
 }
 
+TypeId colorType()
+{
+    const Result<TypeId> type = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    return type.value();
+}
+
 void failedCompositionNeverPublishesPartialResults()
 {
     const ThemeDefinition::Entry accent{ACCENT, TokenDefinition::literal(8)};
@@ -91,8 +101,7 @@ void failedCompositionNeverPublishesPartialResults()
                   ThemeDiagnostics::duplicateToken());
 
     const TokenId border = X76C_TOKEN_ID("border.color");
-    const Result<TypeId> colorType = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
-    const TypeId &color = colorType.value();
+    const TypeId color = colorType();
     const ThemePreparationResult invalid = ThemePreparation::prepareDeclarations(
         {accent, accent}, {{link, {border, TokenDefinition::literal(QStringLiteral("not-a-color"), color)}}});
     checkRejected(invalid, 0, ACCENT, ThemeDiagnostics::duplicateToken());
@@ -107,8 +116,7 @@ void failedCompositionNeverPublishesPartialResults()
 void mergeRejectionOrExceptionDoesNotFallBack()
 {
     using namespace x76c::style::tests;
-    const Result<TypeId> colorType = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
-    const TypeId &color = colorType.value();
+    const TypeId color = colorType();
     const TokenId material = X76C_TOKEN_ID("window.material");
     const Diagnostic refusal = acrylicError(QStringLiteral("Refused"));
 
@@ -141,6 +149,12 @@ void mergeRejectionOrExceptionDoesNotFallBack()
             {entry(1), {ACCENT, TokenDefinition::literal(blue.value(), color)}}, {{entry(noise)}}, builder.build());
     };
     checkRejected(prepare(2), 1, material, refusal.id(), acrylicId());
+    // 第一项失败后不能再合并同一项（42 会抛出），但另一项的独立失败仍应被报告。
+    const TokenId other = X76C_TOKEN_ID("panel.material");
+    const ThemePreparationResult independent = ThemePreparation::prepareDeclarations(
+        {entry(1), {other, entry(1).second}}, {{entry(2)}, {{other, entry(3).second}, entry(42)}}, builder.build());
+    checkRejected(independent, 1, material, refusal.id(), acrylicId());
+    checkRejected(independent, 2, other, refusal.id(), acrylicId());
     try
     {
         (void)prepare(42);

@@ -227,7 +227,6 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenDefinition> find(const TokenId &id) const;
 
 private:
-    friend class ThemePreparation;
     friend class EffectiveThemeDefinition;
     friend class ThemePatch;
 
@@ -365,6 +364,29 @@ public:
 
 private:
     friend class ThemePreparation;
+    enum class MergeFailure
+    {
+        Stop,
+        CollectIndependent
+    };
+    static Result<EffectiveThemeDefinition> composeSelected(
+        const ThemeDefinition &base,
+        const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
+        const TypeRegistry &registry,
+        MergeFailure policy);
+    static Result<EffectiveThemeDefinition> composeEntries(const std::vector<ThemeDefinition::Entry> &base,
+                                                           const std::vector<std::vector<ThemeLayer::Entry>> &layers,
+                                                           const TypeRegistry &registry,
+                                                           MergeFailure policy);
+    static Result<EffectiveThemeDefinition> composeInputs(const Result<ThemeDefinition> &base,
+                                                          const std::vector<Result<ThemeLayer>> &layers,
+                                                          const TypeRegistry &registry,
+                                                          MergeFailure policy);
+
+    const std::map<TokenId, TokenDefinition> &entries() const
+    {
+        return m_definition->m_entries;
+    }
 
     explicit EffectiveThemeDefinition(std::shared_ptr<const ThemeDefinition> definition)
         : m_definition(std::move(definition))

@@ -271,7 +271,7 @@ if (result.succeeded())
 }
 ```
 
-空主题成功时有空快照。快照可独立保留，按完整标识读取副本，不把整数推断为尺寸，也不在文本、数字和布尔值间转换。原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合成功后若仍有显式类型或引用，当前版本保留有效定义，报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)，不交付快照。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#原生字面值主题准备的独立验收)。
+空主题成功时有空快照。快照可独立保留，用 `storageType(id)` 查看实际原生类型，按完整标识读取副本，不把整数推断为尺寸，也不在文本、数字和布尔值间转换。原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合成功后若仍有显式类型或引用，当前版本保留有效定义，报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)，不交付快照。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#原生字面值主题准备的独立验收)。
 
 ## 提交一条诊断的参数
 
