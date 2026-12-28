@@ -135,6 +135,8 @@ if (id.hasValue())
 
 已持有 `TokenDefinition` 时，由调用方选定 `DesignType`，再调用 `const Result<DesignValue> result = type.parseLiteral(definition);`。无需知道扩展的输入和值类型。成功时用 `result.value().type()` 取得实际定义，失败时查看 `result.failureReason()`。该入口不查注册表、不读取或改写声明，拒绝引用和不匹配的载荷，不回退到原生值。
 
+使用既有第三方类型时，不需要修改其工厂调用。若扩展由旧版头文件构建，请用当前头文件重新编译后再使用完整字面解析；缺少该入口时返回 `TypeDiagnostics::invalidDefinition()`。
+
 内置输入种类同[逐份检查](#按指定层序组合主题)：`Color` 将 `QStringLiteral("#FFFFFF")` 解析为不透明白色，`Dimension` 将整数 `8` 解释为 8 逻辑像素，`Duration` 将整数 `150` 解释为 150 毫秒。自定义类型直接使用完整解析器；只有合法半径的示例材质即使通过局部检查，仍会因缺少必需字段而失败。见[独立验收](docs/validation/build.md#完整字面值解析的独立验收)。
 
 ### 组合自定义类型的原始输入

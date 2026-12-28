@@ -230,16 +230,20 @@ void parseQuantityLiterals()
     const Result<DesignValue> time = duration.parseLiteral(TokenDefinition::literal(150));
     CHECK(time.hasValue() && time.value().type().sameIdentity(duration) && time.value().asDuration() == interval);
     CHECK(valid(duration.parseLiteral(TokenDefinition::literal(interval))) == time.value());
-    CHECK(valid(duration.parseLiteral(TokenDefinition::literal(-1.25))).asDuration().value().milliseconds() == -1.25);
-    CHECK(
-        valid(dimension.parseLiteral(TokenDefinition::literal(BinaryInput{1, -1074}))).asDimension().value().pixels() ==
-        std::numeric_limits<double>::denorm_min());
-    CHECK(valid(dimension.parseLiteral(TokenDefinition::literal(9007199254740995ULL))).asDimension().value().pixels() ==
-          9007199254740996.0);
-    CHECK(valid(duration.parseLiteral(TokenDefinition::literal((std::numeric_limits<qint64>::min)())))
-              .asDuration()
-              .value()
-              .milliseconds() == -0x1p63);
+    const auto checkPixels = [&dimension](const auto &input, double expected)
+    {
+        const DesignValue value = valid(dimension.parseLiteral(TokenDefinition::literal(input)));
+        CHECK(value.asDimension() == valid(Dimension::fromPixels(expected)));
+    };
+    const auto checkMilliseconds = [&duration](const auto &input, double expected)
+    {
+        const DesignValue value = valid(duration.parseLiteral(TokenDefinition::literal(input)));
+        CHECK(value.asDuration() == valid(Duration::fromMilliseconds(expected)));
+    };
+    checkMilliseconds(-1.25, -1.25);
+    checkPixels(BinaryInput{1, -1074}, std::numeric_limits<double>::denorm_min());
+    checkPixels(9007199254740995ULL, 9007199254740996.0);
+    checkMilliseconds((std::numeric_limits<qint64>::min)(), -0x1p63);
     rejects(duration.parseLiteral(TokenDefinition::literal(BinaryInput{1, -1075})),
             DurationDiagnostics::roundsToZero());
     rejects(dimension.parseLiteral(TokenDefinition::literal(std::numeric_limits<double>::infinity())),

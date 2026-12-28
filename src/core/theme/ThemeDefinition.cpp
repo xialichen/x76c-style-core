@@ -97,7 +97,7 @@ InputValidation DesignType::validateLiteral(const TokenDefinition &definition) c
 
 Result<DesignValue> DesignType::parseLiteral(const TokenDefinition &definition) const
 {
-    const auto *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
+    const TokenDefinition::Literal *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
     if (!literal)
     {
         return invalidLiteral();
@@ -106,16 +106,25 @@ Result<DesignValue> DesignType::parseLiteral(const TokenDefinition &definition) 
     {
         // 解析器可重入替换原始定义，保留载荷直到回调返回或异常展开结束。
         const TokenDefinition::Literal owner = *literal;
-        return m_custom->m_parseLiteral(*this, *owner);
+        const Operations::Parsers *parsers = std::any_cast<Operations::Parsers>(&m_custom->m_parser);
+        if (!parsers)
+        {
+            return Result<DesignValue>::failure(
+                Diagnostic::create(TypeDiagnostics::invalidDefinition(),
+                                   DiagnosticSeverity::Error,
+                                   QStringLiteral("Rebuild the design type extension to support literal parsing."))
+                    .value());
+        }
+        return parsers->m_literal(*this, *owner);
     }
     const std::any *raw = literal->get();
     if (m_kind == Kind::Color)
     {
-        if (const auto *color = std::any_cast<Color>(raw))
+        if (const Color *color = std::any_cast<Color>(raw))
         {
             return Result<DesignValue>::success(DesignValue(*this, *color));
         }
-        if (const auto *text = std::any_cast<QString>(raw); text && isRgbText(*text))
+        if (const QString *text = std::any_cast<QString>(raw); text && isRgbText(*text))
         {
             const uint rgb = text->mid(1).toUInt(nullptr, 16);
             return parse8Bit({rgb >> 16, (rgb >> 8) & 255U, rgb & 255U});
@@ -135,19 +144,19 @@ Result<DesignValue> DesignType::parseLiteral(const TokenDefinition &definition) 
     }
     else
     {
-        if (const auto *length = std::any_cast<Dimension>(raw); length && m_kind == Kind::Dimension)
+        if (const Dimension *length = std::any_cast<Dimension>(raw); length && m_kind == Kind::Dimension)
         {
             return Result<DesignValue>::success(DesignValue(*this, *length));
         }
-        if (const auto *duration = std::any_cast<Duration>(raw); duration && m_kind == Kind::Duration)
+        if (const Duration *duration = std::any_cast<Duration>(raw); duration && m_kind == Kind::Duration)
         {
             return Result<DesignValue>::success(DesignValue(*this, *duration));
         }
-        if (const auto *number = std::any_cast<double>(raw))
+        if (const double *number = std::any_cast<double>(raw))
         {
             return parseNumber(*number);
         }
-        if (const auto *binary = std::any_cast<BinaryInput>(raw))
+        if (const BinaryInput *binary = std::any_cast<BinaryInput>(raw))
         {
             return parseNumber(*binary);
         }
