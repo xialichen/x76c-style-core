@@ -33,7 +33,7 @@ namespace TypeDiagnostics
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidInput();
 /** 构建时完整标识已被占用。必需参数 namespace 和 localName 均为 QString，分别保留命名空间和局部名称原文。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId duplicateId();
-/** 自定义定义缺少必需的回调。 */
+/** 自定义定义缺少必需的回调或完整字面解析入口。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidDefinition();
 } // namespace TypeDiagnostics
 
@@ -181,6 +181,7 @@ public:
      * 按调用方选定的此定义完整解析已存字面值，不读取或改写类型声明，也不查找或注册类型。
      * 内置输入及单位同 validateLiteral()；引用或输入种类不匹配报告 TypeDiagnostics::invalidInput()。
      * 自定义类型直接调用完整解析器，无需调用方知道 Input 或 Value，不以局部检查代替完整解析。
+     * 旧版扩展未提供完整字面解析入口时报告 TypeDiagnostics::invalidDefinition()，需用当前头文件重新编译。
      * 成功值保留本次定义的身份。保留成功诊断或失败主因与附加诊断，回调异常原样传播。
      */
     [[nodiscard]] X76C_STYLECORE_EXPORT Result<DesignValue> parseLiteral(const TokenDefinition &definition) const;
@@ -328,8 +329,21 @@ struct DesignType::Operations
 {
     template <typename Input> using Parser = std::function<Result<DesignValue>(const DesignType &, const Input &)>;
     using Literal = std::shared_ptr<const std::any>;
+
+    // 将完整解析入口封装在原有的擦除槽内，不移动旧扩展的比较、合并和校验回调。
+    struct Parsers
+    {
+        std::any m_typed;
+        Result<DesignValue> (*m_literal)(const DesignType &, const std::any &);
+    };
+
+    template <typename Input> const Parser<Input> *parser() const
+    {
+        const Parsers *parsers = std::any_cast<Parsers>(&m_parser);
+        return std::any_cast<Parser<Input>>(parsers ? &parsers->m_typed : &m_parser);
+    }
+
     std::any m_parser;
-    Result<DesignValue> (*m_parseLiteral)(const DesignType &, const std::any &);
     std::function<bool(const std::any &, const std::any &)> m_equal;
     std::any m_merge;
     Result<Literal> (*m_mergeLiteral)(const DesignType &, const std::any &, const std::any &);
@@ -415,15 +429,16 @@ Result<DesignType> DesignType::customWithValidation(const TypeId &id,
         const auto payload = std::make_shared<const std::any>(std::in_place_type<Value>, result.value());
         return Result<DesignValue>::success(DesignValue(type, payload), result.diagnostics());
     };
-    Operations operations{std::move(parser),
-                          [](const DesignType &type, const std::any &literal)
-                          {
-                              if (const auto *input = std::any_cast<std::remove_reference_t<Input>>(&literal))
-                              {
-                                  return type.parseCustom<Input>(*input);
-                              }
-                              return Result<DesignValue>::failure(unexpectedInput());
-                          },
+    Operations::Parsers parsers{std::move(parser),
+                                [](const DesignType &type, const std::any &literal)
+                                {
+                                    if (const auto *input = std::any_cast<std::remove_reference_t<Input>>(&literal))
+                                    {
+                                        return type.parseCustom<Input>(*input);
+                                    }
+                                    return Result<DesignValue>::failure(unexpectedInput());
+                                }};
+    Operations operations{std::move(parsers),
                           [equal = std::move(equal)](const std::any &left, const std::any &right)
                           { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); },
                           {},
@@ -466,7 +481,7 @@ template <typename Input> Result<Input> DesignType::mergeCustom(const Input &low
         {
             return (*merge)(lower, upper);
         }
-        if (!operations->m_merge.has_value() && std::any_cast<Operations::Parser<Input>>(&operations->m_parser))
+        if (!operations->m_merge.has_value() && operations->parser<Input>())
         {
             return Result<Input>::success(upper);
         }
@@ -498,7 +513,7 @@ template <typename Input> Result<DesignValue> DesignType::parseCustom(const Inpu
 {
     if (m_custom)
     {
-        if (const auto *parser = std::any_cast<Operations::Parser<Input>>(&m_custom->m_parser))
+        if (const auto *parser = m_custom->parser<Input>())
         {
             // 回调可能替换调用方手中的定义；结果始终绑定开始解析时的实现。
             return (*parser)(DesignType(*this), input);
