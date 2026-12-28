@@ -154,6 +154,18 @@ struct ContractTypeConflictDetails
 /** @brief 从额外项诊断读取完整标识；诊断标识不符或参数无效时返回空。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> extraTokenDetails(const Diagnostic &report);
 
+/** @brief 有效定义使用了契约禁止的字面值。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId literalForbidden();
+
+/** @brief 读取违规项；标识不符或 tokenId 缺失、类型错误或非法时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> literalForbiddenDetails(const Diagnostic &report);
+
+/** @brief 有效定义使用了契约禁止的引用。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId referenceForbidden();
+
+/** @brief 读取违规项；标识不符或 tokenId 缺失、类型错误或非法时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> referenceForbiddenDetails(const Diagnostic &report);
+
 /** @brief 标识超出契约分段数上限；必需参数为 tokenId（QString）和 maxSegments（quint64）。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId tokenSegmentLimitExceeded();
 

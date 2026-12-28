@@ -269,6 +269,26 @@ std::optional<TokenId> ThemeDiagnostics::extraTokenDetails(const Diagnostic &rep
     return report.id() == extraToken() ? reportedToken(report) : std::nullopt;
 }
 
+DiagnosticId ThemeDiagnostics::literalForbidden()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("LiteralForbidden")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::literalForbiddenDetails(const Diagnostic &report)
+{
+    return report.id() == literalForbidden() ? reportedToken(report) : std::nullopt;
+}
+
+DiagnosticId ThemeDiagnostics::referenceForbidden()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceForbidden")).value();
+}
+
+std::optional<TokenId> ThemeDiagnostics::referenceForbiddenDetails(const Diagnostic &report)
+{
+    return report.id() == referenceForbidden() ? reportedToken(report) : std::nullopt;
+}
+
 DiagnosticId ThemeDiagnostics::tokenSegmentLimitExceeded()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("TokenSegmentLimitExceeded"))

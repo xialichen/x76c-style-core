@@ -9,6 +9,7 @@
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
+#include <QString>
 #include <QVector>
 #include <QtGlobal>
 
@@ -31,11 +32,20 @@ enum class ExtraTokenPolicy
 /** @brief 按完整 Token 标识声明契约要求；未列出的项默认允许提供。 */
 struct TokenContract
 {
+    /** @brief 有效定义的表达许可，默认不限制。 */
+    struct Permissions
+    {
+        bool m_allowLiteral = true;   ///< 是否允许字面值。
+        bool m_allowReference = true; ///< 是否允许引用。
+    };
+
     /** @brief 未指定类型时沿用主题声明或原生值；可选只允许省略，不豁免校验。 */
     struct Item
     {
-        std::optional<TypeId> m_type; ///< 要求的完整设计类型标识。
-        bool m_required = false;      ///< 是否必须提供可用值。
+        std::optional<TypeId> m_type;        ///< 要求的完整设计类型标识。
+        bool m_required = false;             ///< 是否必须提供可用值。
+        Permissions m_permissions = {};      ///< 本项的表达许可。
+        std::optional<QString> m_layer = {}; ///< 自定义设计分层名称，与主题层覆盖顺序无关。
     };
 
     std::map<TokenId, Item> m_items;                               ///< 独立持有的各项声明。
@@ -43,6 +53,9 @@ struct TokenContract
 
     /** @brief 有效定义中每个标识的分段数上限（含）；缺省不限，零仅允许空定义。 */
     std::optional<quint64> m_maxTokenSegments = {};
+
+    /** @brief 按层名精确匹配，未分层或未匹配时不追加限制；本项与所属层都允许才可使用。 */
+    std::map<QString, Permissions> m_layerPermissions = {};
 };
 
 /** @brief 仅反映指定契约，不包含调用者追加的要求。 */

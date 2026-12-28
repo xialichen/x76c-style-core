@@ -322,6 +322,18 @@ const ThemePreparationResult checked = ThemePreparation::prepare(base, {}, regis
 
 例如设置 `contract.m_maxTokenSegments = 4;` 后，`navigation.sidebar.item.selected.background` 仍是合法的 `TokenId`，但与这份契约不兼容。上限默认不设，适用于有效定义中的所有项，包括额外项和类型暂不可用的项。见[独立验收](docs/validation/build.md#token-契约与本次要求)。
 
+样式库还可以按 Token 或自定义设计分层限制表达方式。例如，要求按钮背景使用引用，让一组基础色只用字面值：
+
+```cpp
+contract.m_items[X76C_TOKEN_ID("button.background")].m_permissions.m_allowLiteral = false;
+const QString swatches = QStringLiteral("swatches");
+contract.m_items[X76C_TOKEN_ID("color.blue.500")].m_layer = swatches;
+contract.m_items[X76C_TOKEN_ID("color.brand")].m_layer = swatches;
+contract.m_layerPermissions[swatches].m_allowReference = false;
+```
+
+两种表达默认都允许。分层名由契约自定，精确匹配，与输入主题层无关。未分层或没有匹配规则时只看本项；同时设限时须两者都允许。只检查组合后每项实际采用的表达，包括引用链中间项。即使最终同色，禁止的表达仍为 `Incompatible`；上层修正表达也不能掩盖下层非法数据。用 `ThemeDiagnostics::literalForbiddenDetails()` 或 `referenceForbiddenDetails()` [读取违规项](docs/design/diagnostics.md#类型不可用与缺少必需项)。
+
 ## 提交一条诊断的参数
 
 扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。

@@ -452,6 +452,14 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Contract$' --output
 - PREP-03：契约只要求 `accent`，层中提供 `border.width`，`Warn` 下有效定义和快照均保留两项，警告指向宽度。
 - [名称与约束分层](api.md#名称与约束分层)：合法五段标识在无限制时可读，在四段上限下不兼容，四段仍可用。另验名称违规与独立警告并存、两类诊断的完整标识和参数读取。
 
+[施工工单 #47](https://github.com/xialichen/x76c-style-core/issues/47) 复用上述宿主和命令，对照[契约的引用约束](scenarios.md#契约的引用约束)：
+
+- RULE-02：原始项允许蓝色字面值，准备成功并读回蓝色。
+- RULE-03：按钮引用该颜色成功，改用同色字面值则不兼容，不误报数据非法。
+- RULE-04：原始项引用另一已声明的同色项时，禁止引用的诊断指向引用方。
+- RULE-09：自定义分层禁止字面值，上层用同色字面值覆盖中间项时定位该项。另验单项与分层许可取交集，以及两种诊断的完整标识和损坏参数。
+- RULE-11：上层改为合法引用，下层显式声明的非法颜色仍导致组合失败，定位基础定义中的按钮项。
+
 ## 主题层专用合并的独立验收
 
 [施工工单 #29](https://github.com/xialichen/x76c-style-core/issues/29) 的[独立宿主](../../tests/core/ThemeMergeTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。
