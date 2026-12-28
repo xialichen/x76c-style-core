@@ -198,6 +198,27 @@ std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &ke
     return std::nullopt;
 }
 
+struct ReportedReference
+{
+    TokenId m_source;
+    TokenId m_target;
+};
+
+std::optional<ReportedReference> reportedReference(const Diagnostic &report, const DiagnosticId &reason)
+{
+    if (report.id() != reason)
+    {
+        return std::nullopt;
+    }
+    const std::optional<TokenId> source = reportedToken(report);
+    const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
+    if (!source || !target || (*source == *target && reason != ThemeDiagnostics::referenceCycle()))
+    {
+        return std::nullopt;
+    }
+    return ReportedReference{*source, *target};
+}
+
 std::optional<TypeId> reportedType(const Diagnostic &report, const QString &namespaceKey, const QString &nameKey)
 {
     const QString *space = argument<QString>(report, namespaceKey);
@@ -298,17 +319,12 @@ DiagnosticId ThemeDiagnostics::missingReferenceTarget()
 std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> ThemeDiagnostics::missingReferenceTargetDetails(
     const Diagnostic &report)
 {
-    if (report.id() != missingReferenceTarget())
+    const std::optional<ReportedReference> edge = reportedReference(report, missingReferenceTarget());
+    if (!edge)
     {
         return std::nullopt;
     }
-    const std::optional<TokenId> source = reportedToken(report);
-    const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
-    if (!source || !target || *source == *target)
-    {
-        return std::nullopt;
-    }
-    return MissingReferenceTargetDetails{*source, *target};
+    return MissingReferenceTargetDetails{edge->m_source, edge->m_target};
 }
 
 DiagnosticId ThemeDiagnostics::referenceCycle()
@@ -318,17 +334,34 @@ DiagnosticId ThemeDiagnostics::referenceCycle()
 
 std::optional<ThemeDiagnostics::ReferenceCycleDetails> ThemeDiagnostics::referenceCycleDetails(const Diagnostic &report)
 {
-    if (report.id() != referenceCycle())
+    const std::optional<ReportedReference> edge = reportedReference(report, referenceCycle());
+    if (!edge)
     {
         return std::nullopt;
     }
-    const std::optional<TokenId> source = reportedToken(report);
-    const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
-    if (!source || !target)
+    return ReferenceCycleDetails{edge->m_source, edge->m_target};
+}
+
+DiagnosticId ThemeDiagnostics::referenceTypeMismatch()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceTypeMismatch")).value();
+}
+
+std::optional<ThemeDiagnostics::ReferenceTypeMismatchDetails> ThemeDiagnostics::referenceTypeMismatchDetails(
+    const Diagnostic &report)
+{
+    const std::optional<ReportedReference> edge = reportedReference(report, referenceTypeMismatch());
+    if (!edge)
     {
         return std::nullopt;
     }
-    return ReferenceCycleDetails{*source, *target};
+    const std::optional<TypeId> expected =
+        reportedType(report, QStringLiteral("expectedNamespace"), QStringLiteral("expectedLocalName"));
+    if (!expected)
+    {
+        return std::nullopt;
+    }
+    return ReferenceTypeMismatchDetails{edge->m_source, edge->m_target, *expected};
 }
 
 DiagnosticId ThemeDiagnostics::unsupportedExpression()

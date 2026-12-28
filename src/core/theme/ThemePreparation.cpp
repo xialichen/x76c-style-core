@@ -78,6 +78,20 @@ void collectReports(QVector<Diagnostic> &reports,
     }
 }
 
+Diagnostic referenceMismatch(const TokenId &id, const TokenId &target, const TypeId &expected)
+{
+    const DiagnosticArgumentsCreationResult arguments =
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
+                                     {QStringLiteral("referenceTarget"), target.toString()},
+                                     {QStringLiteral("expectedNamespace"), expected.nameSpace()},
+                                     {QStringLiteral("expectedLocalName"), expected.localName()}});
+    return Diagnostic::create(ThemeDiagnostics::referenceTypeMismatch(),
+                              DiagnosticSeverity::Error,
+                              QStringLiteral("Resolved target does not match the required reference type."),
+                              *arguments.valueOrNull())
+        .value();
+}
+
 Diagnostic typeConflict(const TokenId &id, const TypeId &declared, const TypeId &expected)
 {
     const DiagnosticArgumentsCreationResult arguments =
@@ -251,6 +265,19 @@ struct ThemePreparation::Resolution
                 m_values.emplace(id, target->second);
                 return;
             }
+            rejectValue(link.m_item);
+            m_blockedReferences.insert(id);
+            m_reports.append(referenceMismatch(id, link.m_target, *link.m_expected));
+            if (link.m_item.m_type)
+            {
+                m_contractViolated = true;
+            }
+            else
+            {
+                // 仅主题自身的要求未满足时，保留原有的表达式错误供旧调用方读取。
+                reportUnsupported(id);
+            }
+            return;
         }
         rejectValue(link.m_item);
         // 外部引用方只传播阻塞状态；环内各边即使目标已被标记也要分别报告。
@@ -274,6 +301,11 @@ struct ThemePreparation::Resolution
                                  .value());
             return;
         }
+        reportUnsupported(id);
+    }
+
+    void reportUnsupported(const TokenId &id)
+    {
         m_reports.append(tokenReport(
             ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
     }

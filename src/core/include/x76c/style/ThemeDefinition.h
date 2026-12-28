@@ -208,6 +208,23 @@ struct ReferenceCycleDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ReferenceCycleDetails> referenceCycleDetails(
     const Diagnostic &report);
 
+/** @brief 直接目标已解析，但类型不满足引用方要求。必需参数均为 QString：tokenId、referenceTarget
+ *  为引用方与直接目标的完整标识，expectedNamespace、expectedLocalName 为要求的类型命名空间和本地名。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId referenceTypeMismatch();
+
+/** @brief 未满足的直接引用类型要求；上游路径可沿本次有效定义追溯。 */
+struct ReferenceTypeMismatchDetails
+{
+    TokenId m_tokenId;         ///< 提出类型要求的引用方。
+    TokenId m_referenceTarget; ///< 已解析的直接目标，不跳过中间引用。
+    TypeId m_expected;         ///< 引用方声明或契约要求的完整设计类型。
+};
+
+/** @brief 按值读取详情；完整诊断标识不符、参数缺失、类型或标识无效、引用方与目标相同时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ReferenceTypeMismatchDetails> referenceTypeMismatchDetails(
+    const Diagnostic &report);
+
 /** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 
