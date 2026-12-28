@@ -159,6 +159,108 @@ void rejectionDependsOnDeclarationsNotRequirements()
 
 const TokenId BACKGROUND = X76C_TOKEN_ID("navigation.sidebar.item.selected.background");
 
+const TokenId BLUE = X76C_TOKEN_ID("color.blue.500");
+const TokenId BUTTON = X76C_TOKEN_ID("button.background");
+const TokenDefinition BLUE_LITERAL = TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR);
+
+void equalColorsDoNotExcuseForbiddenLiterals()
+{
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items[BLUE] = {COLOR, true};
+    contract.m_items[BLUE].m_permissions.m_allowLiteral = true;
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    const ThemeDefinition::Entry source{BLUE, BLUE_LITERAL};
+    const ThemePreparationResult plain = ThemePreparation::prepareDeclarations({source}, {}, {}, options);
+    CHECK(plain.succeeded() && plain.compatibility() == ContractCompatibility::Compatible);
+    CHECK(plain.snapshot().value().designValue(BLUE).value().asColor() == blue.value());
+
+    contract.m_items[BUTTON] = {COLOR, false};
+    contract.m_items[BUTTON].m_permissions.m_allowLiteral = false;
+    const ThemePreparationResult linked =
+        ThemePreparation::prepareDeclarations({source, {BUTTON, TokenDefinition::reference(BLUE)}}, {}, {}, options);
+    CHECK(linked.succeeded() && linked.compatibility() == ContractCompatibility::Compatible);
+    CHECK(linked.snapshot().value().designValue(BUTTON).value().asColor() == blue.value());
+    const ThemePreparationResult fixed =
+        ThemePreparation::prepareDeclarations({source, {BUTTON, BLUE_LITERAL}}, {}, {}, options);
+    CHECK(!fixed.succeeded() && fixed.definition() && !fixed.snapshot());
+    CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    for (const Diagnostic &report : fixed.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::invalidDesignValue() && report.id() != ThemeDiagnostics::invalidInput());
+    }
+}
+
+void customLayerChecksOnlyEffectiveExpressions()
+{
+    const TokenId action = X76C_TOKEN_ID("action.primary");
+    const QString links = QStringLiteral("UI links");
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items = {{BLUE, {COLOR, true}}, {action, {COLOR, true}}, {BUTTON, {COLOR, true}}};
+    contract.m_items[action].m_layer = links;
+    contract.m_items[BUTTON].m_layer = links;
+    contract.m_layerPermissions[links].m_allowLiteral = false;
+    const ThemeDefinition::Entry source{BLUE, BLUE_LITERAL};
+    const ThemeDefinition::Entry middle{action, TokenDefinition::reference(BLUE)};
+    const ThemeDefinition::Entry button{BUTTON, TokenDefinition::reference(action)};
+    const std::vector<ThemeDefinition::Entry> base{source, middle, button};
+    const ThemePreparationResult linked = ThemePreparation::prepareDeclarations(base, {}, {}, options);
+    CHECK(linked.succeeded());
+    const ThemePreparationResult fixed =
+        ThemePreparation::prepareDeclarations(base, {{{action, BLUE_LITERAL}}}, {}, options);
+    CHECK(!fixed.succeeded() && !fixed.snapshot() && fixed.definition());
+    CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(hasMissing(fixed, action, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(!hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(linked.definition().value().find(action).value().referenceTarget() == BLUE);
+    CHECK(!fixed.definition().value().find(action).value().referenceTarget());
+
+    const ThemePreparationResult repaired =
+        ThemePreparation::prepareDeclarations({source, middle, {BUTTON, BLUE_LITERAL}}, {{button}}, {}, options);
+    CHECK(repaired.succeeded());
+    const TokenDefinition bad = TokenDefinition::literal(QStringLiteral("#gg0000"), COLOR);
+    const ThemePreparationResult invalid =
+        ThemePreparation::prepareDeclarations({source, middle, {BUTTON, bad}}, {{button}}, {}, options);
+    CHECK(!invalid.succeeded() && !invalid.definition() && !invalid.snapshot());
+    CHECK(invalid.compatibility() == ContractCompatibility::Undetermined);
+    bool located = false;
+    for (const Diagnostic &report : invalid.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::literalForbidden());
+        const std::optional<ThemeDiagnostics::InvalidInputDetails> details =
+            ThemeDiagnostics::invalidInputDetails(report);
+        if (details && details->m_inputIndex == 0 && details->m_tokenId == BUTTON && details->m_type == COLOR)
+        {
+            located = true;
+        }
+    }
+    CHECK(located);
+}
+
+void neitherPermissionCanOverrideADenial()
+{
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    const QString layer = QStringLiteral("swatches");
+    contract.m_items[BUTTON].m_layer = layer;
+    const ThemeDefinition::Entry source{BLUE, BLUE_LITERAL};
+    const ThemeDefinition::Entry link{BUTTON, TokenDefinition::reference(BLUE)};
+    const ThemePreparationResult unmatched = ThemePreparation::prepareDeclarations({source, link}, {}, {}, options);
+    CHECK(unmatched.succeeded());
+    contract.m_layerPermissions[layer].m_allowReference = false;
+    contract.m_items[BUTTON].m_permissions.m_allowLiteral = false;
+    const ThemePreparationResult linked = ThemePreparation::prepareDeclarations({source, link}, {}, {}, options);
+    CHECK(linked.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(hasMissing(linked, BUTTON, ThemeDiagnostics::referenceForbiddenDetails));
+    const ThemePreparationResult fixed =
+        ThemePreparation::prepareDeclarations({source, {BUTTON, BLUE_LITERAL}}, {}, {}, options);
+    CHECK(fixed.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(hasMissing(fixed, BUTTON, ThemeDiagnostics::literalForbiddenDetails));
+    CHECK(ThemePreparation::prepareDeclarations({source}, {}, {}, options).succeeded());
+}
+
 void segmentLimitBelongsToTheContract()
 {
     const TokenId four = X76C_TOKEN_ID("navigation.sidebar.item.background");
@@ -328,6 +430,40 @@ void aNameViolationKeepsIndependentWarnings()
         }
     }
     CHECK(located && unavailable);
+}
+
+void rawColorCannotDelegateToAnotherBlue()
+{
+    const TokenId brand = X76C_TOKEN_ID("color.brand");
+    ThemePreparationOptions options;
+    TokenContract &contract = options.m_contract.emplace();
+    contract.m_items = {{BLUE, {COLOR, true}}, {brand, {COLOR, true}}};
+    contract.m_items[BLUE].m_permissions.m_allowReference = false;
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{BLUE, TokenDefinition::reference(brand)}, {brand, BLUE_LITERAL}}, {}, {}, options);
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    CHECK(result.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(hasMissing(result, BLUE, ThemeDiagnostics::referenceForbiddenDetails));
+}
+
+void expressionDiagnosticsRequireExactIdsAndValidTokens()
+{
+    using namespace ThemeDiagnostics;
+    const QString domain = QStringLiteral("x76c.style.theme");
+    CHECK(literalForbidden() == DiagnosticId::create(domain, QStringLiteral("LiteralForbidden")).value());
+    CHECK(referenceForbidden() == DiagnosticId::create(domain, QStringLiteral("ReferenceForbidden")).value());
+    const DiagnosticArgumentEntry token(QStringLiteral("tokenId"), BUTTON.toString());
+    for (const DiagnosticId &id : {literalForbidden(), referenceForbidden()})
+    {
+        const bool literal = id == literalForbidden();
+        const auto read = literal ? literalForbiddenDetails : referenceForbiddenDetails;
+        CHECK(read(diagnosticWith(id, {token})) == BUTTON);
+        CHECK(!read(diagnosticWith(literal ? referenceForbidden() : literalForbidden(), {token})));
+        CHECK(!read(diagnosticWith(DiagnosticId::create(QStringLiteral("other"), id.code()).value(), {token})));
+        CHECK(!read(diagnosticWith(id, {})));
+        CHECK(!read(diagnosticWith(id, {{token.name(), false}})));
+        CHECK(!read(diagnosticWith(id, {{token.name(), QStringLiteral("a..b")}})));
+    }
 }
 
 void policyDiagnosticsRequireCompleteAndConsistentArguments()
@@ -593,6 +729,11 @@ int main()
     allowedExtrasRemainReadableWithoutWarnings();
     warningsKeepRequiredAndUnrequestedExtras();
     rejectionDependsOnDeclarationsNotRequirements();
+    expressionDiagnosticsRequireExactIdsAndValidTokens();
+    rawColorCannotDelegateToAnotherBlue();
+    neitherPermissionCanOverrideADenial();
+    customLayerChecksOnlyEffectiveExpressions();
+    equalColorsDoNotExcuseForbiddenLiterals();
     segmentLimitBelongsToTheContract();
     misspellingsCannotSupplyRequiredTokens();
     compatibilityNeedsAContractAndCompleteComposition();
