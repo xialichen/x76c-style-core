@@ -8,14 +8,16 @@ ThemePreparationResult ThemePreparation::prepare(const ThemeDefinition &base,
                                                  const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
                                                  TypeRegistry registry)
 {
-    return finish(EffectiveThemeDefinition::compose(base, layers, registry));
+    return finish(EffectiveThemeDefinition::composeSelected(
+        base, layers, registry, EffectiveThemeDefinition::MergeFailure::CollectIndependent));
 }
 
 ThemePreparationResult ThemePreparation::prepareDeclarations(std::vector<ThemeDefinition::Entry> base,
                                                              std::vector<std::vector<ThemeLayer::Entry>> layers,
                                                              TypeRegistry registry)
 {
-    return finish(EffectiveThemeDefinition::composeDeclarations(std::move(base), std::move(layers), registry));
+    return finish(EffectiveThemeDefinition::composeEntries(
+        base, layers, registry, EffectiveThemeDefinition::MergeFailure::CollectIndependent));
 }
 
 ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefinition> &composed)
@@ -30,7 +32,7 @@ ThemePreparationResult ThemePreparation::finish(const Result<EffectiveThemeDefin
     result.m_definition = composed.value();
     ThemeSnapshot::Values values;
     bool complete = true;
-    for (const auto &[id, token] : composed.value().m_definition->m_entries)
+    for (const auto &[id, token] : composed.value().entries())
     {
         const auto *literal = std::get_if<TokenDefinition::Literal>(&token.m_expression);
         if (!literal || token.declaredType())

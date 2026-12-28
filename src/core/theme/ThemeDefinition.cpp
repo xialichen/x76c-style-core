@@ -9,6 +9,7 @@
 #include <QJsonValue>
 
 #include <cmath>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -662,13 +663,22 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(
     const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
     TypeRegistry registry)
 {
+    return composeSelected(base, layers, registry, MergeFailure::Stop);
+}
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeSelected(
+    const ThemeDefinition &base,
+    const std::vector<std::reference_wrapper<const ThemeLayer>> &layers,
+    const TypeRegistry &registry,
+    MergeFailure policy)
+{
     std::vector<Result<ThemeLayer>> selected;
     selected.reserve(layers.size());
     for (const ThemeLayer &layer : layers)
     {
         selected.push_back(Result<ThemeLayer>::success(layer));
     }
-    return compose(Result<ThemeDefinition>::success(base), selected, registry);
+    return composeInputs(Result<ThemeDefinition>::success(base), selected, registry, policy);
 }
 
 DiagnosticId ThemeDiagnostics::invalidInput()
@@ -782,6 +792,15 @@ struct InputReports
 Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeDeclarations(
     std::vector<ThemeDefinition::Entry> base, std::vector<std::vector<ThemeLayer::Entry>> layers, TypeRegistry registry)
 {
+    return composeEntries(base, layers, registry, MergeFailure::Stop);
+}
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeEntries(
+    const std::vector<ThemeDefinition::Entry> &base,
+    const std::vector<std::vector<ThemeLayer::Entry>> &layers,
+    const TypeRegistry &registry,
+    MergeFailure policy)
+{
     const Result<ThemeDefinition> foundation = ThemeDefinition::create(base);
     std::vector<Result<ThemeLayer>> selected;
     selected.reserve(layers.size());
@@ -794,7 +813,7 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeDeclarations(
     }
     if (!reports.m_failure)
     {
-        return compose(foundation, selected, registry);
+        return composeInputs(foundation, selected, registry, policy);
     }
 
     // 失败的创建结果不含原始声明；不从部分映射猜测覆盖关系。
@@ -809,6 +828,14 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeDeclarations(
 Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<ThemeDefinition> &base,
                                                                    const std::vector<Result<ThemeLayer>> &layers,
                                                                    TypeRegistry registry)
+{
+    return composeInputs(base, layers, registry, MergeFailure::Stop);
+}
+
+Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeInputs(const Result<ThemeDefinition> &base,
+                                                                         const std::vector<Result<ThemeLayer>> &layers,
+                                                                         const TypeRegistry &registry,
+                                                                         MergeFailure policy)
 {
     // 回调可能重入并释放调用方持有的整批输入。检查和覆盖必须使用同一批只读数据。
     std::vector<Result<ThemeDefinition>> inputs{base};
@@ -829,10 +856,16 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
         return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
     }
     std::shared_ptr<ThemeDefinition> definition = std::make_shared<ThemeDefinition>(inputs.front().value());
+    std::set<TokenId> failed;
     for (std::size_t index = 1; index < inputs.size(); ++index)
     {
         for (const auto &[id, item] : inputs[index].value().m_entries)
         {
+            // 已失败的项没有可信的合并基础。其他项仍可独立检查。
+            if (failed.count(id) != 0)
+            {
+                continue;
+            }
             auto [current, inserted] = definition->m_entries.try_emplace(id, item);
             if (inserted)
             {
@@ -850,10 +883,19 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::compose(const Result<
             reports.collect(merged, {index, &id, &declared});
             if (!merged.hasValue())
             {
-                return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
+                if (policy == MergeFailure::Stop)
+                {
+                    return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
+                }
+                failed.insert(id);
+                continue;
             }
             lower = merged.value();
         }
+    }
+    if (reports.m_failure)
+    {
+        return Result<EffectiveThemeDefinition>::failure(*reports.m_failure, reports.m_others);
     }
     return Result<EffectiveThemeDefinition>::success(EffectiveThemeDefinition(std::move(definition)), reports.m_others);
 }

@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <typeindex>
 #include <utility>
 
 namespace x76c::style
@@ -25,6 +26,17 @@ public:
     [[nodiscard]] bool contains(const TokenId &id) const
     {
         return m_values->find(id) != m_values->end();
+    }
+
+    /** @brief 返回该项的实际原生存储类型，无原生值时返回空。 */
+    [[nodiscard]] std::optional<std::type_index> storageType(const TokenId &id) const
+    {
+        const auto found = m_values->find(id);
+        if (found == m_values->end())
+        {
+            return std::nullopt;
+        }
+        return found->second->type();
     }
 
     /** @brief 仅在原生存储类型严格匹配 T 时返回副本，不作转换。
