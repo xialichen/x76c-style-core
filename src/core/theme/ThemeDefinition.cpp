@@ -311,6 +311,26 @@ std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> ThemeDiagnostics:
     return MissingReferenceTargetDetails{*source, *target};
 }
 
+DiagnosticId ThemeDiagnostics::referenceCycle()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("ReferenceCycle")).value();
+}
+
+std::optional<ThemeDiagnostics::ReferenceCycleDetails> ThemeDiagnostics::referenceCycleDetails(const Diagnostic &report)
+{
+    if (report.id() != referenceCycle())
+    {
+        return std::nullopt;
+    }
+    const std::optional<TokenId> source = reportedToken(report);
+    const std::optional<TokenId> target = reportedToken(report, QStringLiteral("referenceTarget"));
+    if (!source || !target)
+    {
+        return std::nullopt;
+    }
+    return ReferenceCycleDetails{*source, *target};
+}
+
 DiagnosticId ThemeDiagnostics::unsupportedExpression()
 {
     return DiagnosticId::create(QStringLiteral("x76c.style.theme"), QStringLiteral("UnsupportedExpression")).value();

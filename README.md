@@ -289,7 +289,9 @@ if (result.succeeded())
 
 目标缺失时准备失败，保留有效定义，不交付部分快照。用 `ThemeDiagnostics::missingReferenceTargetDetails(report)` 读取[直接断点](docs/design/diagnostics.md#缺失引用目标)。例如 `button.background` 和 `input.border` 都引用 `action.primary`，后者引用未定义的 `color.brand`。诊断中的 `m_tokenId` 是 `action.primary`，`m_referenceTarget` 是 `color.brand`。从两个起点分别在本次 `definition()` 中用 `find()` 查找定义、用 `referenceTarget()` 沿直接引用追溯，即可还原各自的路径。不同断点可能使用相同诊断标识，不能只按标识去重。
 
-成环、类型不符或依赖不可用值的引用目前也会阻止快照生成，尚未细分的引用错误报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
+循环引用也会使准备失败，保留有效定义但不交付快照。用 [`ThemeDiagnostics::referenceCycleDetails(report)`](docs/design/diagnostics.md#循环引用) 读取环内直接引用。`m_tokenId` 与 `m_referenceTarget` 相同表示自引用。例如 `button.background → action.primary → color.brand → action.primary`，只有后两项相互引用，按钮背景可从本次有效定义追溯，但不是循环成员。
+
+类型不符或依赖其他不可用值的引用目前也会阻止快照生成，尚未细分的引用错误报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
 
 ### 区分契约与本次要求
 
