@@ -24,3 +24,17 @@
 | [#47](https://github.com/xialichen/x76c-style-core/issues/47) 按 Token 或自定义分层限制字面值与引用许可 | 47 | 46 | 通过 | 13 |
 | [#48](https://github.com/xialichen/x76c-style-core/issues/48) 按契约校验直接引用关系，不扩大到间接依赖 | 47 | 46 | 通过 | 13 |
 | [#49](https://github.com/xialichen/x76c-style-core/issues/49) 在一次准备中保留所有能够独立确认的问题 | 47 | 46 | 通过 | 13 |
+| [#50](https://github.com/xialichen/x76c-style-core/issues/50) 独立主题编辑器完成失败定位、修正重试和旧结果保留 | 47 | 46 | 通过 | 13 |
+
+## 编辑器宿主与迁移安装包复验
+
+在上述四组环境中，使用同一份 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/main.cpp) 分别从源码构建和从迁移后的安装包构建。实际执行 A（缺失引用、额外项警告）、B（修复后两项为蓝色、仍有警告）、C（两项变紫、无旧诊断），释放原输入后重新核对三次结果。未创建应用对象，未使用显示服务。
+
+| 接入方式 | 每组环境 | 合计 |
+| --- | --- | ---: |
+| 核心 CTest | Debug、Release，Qt 5 各 47 项，Qt 6 各 46 项 | 372 |
+| 独立源码接入 | TokenIdHost、ThemePatchHost、ThemePreparationHost 各两个配置 | 24 |
+| Ninja Multi-Config 迁移包 | 动态、静态 × Debug、Release，各包运行四个程序 | 64 |
+| CMake 3.16.8 迁移包 | Windows NMake、Linux Unix Makefiles，动态、静态各一份 Release 包，各包运行四个程序 | 32 |
+
+共 24 份迁移包。每包分别运行标识宿主、自定义材质扩展程序、补丁宿主和准备宿主。检查安装导出与消费编译命令不引用原仓库，核实程序对 StyleCore 的实际链接方式。四套 SDK 均无 Widgets 头文件、库及包配置；另逐项检查 96 份构建缓存使用相应 SDK 的 Core 和 Gui。以上测试执行全部通过，不等同于独立功能场景数量。
