@@ -426,6 +426,15 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]ReferenceType$' --o
 - REF-20：注册材质后复用原输入，三项恢复，旧快照和诊断不变。与 REF-17、18 联验 TYPE-13。
 - REF-21：负半径在注册后由完整解析拒绝，不再报告类型不可用。目标未解析时不误报类型不匹配或不支持表达式。
 
+[#49](https://github.com/xialichen/x76c-style-core/issues/49) 复用 `ThemePreparation.Native`，按[多处诊断](scenarios.md#多处诊断与重试隔离)核对结构化问题，不依赖文案、顺序或诊断总数：
+
+- REF-16：只要求合法的 `accent`，分别加入缺失目标和循环，均失败且没有快照。
+- PREP-13：同一次准备定位按钮背景的缺失目标和独立的两项循环。
+- PREP-14：同时定位 `preview.note` 警告。再增加第二处缺失目标，反转声明顺序仍可区分两个断点。联验缺实现不推测字段非法，另缺契约必需项时由尚无法判定转为不兼容，保留其他问题。
+- PREP-16：专用合并失败，不从部分定义断言目标缺失或成环，契约兼容性尚无法判定。
+- PREP-17：要求颜色的引用缺少目标，定位直接关系，不报告引用类型不匹配。
+- 联验 REF-09：在 `ThemePreparation.ReferenceType` 中分别通过主题和契约互换两个引用方的尺寸、时长要求，两种声明顺序下都按引用方核对未满足的类型。
+
 ### Token 契约与本次要求
 
 [施工工单 #40](https://github.com/xialichen/x76c-style-core/issues/40) 的[独立宿主](../../tests/core/TokenContractTest.cpp)只使用核心公开接口，不需要应用对象、Widgets、运行时或文件。

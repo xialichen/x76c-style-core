@@ -23,3 +23,4 @@
 | [#46](https://github.com/xialichen/x76c-style-core/issues/46) 按实际必需依赖判断未知类型是否阻止准备，并支持恢复 | 47 | 46 | 通过 | 13 |
 | [#47](https://github.com/xialichen/x76c-style-core/issues/47) 按 Token 或自定义分层限制字面值与引用许可 | 47 | 46 | 通过 | 13 |
 | [#48](https://github.com/xialichen/x76c-style-core/issues/48) 按契约校验直接引用关系，不扩大到间接依赖 | 47 | 46 | 通过 | 13 |
+| [#49](https://github.com/xialichen/x76c-style-core/issues/49) 在一次准备中保留所有能够独立确认的问题 | 47 | 46 | 通过 | 13 |

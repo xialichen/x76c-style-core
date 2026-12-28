@@ -189,21 +189,23 @@ void colorRequiresResolvedColorAtDirectTarget(Requirement source)
     }
 }
 
-void sharedIntegerCannotSatisfyEitherRequirement(Requirement source)
+void sharedIntegerCannotSatisfyEitherRequirement(Requirement source,
+                                                 const TypeId &radiusType,
+                                                 const TypeId &animationType)
 {
     const TokenId shared = X76C_TOKEN_ID("shared.value");
     const TokenId animation = X76C_TOKEN_ID("animation.duration");
     TokenContract contract;
-    const std::optional<TypeId> size = requireType(source, contract, RADIUS, DIMENSION);
-    const std::optional<TypeId> duration = requireType(source, contract, animation, DURATION);
-    std::vector<ThemeDefinition::Entry> entries{{RADIUS, TokenDefinition::reference(shared, size)},
-                                                {animation, TokenDefinition::reference(shared, duration)},
+    const std::optional<TypeId> radiusRequirement = requireType(source, contract, RADIUS, radiusType);
+    const std::optional<TypeId> animationRequirement = requireType(source, contract, animation, animationType);
+    std::vector<ThemeDefinition::Entry> entries{{RADIUS, TokenDefinition::reference(shared, radiusRequirement)},
+                                                {animation, TokenDefinition::reference(shared, animationRequirement)},
                                                 {shared, TokenDefinition::literal(150)}};
     for (int order = 0; order < 2; ++order)
     {
         const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, {{}, contract});
-        checkMismatch(result, RADIUS, shared, DIMENSION);
-        checkMismatch(result, animation, shared, DURATION);
+        checkMismatch(result, RADIUS, shared, radiusType);
+        checkMismatch(result, animation, shared, animationType);
         const TokenDefinition target = result.definition().value().find(shared).value();
         CHECK(!target.declaredType() && target.literalValue<int>() == 150);
         std::reverse(entries.begin(), entries.end());
@@ -317,7 +319,8 @@ int main()
         matchingTypePreservesTheReference(source);
         onlyTargetRequirementsCanTypeAnOverride(source);
         colorRequiresResolvedColorAtDirectTarget(source);
-        sharedIntegerCannotSatisfyEitherRequirement(source);
+        sharedIntegerCannotSatisfyEitherRequirement(source, DIMENSION, DURATION);
+        sharedIntegerCannotSatisfyEitherRequirement(source, DURATION, DIMENSION);
     }
     return 0;
 }

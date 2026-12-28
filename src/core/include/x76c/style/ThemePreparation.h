@@ -102,7 +102,10 @@ public:
         return m_snapshot;
     }
 
-    /** @brief 本次各阶段的诊断，不保证顺序。 */
+    /** @brief 本次各阶段能独立确认的错误和警告，不保证顺序。
+     *  同一诊断标识可能对应多个问题，应逐条读取详情，不按标识去重。
+     *  组合未完成时不根据部分定义推断最终引用关系。
+     */
     [[nodiscard]] QVector<Diagnostic> diagnostics() const
     {
         return m_diagnostics;
