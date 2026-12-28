@@ -32,11 +32,18 @@ enum class ExtraTokenPolicy
 /** @brief 按完整 Token 标识声明契约要求；未列出的项默认允许提供。 */
 struct TokenContract
 {
-    /** @brief 有效定义的表达许可，默认不限制。 */
+    /** @brief 有效定义的表达许可，默认不限制。仅检查当前直接引用，不限制间接依赖。
+     *  各许可集与本项及所属层的其他许可取交集。未设置的集合不限，显式空集拒绝所有直接目标。
+     */
     struct Permissions
     {
         bool m_allowLiteral = true;   ///< 是否允许字面值。
         bool m_allowReference = true; ///< 是否允许引用。
+        /** @brief 允许直接引用的完整 Token 标识。 */
+        std::optional<std::set<TokenId>> m_allowedTargets = {};
+
+        /** @brief 允许直接引用的契约分层名；设置后，未声明或未分层的目标不匹配。 */
+        std::optional<std::set<QString>> m_allowedTargetLayers = {};
     };
 
     /** @brief 未指定类型时沿用主题声明或原生值；可选只允许省略，不豁免校验。 */
@@ -121,6 +128,7 @@ struct ThemePreparationOptions
  *  仅在完整组合后按契约补足字面值的解析类型，不改写声明。显式类型冲突时不作转换。
  *  契约必需项与本次显式要求取并集。调用者单独要求的项不可用不代表契约不兼容。
  *  直接和多级引用沿用目标已解析的原生值或设计值，保留实际类型和有效定义中的原引用。
+ *  违反直接目标许可时不兼容，用 ThemeDiagnostics::referenceTargetForbiddenDetails() 读取双方。
  *  引用方的类型要求只检查结果，不重新解析目标。目标缺失、存在环或类型不符时不交付快照。
  *  目标已解析但不满足引用方类型要求时，用 ThemeDiagnostics::referenceTypeMismatchDetails() 读取详情。
  *  已确认违反契约类型要求时为不兼容；目标没有解析值时不推断类型不匹配。

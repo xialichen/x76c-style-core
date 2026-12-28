@@ -166,6 +166,20 @@ struct ContractTypeConflictDetails
 /** @brief 读取违规项；标识不符或 tokenId 缺失、类型错误或非法时返回空。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> referenceForbiddenDetails(const Diagnostic &report);
 
+/** @brief 契约禁止该直接目标。必需参数 tokenId、referenceTarget（QString）分别为引用方和目标的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId referenceTargetForbidden();
+
+/** @brief 有效定义中违反目标许可的直接引用，不包含上游或间接依赖。 */
+struct ReferenceTargetForbiddenDetails
+{
+    TokenId m_tokenId;         ///< 直接引用方。
+    TokenId m_referenceTarget; ///< 契约不允许该项直接引用的目标。
+};
+
+/** @brief 按值读取违规关系；完整诊断标识不符或必需参数缺失、类型或语法错误时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ReferenceTargetForbiddenDetails> referenceTargetForbiddenDetails(
+    const Diagnostic &report);
+
 /** @brief 标识超出契约分段数上限；必需参数为 tokenId（QString）和 maxSegments（quint64）。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId tokenSegmentLimitExceeded();
 
