@@ -295,7 +295,7 @@ if (result.succeeded())
 
 引用方可通过 `TokenDefinition::reference()` 的第二个参数或 `TokenContract::Item::m_type` 要求完整设计类型。目标是原生整数 `8` 时，要求尺寸的引用会失败；若契约为目标本身指定 `Dimension`，两项都能取得尺寸 `8`，有效定义仍保留原整数和引用。用 [`ThemeDiagnostics::referenceTypeMismatchDetails(report)`](docs/design/diagnostics.md#引用类型不匹配) 读取引用方、直接目标和要求的类型。已确认不满足契约类型要求时为 `Incompatible`；目标没有解析值时不推断类型不匹配。
 
-用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
+用 `succeeded()` 判断成败，遍历 `diagnostics()` 查看[能独立确认的全部问题](docs/architecture/theme-model.md#多处诊断与重试隔离)。例如，组合完成后，即使只要求合法的 `accent`，两处缺失目标、另一处循环和 `Warn` 策略下的额外项警告仍可同时定位。组合失败时则不根据部分定义推断最终引用关系。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
 
 ### 区分契约与本次要求
 
@@ -314,7 +314,7 @@ const ThemePreparationResult checked = ThemePreparation::prepare(base, {}, regis
 // checked.compatibility() == ContractCompatibility::Compatible，但 checked.succeeded() 为 false。
 ```
 
-契约必需项与调用者本次要求取并集。省略可选项不会补默认值，未提出的消费者需求不会自动加入。上例去掉追加要求即可成功；若改由契约要求宽度，缺失时则为 `Incompatible`。未提供契约是 `NotProvided`，显式空契约仍参与判断。组合失败或其他错误阻止完成检查且没有已确认的违规时为 `Undetermined`。
+契约必需项与调用者本次要求取并集。省略可选项不会补默认值，未提出的消费者需求不会自动加入。上例去掉追加要求即可成功；若改由契约要求宽度，缺失时则为 `Incompatible`。未提供契约是 `NotProvided`，显式空契约仍参与判断。组合失败或其他错误阻止完成检查且没有已确认的违规时为 `Undetermined`。若已确认违反契约，即使其他项无法完成检查，仍为 `Incompatible`。
 
 组合完成后，契约可为无声明字面值指定解析类型，不改变有效定义。双方显式类型不同即不兼容，不按契约类型转换。可选项一旦提供也要校验；非法值、契约缺项与类型冲突可用[结构化诊断](docs/design/diagnostics.md#类型不可用与缺少必需项)区分。
 

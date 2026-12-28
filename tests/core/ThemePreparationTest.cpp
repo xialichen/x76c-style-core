@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <optional>
 #include <set>
 #include <utility>
@@ -1121,6 +1122,135 @@ Breakpoints cycleEdges(const ThemePreparationResult &result)
     return edges;
 }
 
+void incompleteMergeCannotEstablishFinalReferences()
+{
+    using namespace x76c::style::tests;
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const Result<Dimension> radius = Dimension::fromPixels(4);
+    const TokenDefinition lower = TokenDefinition::literal(AcrylicInput{radius.value(), {}, {}}, acrylicId());
+    const TokenDefinition upper = TokenDefinition::literal(AcrylicInput{{}, {}, 12}, acrylicId());
+    const TokenDefinition blue = TokenDefinition::literal(QStringLiteral("#0000ff"), colorType());
+    TokenContract contract;
+    contract.m_items.emplace(background, TokenContract::Item{colorType(), true});
+    // 后层会补足目标并解除自引用，但材质合并缺少色调，不能采用任何部分结果。
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{MATERIAL, lower},
+                                               {background, TokenDefinition::reference(primary)},
+                                               {ACCENT, TokenDefinition::reference(ACCENT)}},
+                                              {{{MATERIAL, upper}}, {{primary, blue}, {ACCENT, blue}}},
+                                              registryWith(partialAcrylicType()),
+                                              {{}, contract});
+    const Diagnostic cause = acrylicError(QStringLiteral("MissingField"));
+    checkRejected(result, 1, MATERIAL, cause.id(), acrylicId());
+    CHECK(result.compatibility() == ContractCompatibility::Undetermined);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::missingReferenceTarget());
+        CHECK(report.id() != ThemeDiagnostics::referenceCycle());
+        CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+    }
+}
+
+void requiringOnlyAccentDoesNotLimitReferenceChecks()
+{
+    const ThemeDefinition::Entry accent{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())};
+    const ThemePreparationOptions options{{ACCENT}, {}};
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const ThemePreparationResult missing = ThemePreparation::prepareDeclarations(
+        {accent, {background, TokenDefinition::reference(primary, colorType())}}, {}, {}, options);
+    const Breakpoints broken{{background.toString(), primary.toString()}};
+    CHECK(missingReferences(missing) == broken);
+    for (const Diagnostic &report : missing.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+    }
+
+    const ThemePreparationResult cycle = ThemePreparation::prepareDeclarations(
+        {accent, {background, TokenDefinition::reference(primary)}, {primary, TokenDefinition::reference(background)}},
+        {},
+        {},
+        options);
+    const Breakpoints edges{{background.toString(), primary.toString()}, {primary.toString(), background.toString()}};
+    CHECK(cycleEdges(cycle) == edges);
+}
+
+void independentReferenceErrorsKeepContractWarnings()
+{
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenId primary = X76C_TOKEN_ID("color.primary");
+    const TokenId border = X76C_TOKEN_ID("input.border");
+    const TokenId secondary = X76C_TOKEN_ID("color.secondary");
+    const TokenId a = X76C_TOKEN_ID("color.a");
+    const TokenId b = X76C_TOKEN_ID("color.b");
+    const TokenId note = X76C_TOKEN_ID("preview.note");
+    std::vector<ThemeDefinition::Entry> entries{{background, TokenDefinition::reference(primary, colorType())},
+                                                {a, TokenDefinition::reference(b)},
+                                                {b, TokenDefinition::reference(a)}};
+    const Breakpoints cycle{{a.toString(), b.toString()}, {b.toString(), a.toString()}};
+    Breakpoints missing{{background.toString(), primary.toString()}};
+    const ThemePreparationResult initial = ThemePreparation::prepareDeclarations(entries);
+    CHECK(missingReferences(initial) == missing);
+    CHECK(cycleEdges(initial) == cycle);
+
+    TokenContract contract;
+    contract.m_extraTokenPolicy = ExtraTokenPolicy::Warn;
+    for (const TokenId &id : {background, primary, border, secondary, a, b})
+    {
+        contract.m_items.emplace(id, TokenContract::Item{colorType()});
+    }
+    entries.push_back({note, TokenDefinition::literal(1)});
+    const TokenId width = X76C_TOKEN_ID("border.width");
+    const auto check = [&](ContractCompatibility expected)
+    {
+        const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, {{}, contract});
+        CHECK(missingReferences(result) == missing);
+        CHECK(cycleEdges(result) == cycle);
+        CHECK(result.compatibility() == expected);
+        bool violated = false;
+        bool warned = false;
+        for (const Diagnostic &report : result.diagnostics())
+        {
+            CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+            CHECK(report.id() != ThemeDiagnostics::invalidDesignValue());
+            CHECK(report.id() != TypeDiagnostics::invalidInput());
+            if (report.id() == ThemeDiagnostics::missingContractToken())
+            {
+                CHECK(ThemeDiagnostics::missingContractTokenDetails(report) == width);
+                CHECK(report.severity() == DiagnosticSeverity::Error);
+                violated = true;
+            }
+            if (report.id() == ThemeDiagnostics::extraToken())
+            {
+                CHECK(report.severity() == DiagnosticSeverity::Warning);
+                CHECK(ThemeDiagnostics::extraTokenDetails(report) == note);
+                warned = true;
+            }
+        }
+        CHECK(warned);
+        CHECK(violated == (expected == ContractCompatibility::Incompatible));
+        return result;
+    };
+    check(ContractCompatibility::Undetermined);
+    entries.push_back({border, TokenDefinition::reference(secondary)});
+    missing.emplace(border.toString(), secondary.toString());
+    check(ContractCompatibility::Undetermined);
+    std::reverse(entries.begin(), entries.end());
+    check(ContractCompatibility::Undetermined);
+
+    // 缺少实现时，既不能判定负半径非法，也不能推断引用的类型不匹配。
+    const Result<Dimension> radius = Dimension::fromPixels(-1);
+    const tests::AcrylicInput opaque{radius.value(), {}, {}};
+    entries.push_back({MATERIAL, TokenDefinition::literal(opaque, tests::acrylicId())});
+    entries.push_back({PANEL, TokenDefinition::reference(MATERIAL, colorType())});
+    contract.m_items.emplace(MATERIAL, TokenContract::Item{tests::acrylicId()});
+    contract.m_items.emplace(PANEL, TokenContract::Item{});
+    checkUnavailableMaterial(check(ContractCompatibility::Undetermined), false);
+    contract.m_items.emplace(width, TokenContract::Item{{}, true});
+    checkUnavailableMaterial(check(ContractCompatibility::Incompatible), false);
+}
+
 void selfReferenceIsASingleMemberCycle()
 {
     const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
@@ -1328,6 +1458,9 @@ int main()
     onlyUndefinedTargetsBreakReferences();
     independentCyclesExcludeTheIncomingPath();
     selectedLayerClosesTheCycle();
+    incompleteMergeCannotEstablishFinalReferences();
+    requiringOnlyAccentDoesNotLimitReferenceChecks();
+    independentReferenceErrorsKeepContractWarnings();
     selfReferenceIsASingleMemberCycle();
     mutualReferencesSurviveDeclarationReordering();
     externalReferencesLeadToButDoNotJoinTheCycle();
