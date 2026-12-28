@@ -185,6 +185,71 @@ template <typename T> Result<ThemeDefinition> literalInput(const TypeId &type, c
     return ThemeDefinition::create({{ACCENT, TokenDefinition::literal(raw, type)}});
 }
 
+void rejects(const Result<DesignValue> &result, const DiagnosticId &reason)
+{
+    CHECK(!result.hasValue() && result.failureReason() && result.failureReason()->id() == reason);
+}
+
+void parseColorLiterals()
+{
+    const DesignType type = valid(TypeRegistry().find(COLOR));
+    const auto check = [&type](const auto &raw, const Color &expected)
+    {
+        const Result<DesignValue> result = type.parseLiteral(TokenDefinition::literal(raw));
+        CHECK(result.hasValue() && result.value().type().sameIdentity(type));
+        CHECK(result.value().asColor() == expected);
+    };
+    check(QStringLiteral("#FFFFFF"), valid(Color::from8Bit({255, 255, 255, 255})));
+    check(QStringLiteral("#8B5cf6"), valid(Color::from8Bit({139, 92, 246})));
+    const Color exact = valid(Color::from16Bit({1, 2, 3, 0}));
+    check(exact, exact);
+    check(ColorInput<ColorInteger>{1, 2, 3, 4}, valid(Color::from16Bit({257, 514, 771, 1028})));
+    check(ColorInput<long double>{0.5, 0, 1}, valid(Color::from16Bit({32768, 0, 65535})));
+    check(ColorInput<ColorRatio>{{ColorRatio{1, 65535}}, {ColorRatio{0, 1}}, {ColorRatio{1, 1}}},
+          valid(Color::from16Bit({1, 0, 65535})));
+    for (const QString &text : {QStringLiteral("white"), QStringLiteral("#FFF"), QStringLiteral("#12+456")})
+    {
+        rejects(type.parseLiteral(TokenDefinition::literal(text)), TypeDiagnostics::invalidInput());
+    }
+    rejects(type.parseLiteral(TokenDefinition::literal(ColorInput<ColorInteger>{256, 0, 0})),
+            ColorDiagnostics::invalidComponent());
+    rejects(type.parseLiteral(TokenDefinition::reference(ACCENT, COLOR)), TypeDiagnostics::invalidInput());
+}
+
+void parseQuantityLiterals()
+{
+    const DesignType dimension = valid(TypeRegistry().find(DIMENSION));
+    const DesignType duration = valid(TypeRegistry().find(DURATION));
+    const TokenDefinition raw = TokenDefinition::literal(8, DURATION);
+    const Dimension length = valid(Dimension::fromPixels(8));
+    const Duration interval = valid(Duration::fromMilliseconds(150));
+    const Result<DesignValue> pixels = dimension.parseLiteral(raw);
+    CHECK(pixels.hasValue() && pixels.value().type().sameIdentity(dimension) && pixels.value().asDimension() == length);
+    CHECK(raw.literalValue<int>() == 8 && raw.declaredType() == DURATION);
+    CHECK(valid(dimension.parseLiteral(TokenDefinition::literal(length))) == pixels.value());
+    const Result<DesignValue> time = duration.parseLiteral(TokenDefinition::literal(150));
+    CHECK(time.hasValue() && time.value().type().sameIdentity(duration) && time.value().asDuration() == interval);
+    CHECK(valid(duration.parseLiteral(TokenDefinition::literal(interval))) == time.value());
+    CHECK(valid(duration.parseLiteral(TokenDefinition::literal(-1.25))).asDuration().value().milliseconds() == -1.25);
+    CHECK(
+        valid(dimension.parseLiteral(TokenDefinition::literal(BinaryInput{1, -1074}))).asDimension().value().pixels() ==
+        std::numeric_limits<double>::denorm_min());
+    CHECK(valid(dimension.parseLiteral(TokenDefinition::literal(9007199254740995ULL))).asDimension().value().pixels() ==
+          9007199254740996.0);
+    CHECK(valid(duration.parseLiteral(TokenDefinition::literal((std::numeric_limits<qint64>::min)())))
+              .asDuration()
+              .value()
+              .milliseconds() == -0x1p63);
+    rejects(duration.parseLiteral(TokenDefinition::literal(BinaryInput{1, -1075})),
+            DurationDiagnostics::roundsToZero());
+    rejects(dimension.parseLiteral(TokenDefinition::literal(std::numeric_limits<double>::infinity())),
+            DimensionDiagnostics::nonFinite());
+    rejects(duration.parseLiteral(TokenDefinition::literal(length)), TypeDiagnostics::invalidInput());
+    rejects(dimension.parseLiteral(TokenDefinition::literal(true)), TypeDiagnostics::invalidInput());
+    rejects(duration.parseLiteral(TokenDefinition::literal(1.0F)), TypeDiagnostics::invalidInput());
+    rejects(dimension.parseLiteral(TokenDefinition::reference(RADIUS)), TypeDiagnostics::invalidInput());
+}
+
 void nativeLiterals()
 {
     const auto accept = [](const TypeId &type, const auto &raw)
@@ -417,6 +482,8 @@ int main()
     repeatedNamesInOneInput();
     multipleIssuesInRawLayer();
     independentFailures();
+    parseColorLiterals();
+    parseQuantityLiterals();
     nativeLiterals();
     selectedRegistryRules();
     repeatedErrorCodeAcrossLayers();

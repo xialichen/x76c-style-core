@@ -49,6 +49,14 @@ InputValidation validation(const Result<DesignValue> &parsed)
     return InputValidation::success({}, parsed.diagnostics());
 }
 
+Result<DesignValue> invalidLiteral()
+{
+    return Result<DesignValue>::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
+                                                           DiagnosticSeverity::Error,
+                                                           QStringLiteral("Invalid literal for this design type."))
+                                            .value());
+}
+
 bool isRgbText(const QString &text)
 {
     if (text.size() != 7 || text.front() != QLatin1Char('#'))
@@ -66,66 +74,92 @@ bool isRgbText(const QString &text)
     return true;
 }
 
-template <typename... T> bool isInteger(const std::type_index &type)
+template <typename T> bool readInteger(const std::any &literal, BinaryInput &input)
 {
-    return ((detail::isBinaryInteger<T> && type == typeid(T)) || ...);
+    if (const T *value = std::any_cast<T>(&literal))
+    {
+        input = detail::integerInput(*value);
+        return true;
+    }
+    return false;
+}
+
+template <typename... T> bool readIntegers(const std::any &literal, BinaryInput &input)
+{
+    return (readInteger<T>(literal, input) || ...);
 }
 } // namespace
 
 InputValidation DesignType::validateLiteral(const TokenDefinition &definition) const
 {
+    return m_custom ? validateCustomLiteral(definition) : validation(parseLiteral(definition));
+}
+
+Result<DesignValue> DesignType::parseLiteral(const TokenDefinition &definition) const
+{
+    const auto *literal = std::get_if<TokenDefinition::Literal>(&definition.m_expression);
+    if (!literal)
+    {
+        return invalidLiteral();
+    }
     if (m_custom)
     {
-        return validateCustomLiteral(definition);
+        // 解析器可重入替换原始定义，保留载荷直到回调返回或异常展开结束。
+        const TokenDefinition::Literal owner = *literal;
+        return m_custom->m_parseLiteral(*this, *owner);
     }
-    const std::optional<std::type_index> storage = definition.storageType();
+    const std::any *raw = literal->get();
     if (m_kind == Kind::Color)
     {
-        if (storage == typeid(Color))
+        if (const auto *color = std::any_cast<Color>(raw))
         {
-            return InputValidation::success({});
+            return Result<DesignValue>::success(DesignValue(*this, *color));
         }
-        if (const std::optional<QString> text = definition.literalValue<QString>(); text && isRgbText(*text))
+        if (const auto *text = std::any_cast<QString>(raw); text && isRgbText(*text))
         {
-            return InputValidation::success({});
+            const uint rgb = text->mid(1).toUInt(nullptr, 16);
+            return parse8Bit({rgb >> 16, (rgb >> 8) & 255U, rgb & 255U});
         }
-        if (const auto levels = definition.literalValue<ColorInput<ColorInteger>>())
+        if (const auto *levels = std::any_cast<ColorInput<ColorInteger>>(raw))
         {
-            return validation(parse8Bit(*levels));
+            return parse8Bit(*levels);
         }
-        if (const auto normalized = definition.literalValue<ColorInput<long double>>())
+        if (const auto *normalized = std::any_cast<ColorInput<long double>>(raw))
         {
-            return validation(parseNormalized(*normalized));
+            return parseNormalized(*normalized);
         }
-        if (const auto ratios = definition.literalValue<ColorInput<ColorRatio>>())
+        if (const auto *ratios = std::any_cast<ColorInput<ColorRatio>>(raw))
         {
-            return validation(parseRatios(*ratios));
+            return parseRatios(*ratios);
         }
     }
-    else if (storage)
+    else
     {
-        // 所有至多 64 位的整数都在两种量的合法范围内，检查时不转换原值。
-        if ((m_kind == Kind::Dimension && *storage == typeid(Dimension)) ||
-            (m_kind == Kind::Duration && *storage == typeid(Duration)) ||
-            isInteger<char, signed char, unsigned char, wchar_t, char16_t, char32_t>(*storage) ||
-            isInteger<short, unsigned short, int, unsigned int>(*storage) ||
-            isInteger<long, unsigned long, long long, unsigned long long>(*storage))
+        if (const auto *length = std::any_cast<Dimension>(raw); length && m_kind == Kind::Dimension)
         {
-            return InputValidation::success({});
+            return Result<DesignValue>::success(DesignValue(*this, *length));
         }
-        if (const std::optional<double> number = definition.literalValue<double>())
+        if (const auto *duration = std::any_cast<Duration>(raw); duration && m_kind == Kind::Duration)
         {
-            return validation(parseNumber(*number));
+            return Result<DesignValue>::success(DesignValue(*this, *duration));
         }
-        if (const std::optional<BinaryInput> binary = definition.literalValue<BinaryInput>())
+        if (const auto *number = std::any_cast<double>(raw))
         {
-            return validation(parseNumber(*binary));
+            return parseNumber(*number);
+        }
+        if (const auto *binary = std::any_cast<BinaryInput>(raw))
+        {
+            return parseNumber(*binary);
+        }
+        BinaryInput integer{};
+        if (readIntegers<short, unsigned short, int, unsigned int>(*raw, integer) ||
+            readIntegers<long, unsigned long, long long, unsigned long long>(*raw, integer) ||
+            readIntegers<char, signed char, unsigned char, wchar_t, char16_t, char32_t>(*raw, integer))
+        {
+            return parseNumber(integer);
         }
     }
-    return InputValidation::failure(Diagnostic::create(TypeDiagnostics::invalidInput(),
-                                                       DiagnosticSeverity::Error,
-                                                       QStringLiteral("Invalid literal for this design type."))
-                                        .value());
+    return invalidLiteral();
 }
 
 DiagnosticId ThemeDiagnostics::duplicateToken()
