@@ -114,7 +114,7 @@ struct InvalidDesignValueDetails
 
 /** @brief 有效定义所需的类型实现不可用。
  * 必需参数 tokenId、namespace、localName（QString）定位 Token 和完整类型；causeDomain、causeCode
- * （QString）为注册表查找失败的域和码。required（bool，必需）表示该项是否为本次必需项。
+ * （QString）为注册表查找失败的域和码。required（bool，必需）表示该项是否为本次必需项或其直接、间接依赖。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unavailableType();
 
@@ -124,7 +124,7 @@ struct UnavailableTypeDetails
     TokenId m_tokenId;    ///< 有效定义中的完整标识。
     TypeId m_type;        ///< 缺少实现的完整类型。
     DiagnosticId m_cause; ///< 注册表的未知类型诊断标识。
-    bool m_required;      ///< 为真时本次要求无法满足。
+    bool m_required;      ///< 本次必需项包含或依赖该字面值时为真。
 };
 
 /** @brief 校验完整诊断标识和必需参数；不符合契约时返回空。 */
@@ -225,7 +225,7 @@ struct ReferenceTypeMismatchDetails
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<ReferenceTypeMismatchDetails> referenceTypeMismatchDetails(
     const Diagnostic &report);
 
-/** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
+/** @brief 仅用于识别早期准备结果中不支持的表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
 
 /** @brief 从准备阶段不支持的表达式诊断取得完整标识；标识不符或参数无效时返回空。 */

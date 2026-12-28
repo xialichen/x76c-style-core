@@ -283,7 +283,9 @@ if (result.succeeded())
 
 原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。即使该项不是必需项，已知类型的非法值也会导致准备失败。
 
-未注册类型的完整标识和原始字段留在有效定义中，不推断字段是否合法，也不把原始数据放入快照。除保留注册表的 `TypeDiagnostics::unknownType()` 原诊断外，[`ThemeDiagnostics::unavailableTypeDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 还可定位 Token、完整类型和查找失败原因。非必需时报告警告，不阻止准备成功；本次要求该项时准备失败，无快照。
+未注册类型的完整标识和原始字段留在有效定义中，不推断字段是否合法，也不把原始数据放入快照。除保留注册表的 `TypeDiagnostics::unknownType()` 原诊断外，[`ThemeDiagnostics::unavailableTypeDetails()`](docs/design/diagnostics.md#类型不可用与缺少必需项) 还可定位 Token、完整类型和查找失败原因。沿有效定义中的 `referenceTarget()` 可以从引用方追溯到该字面值。
+
+例如 `panel.material → surface.material → window.material` 仅因末项缺少类型实现而不可用。只要求独立颜色时，`m_required` 为假，报告警告；快照排除这三项，仍收录其余全部解析值。契约或调用者要求链中任一项时，末项诊断的 `m_required` 为真，准备失败，无快照。换用注册了材质的 `TypeRegistry` 重新准备原输入，合法数据可恢复整条链，已知非法值则会导致失败。此前持有的快照和诊断不变。
 
 直接和多级引用都跟随本次选层后的目标。例如 `button.radius → spacing.small`，目标声明为 `Dimension` 且值为 `8` 时，两项都能按尺寸读取；若上层把目标替换为未声明的整数 `8`，且两项均无类型要求，则两项都只能按原生整数读取。旧快照不变，`definition()` 仍保留直接引用。引用方的类型要求只检查目标的实际类型，不会把整数重新解析成尺寸。
 
@@ -293,7 +295,7 @@ if (result.succeeded())
 
 引用方可通过 `TokenDefinition::reference()` 的第二个参数或 `TokenContract::Item::m_type` 要求完整设计类型。目标是原生整数 `8` 时，要求尺寸的引用会失败；若契约为目标本身指定 `Dimension`，两项都能取得尺寸 `8`，有效定义仍保留原整数和引用。用 [`ThemeDiagnostics::referenceTypeMismatchDetails(report)`](docs/design/diagnostics.md#引用类型不匹配) 读取引用方、直接目标和要求的类型。已确认不满足契约类型要求时为 `Incompatible`；目标没有解析值时不推断类型不匹配。
 
-依赖其他不可用值时仍可能报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
+用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#主题准备的独立验收)。
 
 ### 区分契约与本次要求
 

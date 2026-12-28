@@ -263,6 +263,7 @@ void unresolvedTargetsDoNotProveTypeMismatch()
         for (const Diagnostic &report : result.diagnostics())
         {
             CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+            CHECK(report.id() != ThemeDiagnostics::unsupportedExpression());
         }
     }
 }

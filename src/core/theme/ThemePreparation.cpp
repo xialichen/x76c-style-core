@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <map>
-#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -252,6 +251,10 @@ struct ThemePreparation::Resolution
                 path.pop_back();
             }
         }
+        for (const MissingImplementation &cause : m_causes)
+        {
+            m_reports.append(unavailable(cause.m_id, cause.m_type, cause.m_reason, cause.m_required));
+        }
     }
 
     void resolveReference(const TokenId &id, const Reference &link, bool cycle)
@@ -266,7 +269,6 @@ struct ThemePreparation::Resolution
                 return;
             }
             rejectValue(link.m_item);
-            m_blockedReferences.insert(id);
             m_reports.append(referenceMismatch(id, link.m_target, *link.m_expected));
             if (link.m_item.m_type)
             {
@@ -274,16 +276,15 @@ struct ThemePreparation::Resolution
             }
             return;
         }
-        rejectValue(link.m_item);
-        // 外部引用方只传播阻塞状态；环内各边即使目标已被标记也要分别报告。
-        if (!cycle && m_blockedReferences.count(link.m_target) != 0)
+        const std::map<TokenId, std::size_t>::const_iterator cause = m_unavailable.find(link.m_target);
+        if (cause != m_unavailable.end())
         {
-            m_blockedReferences.insert(id);
+            markUnavailable(id, link.m_item, cause->second);
             return;
         }
+        rejectValue(link.m_item);
         if (cycle || m_definition.entries().count(link.m_target) == 0)
         {
-            m_blockedReferences.insert(id);
             const DiagnosticArgumentsCreationResult arguments =
                 DiagnosticArguments::create({{QStringLiteral("tokenId"), id.toString()},
                                              {QStringLiteral("referenceTarget"), link.m_target.toString()}});
@@ -294,15 +295,27 @@ struct ThemePreparation::Resolution
                                                       : QStringLiteral("Reference target has no definition."),
                                                 *arguments.valueOrNull())
                                  .value());
-            return;
         }
-        reportUnsupported(id);
     }
 
-    void reportUnsupported(const TokenId &id)
+    struct MissingImplementation
     {
-        m_reports.append(tokenReport(
-            ThemeDiagnostics::unsupportedExpression(), id, QStringLiteral("Unsupported theme expression.")));
+        TokenId m_id;
+        TypeId m_type;
+        Diagnostic m_reason;
+        bool m_required = false;
+    };
+
+    // 同一断点的引用方共享原因，待全部路径回填后才能确定诊断的严重程度。
+    void markUnavailable(const TokenId &id, const TokenContract::Item &item, std::size_t cause)
+    {
+        m_unavailable.emplace(id, cause);
+        if (item.m_required || m_options.m_requiredTokens.count(id) != 0)
+        {
+            m_causes[cause].m_required = true;
+            m_complete = false;
+            m_contractBlocked |= item.m_required;
+        }
     }
 
     void parse(const TokenId &id, const TokenDefinition &token, const TypeId &typeId, const TokenContract::Item &item)
@@ -310,14 +323,9 @@ struct ThemePreparation::Resolution
         const Result<DesignType> type = m_registry.find(typeId);
         if (!type.hasValue())
         {
-            const bool required = item.m_required || m_options.m_requiredTokens.count(id) != 0;
             m_reports += type.diagnostics();
-            m_reports.append(unavailable(id, typeId, *type.failureReason(), required));
-            if (required)
-            {
-                m_complete = false;
-                m_contractBlocked |= item.m_required;
-            }
+            m_causes.push_back({id, typeId, *type.failureReason()});
+            markUnavailable(id, item, m_causes.size() - 1);
             return;
         }
         const Result<DesignValue> parsed = type.value().parseLiteral(token);
@@ -351,7 +359,8 @@ struct ThemePreparation::Resolution
     QVector<Diagnostic> &m_reports;
     ThemeSnapshot::Values m_values{};
     References m_references{};
-    std::set<TokenId> m_blockedReferences{};
+    std::vector<MissingImplementation> m_causes{};
+    std::map<TokenId, std::size_t> m_unavailable{};
     bool m_complete = true;
     bool m_contractBlocked = false;
     bool m_contractViolated = false;

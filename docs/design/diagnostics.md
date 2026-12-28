@@ -142,7 +142,7 @@ namespace x76c::style::TokenDiagnostics {
 
 组合完成后，`x76c.style.theme` 域区分以下原因。各自对应的同名 `Details` 读取函数校验完整诊断标识和必需参数，不符时返回空。
 
-- `ThemeDiagnostics::unavailableType()`（`UnavailableType`）：保留注册表的原诊断，另用此诊断定位缺少实现的字面值。必需 `tokenId`、`namespace`、`localName`（`QString`）为完整 Token 标识、类型命名空间及局部名称；必需 `causeDomain`、`causeCode`（`QString`）为 `TypeDiagnostics::unknownType()` 的域和码。必需 `required`（`bool`）表示该项是否为本次必需项，为真时定位诊断为 `Error`，否则为 `Warning`。原查找失败的严重程度不决定准备成败。
+- `ThemeDiagnostics::unavailableType()`（`UnavailableType`）：保留注册表的原诊断，另用此诊断定位缺少实现的字面值。必需 `tokenId`、`namespace`、`localName`（`QString`）为完整 Token 标识、类型命名空间及局部名称；必需 `causeDomain`、`causeCode`（`QString`）为 `TypeDiagnostics::unknownType()` 的域和码。必需 `required`（`bool`）表示该字面值是否为本次必需项或被本次必需项直接、间接依赖，为真时定位诊断为 `Error`，否则为 `Warning`。从各引用方沿本次有效定义中的 `referenceTarget()` 追溯到 `tokenId`，不依赖诊断顺序。原查找失败的严重程度不决定准备成败。
 - `ThemeDiagnostics::missingRequiredToken()`（`MissingRequiredToken`，`Error`）：必需 `tokenId`（`QString`）为调用者本次显式要求但有效定义中不存在的完整 Token 标识。不用于已定义但无法解析的项。
 - `ThemeDiagnostics::missingContractToken()`（`MissingContractToken`，`Error`）：必需 `tokenId`（`QString`）为有效定义中缺少的契约必需项。两处均要求时可分别定位，不把调用者的要求写入契约。
 - `ThemeDiagnostics::extraToken()`（`ExtraToken`）：必需 `tokenId`（`QString`）为有效定义中契约未声明的完整 Token 标识。`Warn` 时为 `Warning`，`Reject` 时为 `Error`，`Allow` 或无契约时不产生。`extraTokenDetails()` 返回该 `TokenId`。
@@ -169,7 +169,9 @@ namespace x76c::style::TokenDiagnostics {
 
 ## 准备阶段不支持的表达式
 
-`ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。
+仅为读取早期结果保留，当前准备操作不再产生此诊断。目标不可用时，沿有效定义追溯具体原因，不据此推断引用类型错误。
+
+`ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当时的准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。
 
 ## 无效补丁目标
 

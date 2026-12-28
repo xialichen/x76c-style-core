@@ -20,3 +20,4 @@
 | [#43](https://github.com/xialichen/x76c-style-core/issues/43) 定位缺失引用目标及受影响的引用路径 | 46 | 45 | 通过 | 13 |
 | [#44](https://github.com/xialichen/x76c-style-core/issues/44) 识别自引用、间接循环及循环之外的依赖项 | 46 | 45 | 通过 | 13 |
 | [#45](https://github.com/xialichen/x76c-style-core/issues/45) 校验引用方的类型要求，不重新解释目标原始数据 | 47 | 46 | 通过 | 13 |
+| [#46](https://github.com/xialichen/x76c-style-core/issues/46) 按实际必需依赖判断未知类型是否阻止准备，并支持恢复 | 47 | 46 | 通过 | 13 |

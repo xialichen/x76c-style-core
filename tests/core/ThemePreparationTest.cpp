@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QtGlobal>
 
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -614,6 +615,186 @@ void checkUnavailableMaterial(const ThemePreparationResult &result, bool require
     CHECK(located);
 }
 
+const TokenId PANEL = X76C_TOKEN_ID("panel.material");
+const TokenId SURFACE = X76C_TOKEN_ID("surface.material");
+
+ThemeDefinition materialChain(int pixels)
+{
+    const Result<Dimension> radius = Dimension::fromPixels(pixels);
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    const tests::AcrylicInput input{radius.value(), tint.value(), 9};
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{PANEL, TokenDefinition::reference(SURFACE)},
+                                 {SURFACE, TokenDefinition::reference(MATERIAL)},
+                                 {MATERIAL, TokenDefinition::literal(input, tests::acrylicId())},
+                                 {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), colorType())}});
+    return base.value();
+}
+
+void checkOpaqueChain(const ThemePreparationResult &result, int pixels, bool required)
+{
+    checkUnavailableMaterial(result, required);
+    const EffectiveThemeDefinition definition = result.definition().value();
+    CHECK(definition.find(PANEL).value().referenceTarget() == SURFACE);
+    CHECK(definition.find(SURFACE).value().referenceTarget() == MATERIAL);
+    const TokenDefinition literal = definition.find(MATERIAL).value();
+    CHECK(literal.declaredType() == tests::acrylicId());
+    const tests::AcrylicInput raw = literal.literalValue<tests::AcrylicInput>().value();
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    CHECK(raw.m_radius.value().pixels() == pixels && raw.m_tint == tint.value() && raw.m_noise == 9);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::unsupportedExpression());
+        CHECK(report.id() != ThemeDiagnostics::missingReferenceTarget());
+        CHECK(report.id() != ThemeDiagnostics::missingRequiredToken());
+        CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+        CHECK(report.id() != ThemeDiagnostics::invalidDesignValue());
+    }
+    if (required)
+    {
+        CHECK(!result.succeeded() && !result.snapshot());
+        return;
+    }
+    CHECK(result.succeeded());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    CHECK(snapshot.designValue(ACCENT).value().asColor() == blue.value());
+    CHECK(!snapshot.contains(MATERIAL) && !snapshot.contains(SURFACE) && !snapshot.contains(PANEL));
+}
+
+void retryRestoresOnlyValidMaterialChains()
+{
+    using namespace tests;
+    // 输入阶段允许任意半径，由完整解析检查负值。
+    const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parseAcrylic, equalAcrylic, {}, [](const AcrylicInput &) { return InputValidation::success({}); });
+    const Diagnostic negative = acrylicError(QStringLiteral("NegativeRadius"));
+    const ThemePreparationOptions options{{ACCENT}};
+    for (const int pixels : {6, -1})
+    {
+        const ThemeDefinition base = materialChain(pixels);
+        const ThemePreparationResult opaque = ThemePreparation::prepare(base, {}, {}, options);
+        checkOpaqueChain(opaque, pixels, false);
+        const ThemePreparationResult retry = ThemePreparation::prepare(base, {}, registryWith(type), options);
+        bool invalid = false;
+        for (const Diagnostic &report : retry.diagnostics())
+        {
+            CHECK(report.id() != ThemeDiagnostics::unavailableType() && report.id() != TypeDiagnostics::unknownType());
+            CHECK(report.id() != ThemeDiagnostics::unsupportedExpression());
+            CHECK(report.id() != ThemeDiagnostics::referenceTypeMismatch());
+            const std::optional<ThemeDiagnostics::InvalidDesignValueDetails> details =
+                ThemeDiagnostics::invalidDesignValueDetails(report);
+            invalid |= details && details->m_tokenId == MATERIAL && details->m_type == acrylicId() &&
+                       details->m_cause == negative.id();
+        }
+        if (pixels < 0)
+        {
+            CHECK(invalid && !retry.succeeded() && !retry.snapshot() && retry.definition());
+        }
+        else
+        {
+            CHECK(!invalid && retry.succeeded());
+            const Result<Dimension> radius = Dimension::fromPixels(6);
+            const Result<Color> tint = Color::from8Bit({1, 2, 3});
+            for (const TokenId &id : {MATERIAL, SURFACE, PANEL})
+            {
+                const DesignValue value = retry.snapshot().value().designValue(id).value();
+                CHECK(equalAcrylic(value.asCustom<AcrylicMaterial>(type.value()).value(),
+                                   {radius.value(), tint.value(), 9}));
+            }
+        }
+        checkOpaqueChain(opaque, pixels, false);
+    }
+}
+
+TokenContract materialChainContract()
+{
+    TokenContract contract;
+    contract.m_extraTokenPolicy = ExtraTokenPolicy::Reject;
+    contract.m_items.emplace(ACCENT, TokenContract::Item{colorType(), true});
+    contract.m_items.emplace(MATERIAL, TokenContract::Item{tests::acrylicId()});
+    contract.m_items.emplace(SURFACE, TokenContract::Item{});
+    contract.m_items.emplace(PANEL, TokenContract::Item{});
+    return contract;
+}
+
+void materialRequirementsFollowBothReferenceEdges()
+{
+    const ThemeDefinition base = materialChain(6);
+    TokenContract contract = materialChainContract();
+    for (const TokenId &id : {MATERIAL, SURFACE, PANEL})
+    {
+        const ThemePreparationResult caller = ThemePreparation::prepare(base, {}, {}, {{id}, contract});
+        checkOpaqueChain(caller, 6, true);
+        CHECK(caller.compatibility() == ContractCompatibility::Compatible);
+        contract.m_items.at(id).m_required = true;
+        const ThemePreparationResult required = ThemePreparation::prepare(base, {}, {}, {{}, contract});
+        checkOpaqueChain(required, 6, true);
+        CHECK(required.compatibility() == ContractCompatibility::Undetermined);
+        contract.m_items.at(id).m_required = false;
+    }
+}
+
+void editedMaterialChainRespectsExtraTokenPolicy()
+{
+    const TokenId radius = X76C_TOKEN_ID("button.radius");
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
+    ThemeDefinition base = materialChain(6);
+    const Result<Dimension> blur = Dimension::fromPixels(12);
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    const tests::AcrylicInput edited{blur.value(), tint.value(), 9};
+    const ThemePatch patch = ThemePatch::set(MATERIAL, TokenDefinition::literal(edited, tests::acrylicId()));
+    const Result<PatchChange> change = patch.apply(&base);
+    CHECK(change.value() == PatchChange::Changed);
+    const Result<ThemeLayer> layer = ThemeLayer::create(
+        {{radius, TokenDefinition::literal(8, dimension.value())}, {background, TokenDefinition::reference(ACCENT)}});
+    const ThemePreparationResult colors = ThemePreparation::prepare(base, {layer.value()}, {}, {{ACCENT}});
+    checkOpaqueChain(colors, 12, false);
+    const ThemeSnapshot snapshot = colors.snapshot().value();
+    CHECK(snapshot.designValue(radius).value().asDimension().value().pixels() == 8);
+    CHECK(snapshot.designValue(background).value().asColor() == snapshot.designValue(ACCENT).value().asColor());
+    checkOpaqueChain(ThemePreparation::prepare(base, {layer.value()}, {}, {{ACCENT, MATERIAL}}), 12, true);
+
+    TokenContract contract = materialChainContract();
+    const ThemePreparationResult declared = ThemePreparation::prepare(base, {}, {}, {{}, contract});
+    checkOpaqueChain(declared, 12, false);
+    CHECK(declared.compatibility() == ContractCompatibility::Compatible);
+    for (const Diagnostic &report : declared.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::extraToken());
+    }
+    contract.m_items.erase(MATERIAL);
+    for (const ExtraTokenPolicy policy : {ExtraTokenPolicy::Allow, ExtraTokenPolicy::Warn, ExtraTokenPolicy::Reject})
+    {
+        contract.m_extraTokenPolicy = policy;
+        const ThemePreparationResult result = ThemePreparation::prepare(base, {}, {}, {{}, contract});
+        bool extra = false;
+        for (const Diagnostic &report : result.diagnostics())
+        {
+            if (report.id() == ThemeDiagnostics::extraToken())
+            {
+                CHECK(ThemeDiagnostics::extraTokenDetails(report) == MATERIAL);
+                CHECK(report.severity() ==
+                      (policy == ExtraTokenPolicy::Warn ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error));
+                extra = true;
+            }
+        }
+        CHECK(extra == (policy != ExtraTokenPolicy::Allow));
+        if (policy == ExtraTokenPolicy::Reject)
+        {
+            CHECK(!result.succeeded() && !result.snapshot() &&
+                  result.compatibility() == ContractCompatibility::Incompatible);
+            checkUnavailableMaterial(result, false);
+        }
+        else
+        {
+            CHECK(result.compatibility() == ContractCompatibility::Compatible);
+            checkOpaqueChain(result, 12, false);
+        }
+    }
+}
+
 void unknownMaterialKeepsOpaqueFields()
 {
     const QJsonObject fields{{QStringLiteral("radius"), -1}};
@@ -1132,6 +1313,9 @@ int main()
     incompleteMergedMaterialRetainsEffectiveFields();
     completeFailureLocatesPrimaryAndAdditionalErrors();
     completeParserCanReenterOrThrow();
+    editedMaterialChainRespectsExtraTokenPolicy();
+    materialRequirementsFollowBothReferenceEdges();
+    retryRestoresOnlyValidMaterialChains();
     unknownMaterialKeepsOpaqueFields();
     requirementsVaryWithoutFilteringTheSnapshot();
     missingRequirementsRetainCompletedDefinition();
