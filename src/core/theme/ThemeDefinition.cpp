@@ -861,11 +861,6 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeInputs(const R
     {
         for (const auto &[id, item] : inputs[index].value().m_entries)
         {
-            // 已失败的项没有可信的合并基础。其他项仍可独立检查。
-            if (failed.count(id) != 0)
-            {
-                continue;
-            }
             auto [current, inserted] = definition->m_entries.try_emplace(id, item);
             if (inserted)
             {
@@ -875,7 +870,13 @@ Result<EffectiveThemeDefinition> EffectiveThemeDefinition::composeInputs(const R
             const std::optional<DesignType> type = mergeType(lower, item, registry);
             if (!type)
             {
+                // 整体替换不依赖先前的合并产物，之后的覆盖可再次独立检查。
+                failed.erase(id);
                 lower = item;
+                continue;
+            }
+            if (failed.count(id) != 0)
+            {
                 continue;
             }
             const Result<TokenDefinition> merged = type->mergeLiterals(lower, item);

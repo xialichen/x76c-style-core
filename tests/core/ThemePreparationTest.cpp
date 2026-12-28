@@ -155,6 +155,12 @@ void mergeRejectionOrExceptionDoesNotFallBack()
         {entry(1), {other, entry(1).second}}, {{entry(2)}, {{other, entry(3).second}, entry(42)}}, builder.build());
     checkRejected(independent, 1, material, refusal.id(), acrylicId());
     checkRejected(independent, 2, other, refusal.id(), acrylicId());
+    const ThemePreparationResult restarted = ThemePreparation::prepareDeclarations(
+        {entry(1)},
+        {{entry(2)}, {{material, TokenDefinition::reference(ACCENT)}}, {entry(3)}, {entry(4)}},
+        builder.build());
+    checkRejected(restarted, 1, material, refusal.id(), acrylicId());
+    checkRejected(restarted, 4, material, refusal.id(), acrylicId());
     try
     {
         (void)prepare(42);
