@@ -11,3 +11,4 @@
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#36](https://github.com/xialichen/x76c-style-core/issues/36) 从已保存的字面输入取得完整设计值 | 44 | 43 | 通过 | 11 |
+| [#37](https://github.com/xialichen/x76c-style-core/issues/37) 独立准备空主题及原生字面值主题 | 45 | 44 | 通过 | 13 |

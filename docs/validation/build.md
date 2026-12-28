@@ -355,6 +355,24 @@ ctest --test-dir build/core -C Debug -R '^(ThemeDefinition[.]Validation|TypeRegi
 
 核对内置类型的输入、单位和精度，材质的局部检查与完整解析、身份、原始数据、诊断、异常和重入，以及独立和共享只读输入的并发解析。组合后的完整校验、引用链恢复与快照生命周期分别随 [PREP-09](scenarios.md#主题准备的阶段产物)、[REF-20～21](scenarios.md#引用链与不可用依赖) 和 [TYPE-15](scenarios.md#类型注册与自定义类型) 联验。
 
+## 原生字面值主题准备的独立验收
+
+[施工工单 #37](https://github.com/xialichen/x76c-style-core/issues/37) 的[独立测试](../../tests/core/ThemePreparationTest.cpp)只使用核心公开接口，不创建应用对象，不依赖 Widgets、文件或主题运行时。
+
+```sh
+cmake --build build/core --config Debug --target X76CThemePreparationTest
+ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Native$' --output-on-failure
+```
+
+对照[主题准备的阶段产物](scenarios.md#主题准备的阶段产物)：
+
+- PREP-02：无契约时，空定义产生空快照；缺少契约必需项的分支留待契约接入。
+- PREP-05：用户层重复声明 `accent`，定位重复且不交付任何产物。
+- PREP-06：完整材质的专用合并被拒绝，不回退或单独交付颜色；另验回调异常传播。
+- PREP-15：基础定义重复、已选层颜色非法，两处均可定位，不从未完成的组合推测引用关系。
+
+另验层序与选择、原生类型严格匹配、缺值区分、快照独立持有，以及尚不支持的表达式不会被当作原生值交付。
+
 ## 主题层专用合并的独立验收
 
 [施工工单 #29](https://github.com/xialichen/x76c-style-core/issues/29) 的[独立宿主](../../tests/core/ThemeMergeTest.cpp)复用[材质示例](../../tests/core/AcrylicMaterial.h)，只链接 `X76C::StyleCore`，无需 Widgets、应用对象或文件。

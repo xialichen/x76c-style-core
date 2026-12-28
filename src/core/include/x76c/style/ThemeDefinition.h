@@ -90,6 +90,12 @@ struct InvalidInputDetails
 
 /** 检查完整诊断标识和参数契约，不转换值。缺项、类型错误或标识不合法时返回空。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<InvalidInputDetails> invalidInputDetails(const Diagnostic &report);
+
+/** @brief 当前准备能力尚不支持此表达式。必需参数 tokenId（QString）为有效定义中的完整标识。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId unsupportedExpression();
+
+/** @brief 从准备阶段不支持的表达式诊断取得完整标识；标识不符或参数无效时返回空。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenId> unsupportedExpressionDetails(const Diagnostic &report);
 } // namespace ThemeDiagnostics
 
 namespace detail
@@ -182,6 +188,7 @@ public:
     TokenDefinition &operator=(const TokenDefinition &) = default;
 
 private:
+    friend class ThemePreparation;
     friend class DesignType;
     friend class ThemeDefinition;
 
@@ -220,6 +227,7 @@ public:
     [[nodiscard]] X76C_STYLECORE_EXPORT std::optional<TokenDefinition> find(const TokenId &id) const;
 
 private:
+    friend class ThemePreparation;
     friend class EffectiveThemeDefinition;
     friend class ThemePatch;
 
@@ -356,6 +364,8 @@ public:
     EffectiveThemeDefinition &operator=(const EffectiveThemeDefinition &) = default;
 
 private:
+    friend class ThemePreparation;
+
     explicit EffectiveThemeDefinition(std::shared_ptr<const ThemeDefinition> definition)
         : m_definition(std::move(definition))
     {
