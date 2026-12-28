@@ -16,3 +16,4 @@
 | [#39](https://github.com/xialichen/x76c-style-core/issues/39) 无契约时按显式必需项准备主题并保留未知类型 | 45 | 44 | 通过 | 13 |
 | [#40](https://github.com/xialichen/x76c-style-core/issues/40) 分别判断 Token 契约兼容性与本次使用要求 | 46 | 45 | 通过 | 13 |
 | [#41](https://github.com/xialichen/x76c-style-core/issues/41) 按契约处理额外 Token 与名称约束 | 46 | 45 | 通过 | 13 |
+| [#42](https://github.com/xialichen/x76c-style-core/issues/42) 解析直接及多级引用并保留目标的实际值类型 | 46 | 45 | 通过 | 13 |

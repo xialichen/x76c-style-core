@@ -4,6 +4,10 @@
 #include <QJsonObject>
 #include <QtGlobal>
 
+#include <set>
+#include <utility>
+#include <vector>
+
 #include "AcrylicMaterial.h"
 
 #define CHECK(condition)                                                                                               \
@@ -172,6 +176,148 @@ void mergeRejectionOrExceptionDoesNotFallBack()
     }
 }
 
+void longChainResolvesDuration()
+{
+    const Result<TypeId> duration = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration"));
+    std::vector<ThemeDefinition::Entry> entries;
+    TokenId target = ACCENT;
+    for (int index = 0; index < 4096; ++index)
+    {
+        const Result<TokenId> next = TokenId::parse(QStringLiteral("delay.step%1").arg(index, 4, 10, QLatin1Char('0')));
+        entries.emplace_back(target, TokenDefinition::reference(next.value()));
+        target = next.value();
+    }
+    entries.emplace_back(target, TokenDefinition::literal(8, duration.value()));
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(std::move(entries));
+    CHECK(result.succeeded());
+    const DesignValue value = result.snapshot().value().designValue(ACCENT).value();
+    CHECK(value.asDuration().value().milliseconds() == 8 && !value.asDimension());
+}
+
+void referenceChainKeepsDefinitionsAndValues()
+{
+    const TokenId radius = X76C_TOKEN_ID("button.radius");
+    const TokenId shape = X76C_TOKEN_ID("shape.small");
+    const TokenId spacing = X76C_TOKEN_ID("spacing.small");
+    const TokenId unit = X76C_TOKEN_ID("unit.base");
+    const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
+    const auto prepare =
+        [&](std::optional<TypeId> declared, std::optional<TypeId> target, ThemePreparationOptions options)
+    {
+        return ThemePreparation::prepareDeclarations({{radius, TokenDefinition::reference(shape, declared)},
+                                                      {shape, TokenDefinition::reference(spacing)},
+                                                      {spacing, TokenDefinition::reference(unit)},
+                                                      {unit, TokenDefinition::literal(8, target)}},
+                                                     {},
+                                                     {},
+                                                     options);
+    };
+    const ThemePreparationResult plain = prepare({}, {}, {});
+    CHECK(plain.succeeded());
+    for (const TokenId &id : {radius, shape, spacing, unit})
+    {
+        CHECK(plain.snapshot().value().nativeValue<int>(id) == 8);
+        CHECK(!plain.snapshot().value().designValue(id));
+    }
+    const ThemePreparationResult sized = prepare(dimension.value(), dimension.value(), {});
+    CHECK(sized.succeeded());
+    const EffectiveThemeDefinition effective = sized.definition().value();
+    CHECK(effective.find(radius).value().referenceTarget() == shape);
+    CHECK(effective.find(radius).value().declaredType() == dimension.value());
+    CHECK(effective.find(shape).value().referenceTarget() == spacing);
+    CHECK(effective.find(spacing).value().referenceTarget() == unit);
+    CHECK(!effective.find(shape).value().declaredType() && !effective.find(spacing).value().declaredType());
+    CHECK(effective.find(unit).value().literalValue<int>() == 8);
+    for (const TokenId &id : {radius, shape, spacing, unit})
+    {
+        CHECK(sized.snapshot().value().designValue(id).value().asDimension().value().pixels() == 8);
+    }
+
+    TokenContract contract;
+    contract.m_items.emplace(radius, TokenContract::Item{dimension.value(), true});
+    contract.m_extraTokenPolicy = ExtraTokenPolicy::Warn;
+    const ThemePreparationResult contracted = prepare({}, dimension.value(), {{}, contract});
+    CHECK(contracted.succeeded() && contracted.compatibility() == ContractCompatibility::Compatible);
+    CHECK(!contracted.definition().value().find(radius).value().declaredType());
+    CHECK(contracted.snapshot().value().designValue(radius).value().asDimension().value().pixels() == 8);
+    std::set<TokenId> extras;
+    for (const Diagnostic &report : contracted.diagnostics())
+    {
+        if (const std::optional<TokenId> extra = ThemeDiagnostics::extraTokenDetails(report))
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Warning);
+            extras.insert(*extra);
+        }
+    }
+    CHECK(extras == std::set<TokenId>({shape, spacing, unit}));
+    const ThemePreparationResult mismatch = prepare({}, {}, {{}, contract});
+    CHECK(!mismatch.succeeded() && !mismatch.snapshot());
+    CHECK(!mismatch.definition().value().find(unit).value().declaredType());
+
+    contract.m_maxTokenSegments = 1;
+    const ThemePreparationResult limited = prepare({}, dimension.value(), {{}, contract});
+    CHECK(!limited.succeeded() && limited.compatibility() == ContractCompatibility::Incompatible);
+    std::set<TokenId> exceeded;
+    for (const Diagnostic &report : limited.diagnostics())
+    {
+        if (const std::optional<ThemeDiagnostics::TokenSegmentLimitDetails> details =
+                ThemeDiagnostics::tokenSegmentLimitExceededDetails(report))
+        {
+            exceeded.insert(details->m_tokenId);
+        }
+    }
+    CHECK(exceeded == std::set<TokenId>({radius, shape, spacing, unit}));
+}
+
+void selectedBrandChangesOnlyTheNewSnapshot()
+{
+    const TokenId background = X76C_TOKEN_ID("button.background");
+    const TokenDefinition blue = TokenDefinition::literal(QStringLiteral("#0000ff"), colorType());
+    const TokenDefinition purple = TokenDefinition::literal(QStringLiteral("#800080"), colorType());
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{background, TokenDefinition::reference(ACCENT)}, {ACCENT, blue}});
+    const Result<ThemeLayer> brand = ThemeLayer::create({{ACCENT, purple}});
+    const ThemePreparationResult original = ThemePreparation::prepare(base.value());
+    const ThemePreparationResult selected = ThemePreparation::prepare(base.value(), {brand.value()});
+    CHECK(original.succeeded() && selected.succeeded());
+    CHECK(selected.definition().value().find(background).value().referenceTarget() == ACCENT);
+    CHECK(selected.definition().value().find(ACCENT).value().literalValue<QString>() == QStringLiteral("#800080"));
+    CHECK(original.definition().value().find(ACCENT).value().literalValue<QString>() == QStringLiteral("#0000ff"));
+    const Result<Color> expectedBlue = Color::from8Bit({0, 0, 255});
+    const Result<Color> expectedPurple = Color::from8Bit({128, 0, 128});
+    for (const TokenId &id : {background, ACCENT})
+    {
+        CHECK(selected.snapshot().value().designValue(id).value().asColor() == expectedPurple.value());
+        CHECK(original.snapshot().value().designValue(id).value().asColor() == expectedBlue.value());
+    }
+}
+
+void directReferenceFollowsActualType()
+{
+    const TokenId radius = X76C_TOKEN_ID("button.radius");
+    const TokenId spacing = X76C_TOKEN_ID("spacing.small");
+    const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
+    const Result<ThemeDefinition> base = ThemeDefinition::create(
+        {{radius, TokenDefinition::reference(spacing)}, {spacing, TokenDefinition::literal(8, dimension.value())}});
+    const Result<ThemeLayer> native = ThemeLayer::create({{spacing, TokenDefinition::literal(8)}});
+    const ThemePreparationResult sized = ThemePreparation::prepare(base.value());
+    CHECK(sized.succeeded());
+    const ThemePreparationResult plain = ThemePreparation::prepare(base.value(), {native.value()});
+    CHECK(plain.succeeded());
+    for (const ThemePreparationResult *result : {&sized, &plain})
+    {
+        const TokenDefinition link = result->definition().value().find(radius).value();
+        CHECK(link.referenceTarget() == spacing && !link.declaredType());
+    }
+    for (const TokenId &id : {radius, spacing})
+    {
+        CHECK(sized.snapshot().value().designValue(id).value().asDimension().value().pixels() == 8);
+        CHECK(!sized.snapshot().value().storageType(id));
+        CHECK(plain.snapshot().value().nativeValue<int>(id) == 8);
+        CHECK(!plain.snapshot().value().designValue(id));
+    }
+}
+
 void flatLiteralsPreserveActualTypes()
 {
     const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
@@ -198,6 +344,59 @@ TypeRegistry registryWith(const Result<DesignType> &type)
     TypeRegistryBuilder builder;
     CHECK(type.hasValue() && builder.registerType(type.value()).hasValue());
     return builder.build();
+}
+
+void sharedReferencesReuseCompleteParsing()
+{
+    using namespace x76c::style::tests;
+
+    struct Interrupted
+    {
+    };
+
+    int calls = 0;
+    const auto parse = [&calls](const AcrylicInput &input)
+    {
+        ++calls;
+        if (!input.m_noise)
+        {
+            throw Interrupted{};
+        }
+        return parseAcrylic(input);
+    };
+    const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parse, equalAcrylic, {}, validateAcrylicInput);
+    const Result<Dimension> radius = Dimension::fromPixels(2);
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    const TokenId panel = X76C_TOKEN_ID("panel");
+    const TokenId dialog = X76C_TOKEN_ID("dialog.panel");
+    const TokenId window = X76C_TOKEN_ID("window.panel");
+    const auto prepare = [&](const AcrylicInput &input)
+    {
+        return ThemePreparation::prepareDeclarations({{panel, TokenDefinition::literal(input, acrylicId())},
+                                                      {ACCENT, TokenDefinition::reference(panel)},
+                                                      {dialog, TokenDefinition::reference(ACCENT, acrylicId())},
+                                                      {window, TokenDefinition::reference(ACCENT)}},
+                                                     {},
+                                                     registryWith(type));
+    };
+    const ThemePreparationResult result = prepare({radius.value(), tint.value(), 9});
+    CHECK(result.succeeded() && calls == 1);
+    try
+    {
+        (void)prepare({radius.value(), tint.value(), {}});
+        CHECK(false);
+    }
+    catch (const Interrupted &)
+    {
+        CHECK(calls == 2);
+    }
+    for (const TokenId &id : {dialog, window, ACCENT, panel})
+    {
+        const DesignValue value = result.snapshot().value().designValue(id).value();
+        CHECK(value.type().sameIdentity(type.value()));
+        CHECK(equalAcrylic(value.asCustom<AcrylicMaterial>(type.value()).value(), {radius.value(), tint.value(), 9}));
+    }
 }
 
 void mixedSnapshotKeepsRegisteredIdentity()
@@ -583,11 +782,37 @@ void unregisteredTypePreservesLookupReason()
     CHECK(found);
 }
 
+void unresolvedChainsDoNotPublishPartialValues()
+{
+    const TokenId first = X76C_TOKEN_ID("button.radius");
+    const TokenId second = X76C_TOKEN_ID("shape.small");
+    for (const TokenId &target : {first, second, X76C_TOKEN_ID("missing")})
+    {
+        const ThemePreparationResult result =
+            ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(8)},
+                                                   {first, TokenDefinition::reference(second)},
+                                                   {second, TokenDefinition::reference(target)}});
+        CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    }
+    const ThemePreparationResult unknown = ThemePreparation::prepareDeclarations(
+        {{first, TokenDefinition::reference(second)}, {second, TokenDefinition::literal(8, tests::acrylicId())}},
+        {},
+        {},
+        {{first}});
+    CHECK(!unknown.succeeded() && unknown.definition() && !unknown.snapshot());
+    bool found = false;
+    for (const Diagnostic &report : unknown.diagnostics())
+    {
+        found |= report.id() == TypeDiagnostics::unknownType();
+    }
+    CHECK(found);
+}
+
 void unsupportedExpressionsNeverBecomeNativeValues()
 {
     const TokenId link = X76C_TOKEN_ID("button.background");
     const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
-        {{ACCENT, TokenDefinition::literal(1)}, {link, TokenDefinition::reference(ACCENT)}});
+        {{ACCENT, TokenDefinition::literal(1)}, {link, TokenDefinition::reference(ACCENT, colorType())}});
     CHECK(!result.succeeded() && result.definition() && !result.snapshot());
     CHECK(result.definition()->find(link)->referenceTarget() == ACCENT);
     bool foundLink = false;
@@ -612,6 +837,12 @@ void unsupportedExpressionsNeverBecomeNativeValues()
                                                      QStringLiteral("Missing token."))
                                       .value();
     CHECK(!ThemeDiagnostics::unsupportedExpressionDetails(incomplete));
+    const DiagnosticId foreign = DiagnosticId::create(QStringLiteral("other"), incomplete.id().code()).value();
+    const QString key = QStringLiteral("tokenId");
+    CHECK(!ThemeDiagnostics::unsupportedExpressionDetails(diagnosticWith(foreign, {{key, link.toString()}})));
+    CHECK(!ThemeDiagnostics::unsupportedExpressionDetails(diagnosticWith(incomplete.id(), {{key, quint64{1}}})));
+    CHECK(!ThemeDiagnostics::unsupportedExpressionDetails(
+        diagnosticWith(incomplete.id(), {{key, QStringLiteral("bad id")}})));
 }
 } // namespace
 
@@ -621,7 +852,12 @@ int main()
     selectedLayersPreserveNativeValues();
     failedCompositionNeverPublishesPartialResults();
     mergeRejectionOrExceptionDoesNotFallBack();
+    longChainResolvesDuration();
+    referenceChainKeepsDefinitionsAndValues();
+    selectedBrandChangesOnlyTheNewSnapshot();
+    directReferenceFollowsActualType();
     flatLiteralsPreserveActualTypes();
+    sharedReferencesReuseCompleteParsing();
     mixedSnapshotKeepsRegisteredIdentity();
     incompleteMergedMaterialRetainsEffectiveFields();
     completeFailureLocatesPrimaryAndAdditionalErrors();
@@ -632,5 +868,6 @@ int main()
     optionalMaterialMustParseOnceRegistered();
     requirementDetailsRejectDamagedReports();
     unregisteredTypePreservesLookupReason();
+    unresolvedChainsDoNotPublishPartialValues();
     unsupportedExpressionsNeverBecomeNativeValues();
 }
