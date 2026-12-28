@@ -177,6 +177,14 @@ public:
      */
     [[nodiscard]] X76C_STYLECORE_EXPORT InputValidation validateLiteral(const TokenDefinition &definition) const;
 
+    /**
+     * 按调用方选定的此定义完整解析已存字面值，不读取或改写类型声明，也不查找或注册类型。
+     * 内置输入及单位同 validateLiteral()；引用或输入种类不匹配报告 TypeDiagnostics::invalidInput()。
+     * 自定义类型直接调用完整解析器，无需调用方知道 Input 或 Value，不以局部检查代替完整解析。
+     * 成功值保留本次定义的身份。保留成功诊断或失败主因与附加诊断，回调异常原样传播。
+     */
+    [[nodiscard]] X76C_STYLECORE_EXPORT Result<DesignValue> parseLiteral(const TokenDefinition &definition) const;
+
     /** 按自定义规则同步解析。保留主因和附加诊断；输入类型不符或定义为内置时报告 TypeDiagnostics::invalidInput()。 */
     template <typename Input> [[nodiscard]] Result<DesignValue> parseCustom(const Input &input) const;
 
@@ -321,6 +329,7 @@ struct DesignType::Operations
     template <typename Input> using Parser = std::function<Result<DesignValue>(const DesignType &, const Input &)>;
     using Literal = std::shared_ptr<const std::any>;
     std::any m_parser;
+    Result<DesignValue> (*m_parseLiteral)(const DesignType &, const std::any &);
     std::function<bool(const std::any &, const std::any &)> m_equal;
     std::any m_merge;
     Result<Literal> (*m_mergeLiteral)(const DesignType &, const std::any &, const std::any &);
@@ -407,6 +416,14 @@ Result<DesignType> DesignType::customWithValidation(const TypeId &id,
         return Result<DesignValue>::success(DesignValue(type, payload), result.diagnostics());
     };
     Operations operations{std::move(parser),
+                          [](const DesignType &type, const std::any &literal)
+                          {
+                              if (const auto *input = std::any_cast<std::remove_reference_t<Input>>(&literal))
+                              {
+                                  return type.parseCustom<Input>(*input);
+                              }
+                              return Result<DesignValue>::failure(unexpectedInput());
+                          },
                           [equal = std::move(equal)](const std::any &left, const std::any &right)
                           { return equal(std::any_cast<const Value &>(left), std::any_cast<const Value &>(right)); },
                           {},
