@@ -2,6 +2,7 @@
 #define X76C_STYLE_THEMESNAPSHOT_H
 
 #include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
 
 #include <any>
 #include <map>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <typeindex>
 #include <utility>
+#include <variant>
 
 namespace x76c::style
 {
@@ -28,26 +30,35 @@ public:
         return m_values->find(id) != m_values->end();
     }
 
+    /** @brief 按完整标识取得保留注册类型身份的设计值副本；原生值或未收录时返回空。 */
+    [[nodiscard]] std::optional<DesignValue> designValue(const TokenId &id) const
+    {
+        if (const DesignValue *value = find<DesignValue>(id))
+        {
+            return *value;
+        }
+        return std::nullopt;
+    }
+
     /** @brief 返回该项的实际原生存储类型，无原生值时返回空。 */
     [[nodiscard]] std::optional<std::type_index> storageType(const TokenId &id) const
     {
-        const auto found = m_values->find(id);
-        if (found == m_values->end())
+        const Native *value = find<Native>(id);
+        if (!value)
         {
             return std::nullopt;
         }
-        return found->second->type();
+        return (*value)->type();
     }
 
     /** @brief 仅在原生存储类型严格匹配 T 时返回副本，不作转换。
-     *  返回空时，contains(id) 为真表示类型不匹配，否则表示未收录。
+     *  返回空时，contains(id) 为真表示类型不匹配，否则表示未收录。T 的复制构造异常原样传播。
      */
     template <typename T> [[nodiscard]] std::optional<T> nativeValue(const TokenId &id) const
     {
-        const auto found = m_values->find(id);
-        if (found != m_values->end())
+        if (const Native *native = find<Native>(id))
         {
-            const std::shared_ptr<const std::any> owner = found->second;
+            const Native owner = *native;
             if (const T *value = std::any_cast<T>(owner.get()))
             {
                 return std::optional<T>(std::in_place, *value);
@@ -61,7 +72,14 @@ public:
 
 private:
     friend class ThemePreparation;
-    using Values = std::map<TokenId, std::shared_ptr<const std::any>>;
+    using Native = std::shared_ptr<const std::any>;
+    using Values = std::map<TokenId, std::variant<Native, DesignValue>>;
+
+    template <typename T> const T *find(const TokenId &id) const
+    {
+        const auto found = m_values->find(id);
+        return found == m_values->end() ? nullptr : std::get_if<T>(&found->second);
+    }
 
     explicit ThemeSnapshot(Values values) : m_values(std::make_shared<const Values>(std::move(values))) {}
 

@@ -130,6 +130,14 @@ namespace x76c::style::TokenDiagnostics {
 
 [`ThemeDefinition::create()` 和 `ThemeLayer::create()`](../../src/core/include/x76c/style/ThemeDefinition.h) 拒绝同一份输入内的重复声明时，失败原因为 `ThemeDiagnostics::duplicateToken()`（域 `x76c.style.theme`，码 `DuplicateToken`，严重程度 `Error`）。必需参数 `tokenId`（`QString`）是冲突的完整标识，如 `button.background`，不依赖文件名或行号。
 
+## 完整设计值解析失败
+
+组合完成后，准备操作保留 `DesignType::parseLiteral()` 的全部原诊断。完整解析失败时，为显式失败主因（不论严重程度）及其他每条 `Error` 分别补充 `ThemeDiagnostics::invalidDesignValue()`（域 `x76c.style.theme`，码 `InvalidDesignValue`，严重程度 `Error`），不将合并后的问题归于某一输入层。定位诊断的参数契约：
+
+- 必需 `tokenId`、`namespace`、`localName`（`QString`）：有效定义中的完整 Token 标识、设计类型命名空间及局部名称。
+- 必需 `causeDomain`、`causeCode`（`QString`）：原诊断的域及码；必需 `primary`（`bool`）：是否为显式失败主因。
+- 原诊断的每个参数均以 `cause.` 加原名提供，值和类型不变，含义及必需性随原诊断契约。
+
 ## 准备阶段不支持的表达式
 
 `ThemeDiagnostics::unsupportedExpression()`（域 `x76c.style.theme`，码 `UnsupportedExpression`，严重程度 `Error`）表示组合已完成，但当前准备能力不支持该项的表达方式，不表示引用目标缺失或类型非法。必需参数 `tokenId`（`QString`）为有效定义中该项的完整标识。`ThemeDiagnostics::unsupportedExpressionDetails()` 核对诊断标识并解析参数，不符时返回空。

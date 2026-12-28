@@ -171,19 +171,216 @@ void mergeRejectionOrExceptionDoesNotFallBack()
     }
 }
 
-void unsupportedExpressionsNeverBecomeNativeValues()
+void flatLiteralsPreserveActualTypes()
 {
     const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
     const TokenId radius = X76C_TOKEN_ID("button.radius");
-    const TokenId link = X76C_TOKEN_ID("button.background");
-    const ThemePreparationResult result =
-        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(1)},
-                                               {radius, TokenDefinition::literal(8, dimension.value())},
-                                               {link, TokenDefinition::reference(ACCENT)}});
+    const QString blue = QStringLiteral("#0000ff");
+    const Result<ThemeDefinition> flat =
+        ThemeDefinition::create({{ACCENT, TokenDefinition::literal(blue, colorType())},
+                                 {radius, TokenDefinition::literal(8, dimension.value())}});
+    const ThemePreparationResult prepared = ThemePreparation::prepare(flat.value());
+    CHECK(prepared.succeeded());
+    CHECK(prepared.definition()->find(radius)->declaredType() == dimension.value());
+    CHECK(prepared.definition()->find(radius)->literalValue<int>() == 8);
+    const ThemeSnapshot snapshot = prepared.snapshot().value();
+    const Result<Color> expected = Color::from8Bit({0, 0, 255});
+    CHECK(snapshot.designValue(ACCENT)->asColor() == expected.value());
+    CHECK(snapshot.designValue(radius)->asDimension()->pixels() == 8);
+    CHECK(!snapshot.designValue(radius)->asDuration());
+    CHECK(snapshot.contains(radius) && !snapshot.storageType(radius) && !snapshot.nativeValue<int>(radius));
+    CHECK(snapshot.contains(ACCENT) && !snapshot.storageType(ACCENT) && !snapshot.nativeValue<QString>(ACCENT));
+}
+
+void mixedSnapshotKeepsRegisteredIdentity()
+{
+    using namespace x76c::style::tests;
+    const TokenId delay = X76C_TOKEN_ID("delay");
+    const TokenId panel = X76C_TOKEN_ID("panel");
+    const Result<TypeId> duration = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration"));
+    const Result<DesignType> type = partialAcrylicType();
+    const Result<Dimension> radius = Dimension::fromPixels(6);
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    const AcrylicInput input{radius.value(), tint.value(), 9};
+    const ThemeSnapshot snapshot = [&]()
+    {
+        TypeRegistryBuilder builder;
+        CHECK(builder.registerType(type.value()).hasValue());
+        const ThemePreparationResult result =
+            ThemePreparation::prepareDeclarations({{panel, TokenDefinition::literal(input, acrylicId())},
+                                                   {delay, TokenDefinition::literal(200, duration.value())},
+                                                   {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"))}},
+                                                  {},
+                                                  builder.build());
+        CHECK(result.succeeded());
+        return result.snapshot().value();
+    }();
+    CHECK(snapshot.designValue(delay)->asDuration()->milliseconds() == 200);
+    CHECK(!snapshot.designValue(ACCENT) && !snapshot.designValue(X76C_TOKEN_ID("absent")));
+    CHECK(snapshot.nativeValue<QString>(ACCENT) == QStringLiteral("#0000ff"));
+    CHECK(snapshot.contains(panel) && !snapshot.storageType(panel));
+    CHECK(!snapshot.nativeValue<AcrylicInput>(panel) && !snapshot.nativeValue<AcrylicMaterial>(panel));
+    const DesignValue value = snapshot.designValue(panel).value();
+    CHECK(value.type().sameIdentity(type.value()));
+    const Result<DesignType> other = partialAcrylicType();
+    CHECK(!value.asCustom<AcrylicMaterial>(other.value()));
+    CHECK(equalAcrylic(value.asCustom<AcrylicMaterial>(type.value()).value(), {radius.value(), tint.value(), 9}));
+}
+
+void incompleteMergedMaterialRetainsEffectiveFields()
+{
+    using namespace x76c::style::tests;
+    const auto merge = [](const AcrylicInput &lower, const AcrylicInput &upper)
+    { return Result<AcrylicInput>::success({lower.m_radius, upper.m_tint, upper.m_noise}); };
+    const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parseAcrylic, equalAcrylic, merge, validateAcrylicInput);
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(type.value()).hasValue());
+    const TokenId panel = X76C_TOKEN_ID("panel");
+    const Result<Dimension> radius = Dimension::fromPixels(4);
+    const Result<ThemeDefinition> base =
+        ThemeDefinition::create({{panel, TokenDefinition::literal(AcrylicInput{radius.value(), {}, {}}, acrylicId())},
+                                 {ACCENT, TokenDefinition::literal(7)}});
+    const Result<ThemeLayer> upper =
+        ThemeLayer::create({{panel, TokenDefinition::literal(AcrylicInput{{}, {}, 12}, acrylicId())}});
+    const ThemePreparationResult result = ThemePreparation::prepare(base.value(), {upper.value()}, builder.build());
     CHECK(!result.succeeded() && result.definition() && !result.snapshot());
-    CHECK(result.definition()->find(radius)->declaredType() == dimension.value());
+    const TokenDefinition effective = result.definition()->find(panel).value();
+    CHECK(effective.declaredType() == acrylicId());
+    const AcrylicInput fields = effective.literalValue<AcrylicInput>().value();
+    CHECK(fields.m_radius == radius.value() && fields.m_noise == 12 && !fields.m_tint);
+    CHECK(!base.value().find(panel)->literalValue<AcrylicInput>()->m_noise);
+    CHECK(!upper.value().find(panel)->literalValue<AcrylicInput>()->m_radius);
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    bool original = false;
+    bool located = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        original |= report.id() == missing.id();
+        if (report.id().domain() == QStringLiteral("x76c.style.theme") &&
+            report.id().code() == QStringLiteral("InvalidDesignValue"))
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            const auto matches = [&report](const QString &key, const QString &expected)
+            {
+                const DiagnosticArgumentValue *arg = report.arguments().find(key);
+                return arg && arg->getIf<QString>() && *arg->getIf<QString>() == expected;
+            };
+            located |= matches(QStringLiteral("tokenId"), panel.toString()) &&
+                       matches(QStringLiteral("namespace"), acrylicId().nameSpace()) &&
+                       matches(QStringLiteral("localName"), acrylicId().localName()) &&
+                       matches(QStringLiteral("causeDomain"), missing.id().domain()) &&
+                       matches(QStringLiteral("causeCode"), missing.id().code());
+        }
+    }
+    CHECK(original && located);
+}
+
+void completeFailureLocatesPrimaryAndAdditionalErrors()
+{
+    using namespace x76c::style::tests;
+    const DiagnosticId cause = DiagnosticId::create(QStringLiteral("example"), QStringLiteral("Missing")).value();
+    const auto report = [&cause](const QString &field, DiagnosticSeverity severity)
+    {
+        const DiagnosticArgumentsCreationResult args = DiagnosticArguments::create({{QStringLiteral("field"), field}});
+        return Diagnostic::create(cause, severity, QStringLiteral("Missing field."), *args.valueOrNull()).value();
+    };
+    const Diagnostic primary = report(QStringLiteral("radius"), DiagnosticSeverity::Warning);
+    const Diagnostic additional = report(QStringLiteral("tint"), DiagnosticSeverity::Error);
+    const auto parse = [primary, additional](const AcrylicInput &)
+    { return Result<AcrylicMaterial>::failure(primary, {additional}); };
+    const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parse, equalAcrylic, {}, validateAcrylicInput);
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(type.value()).hasValue());
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, builder.build());
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
+    bool mainLocated = false;
+    bool otherLocated = false;
+    bool original = false;
+    for (const Diagnostic &item : result.diagnostics())
+    {
+        if (item.id() == cause && item.severity() == DiagnosticSeverity::Error)
+        {
+            const DiagnosticArgumentValue *field = item.arguments().find(QStringLiteral("field"));
+            original |= field && field->getIf<QString>() && *field->getIf<QString>() == QStringLiteral("tint");
+        }
+        if (item.id() != ThemeDiagnostics::invalidDesignValue())
+        {
+            continue;
+        }
+        const DiagnosticArgumentValue *field = item.arguments().find(QStringLiteral("cause.field"));
+        const DiagnosticArgumentValue *main = item.arguments().find(QStringLiteral("primary"));
+        CHECK(field && field->getIf<QString>() && main && main->getIf<bool>());
+        mainLocated |= *main->getIf<bool>() && *field->getIf<QString>() == QStringLiteral("radius");
+        otherLocated |= !*main->getIf<bool>() && *field->getIf<QString>() == QStringLiteral("tint");
+    }
+    CHECK(mainLocated && otherLocated && original);
+}
+
+void completeParserCanReenterOrThrow()
+{
+    using namespace x76c::style::tests;
+
+    struct Interrupted
+    {
+    };
+
+    TypeRegistry registry;
+    const Diagnostic warning =
+        Diagnostic::create(DiagnosticId::create(QStringLiteral("example"), QStringLiteral("Checked")).value(),
+                           DiagnosticSeverity::Warning,
+                           QStringLiteral("Checked material."))
+            .value();
+    const auto parse = [&registry, warning](const AcrylicInput &input)
+    {
+        registry = TypeRegistry{};
+        CHECK(ThemePreparation::prepareDeclarations({}).succeeded());
+        if (!input.m_noise)
+        {
+            throw Interrupted{};
+        }
+        return Result<AcrylicMaterial>::success({*input.m_radius, *input.m_tint, *input.m_noise}, {warning});
+    };
+    const Result<DesignType> type = DesignType::customWithValidation<AcrylicInput, AcrylicMaterial>(
+        acrylicId(), parse, equalAcrylic, {}, validateAcrylicInput);
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(type.value()).hasValue());
+    registry = builder.build();
+    const Result<Dimension> radius = Dimension::fromPixels(2);
+    const Result<Color> tint = Color::from8Bit({0, 1, 2});
+    const TokenDefinition token = TokenDefinition::literal(AcrylicInput{radius.value(), tint.value(), 1}, acrylicId());
+    const TokenId other = X76C_TOKEN_ID("panel");
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{ACCENT, token}, {other, token}}, {}, registry);
+    CHECK(result.succeeded());
+    CHECK(result.snapshot()->designValue(ACCENT)->type().sameIdentity(type.value()));
+    CHECK(result.snapshot()->designValue(other)->type().sameIdentity(type.value()));
+    bool warned = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        warned |= report.id() == warning.id() && report.severity() == DiagnosticSeverity::Warning;
+    }
+    CHECK(warned);
+    try
+    {
+        (void)ThemePreparation::prepareDeclarations(
+            {{ACCENT, TokenDefinition::literal(AcrylicInput{}, acrylicId())}}, {}, builder.build());
+        CHECK(false);
+    }
+    catch (const Interrupted &)
+    {
+    }
+}
+
+void unsupportedExpressionsNeverBecomeNativeValues()
+{
+    const TokenId link = X76C_TOKEN_ID("button.background");
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{ACCENT, TokenDefinition::literal(1)}, {link, TokenDefinition::reference(ACCENT)}});
+    CHECK(!result.succeeded() && result.definition() && !result.snapshot());
     CHECK(result.definition()->find(link)->referenceTarget() == ACCENT);
-    bool foundRadius = false;
     bool foundLink = false;
     for (const Diagnostic &report : result.diagnostics())
     {
@@ -197,11 +394,10 @@ void unsupportedExpressionsNeverBecomeNativeValues()
             const QString token = *argument->getIf<QString>();
             const std::optional<TokenId> id = ThemeDiagnostics::unsupportedExpressionDetails(report);
             CHECK(id && id->toString() == token);
-            foundRadius |= token == radius.toString();
             foundLink |= token == link.toString();
         }
     }
-    CHECK(foundRadius && foundLink);
+    CHECK(foundLink);
     const Diagnostic incomplete = Diagnostic::create(ThemeDiagnostics::unsupportedExpression(),
                                                      DiagnosticSeverity::Error,
                                                      QStringLiteral("Missing token."))
@@ -216,5 +412,10 @@ int main()
     selectedLayersPreserveNativeValues();
     failedCompositionNeverPublishesPartialResults();
     mergeRejectionOrExceptionDoesNotFallBack();
+    flatLiteralsPreserveActualTypes();
+    mixedSnapshotKeepsRegisteredIdentity();
+    incompleteMergedMaterialRetainsEffectiveFields();
+    completeFailureLocatesPrimaryAndAdditionalErrors();
+    completeParserCanReenterOrThrow();
     unsupportedExpressionsNeverBecomeNativeValues();
 }

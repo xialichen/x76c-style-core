@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备原生字面值主题](#独立准备原生字面值主题)。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备字面值主题](#独立准备字面值主题)。
 
 ## 创建第一个 Token 标识
 
@@ -111,7 +111,7 @@ if (id.hasValue())
 }
 ```
 
-未声明时保留原生数据，不按名称或内容猜类型。显式选择定义后，数值用 `parseNumber()`，颜色按来源用 `parse8Bit()`、`parse16Bit()`、`parseNormalized()` 或 `parseRatios()`。查找失败报告 `TypeDiagnostics::unknownType()`；已知类型拒绝输入时报告 `TypeDiagnostics::invalidInput()` 或对应内置规则的具体诊断，不回退为原生值。`DesignValue` 保留实际定义；`type().sameIdentity()` 可跨表确认身份，`==` 只比较身份一致的值。当前不含契约、引用解析或快照。见[独立验收](docs/validation/build.md#内置类型注册表的独立验收)。
+未声明时保留原生数据，不按名称或内容猜类型。显式选择定义后，数值用 `parseNumber()`，颜色按来源用 `parse8Bit()`、`parse16Bit()`、`parseNormalized()` 或 `parseRatios()`。查找失败报告 `TypeDiagnostics::unknownType()`；已知类型拒绝输入时报告 `TypeDiagnostics::invalidInput()` 或对应内置规则的具体诊断，不回退为原生值。`DesignValue` 保留实际定义；`type().sameIdentity()` 可跨表确认身份，`==` 只比较身份一致的值。准备字面值主题时也沿用本次注册表中的定义。见[独立验收](docs/validation/build.md#内置类型注册表的独立验收)。
 
 ## 注册自定义设计类型
 
@@ -253,7 +253,7 @@ if (preview.hasValue())
 
 要按字段合并材质，请将允许局部输入并提供合并策略的类型注册到 `registry`，调用 `EffectiveThemeDefinition::compose(base, {user}, registry)`。只有当前下层和新上层都是字面值，且各自显式声明的类型在本表中身份一致并提供策略时，才调用 `mergeCustom()`。契约不能补足声明。成功产物仍是可继续组合的原始输入；策略失败不回退，保留主因和附加诊断，位置指向本次覆盖的上层，不交付部分定义。见[专用合并验收](docs/validation/build.md#主题层专用合并的独立验收)。
 
-## 独立准备原生字面值主题
+## 独立准备字面值主题
 
 [`ThemePreparation`](src/core/include/x76c/style/ThemePreparation.h) 接受内存定义、按顺序选中的层和类型注册表。它只生成候选产物，不切换主题，不作契约兼容性判断。以下示例假定 `base`、`user` 已创建成功，`registry` 为本次使用的注册表。
 
@@ -266,12 +266,19 @@ if (result.succeeded())
 {
     const ThemeSnapshot snapshot = result.snapshot().value();
     const TokenId id = X76C_TOKEN_ID("button.radius");
-    const std::optional<int> radius = snapshot.nativeValue<int>(id);
+    const std::optional<int> raw = snapshot.nativeValue<int>(id);
+    const std::optional<DesignValue> value = snapshot.designValue(id);
+    const std::optional<Dimension> radius = value ? value->asDimension() : std::nullopt;
     // 无值时，contains(id) 可区分已收录但类型不匹配和未收录。
 }
 ```
 
-空主题成功时有空快照。快照可独立保留，用 `storageType(id)` 查看实际原生类型，按完整标识读取副本，不把整数推断为尺寸，也不在文本、数字和布尔值间转换。原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合成功后若仍有显式类型或引用，当前版本保留有效定义，报告[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)，不交付快照。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#原生字面值主题准备的独立验收)。
+空主题成功时有空快照。扁平主题无需分层。快照可独立保留：
+
+- 未声明类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
+- 显式指定已注册类型时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
+
+原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。引用和未注册类型目前仍按[暂不支持的表达式](docs/design/diagnostics.md#准备阶段不支持的表达式)处理。用 `diagnostics()` 取得本次诊断，用 `succeeded()` 判断成败。见[独立验收](docs/validation/build.md#字面值主题准备的独立验收)。
 
 ## 提交一条诊断的参数
 
