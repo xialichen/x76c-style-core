@@ -18,6 +18,7 @@
 #include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QFont>
 #include <QImage>
 #include <QLinearGradient>
 #include <QMetaObject>
@@ -344,6 +345,63 @@ void checkDenied(const PaletteApplicationResult &result, const DiagnosticId &rea
     CHECK(result.m_targets.empty() && result.m_diagnostics.size() == 1);
     CHECK(result.m_diagnostics.front().id() == reason &&
           result.m_diagnostics.front().severity() == DiagnosticSeverity::Error);
+}
+
+const PaletteTarget BODY{QPalette::Active, QPalette::WindowText};
+
+void checkImpactRefusal(QApplication &app)
+{
+    PaletteConditions initial = allowed(app);
+    initial.m_effects = {{BODY, false}};
+    const auto apply = [&initial](const PaletteConditions &latest)
+    { return applyPalette(selectionSnapshot(), SELECTION, initial, [&latest]() { return latest; }); };
+    checkDenied(apply(allowed(app)), WidgetPaletteDiagnostics::effectNotAccepted());
+    initial.m_effects.front().m_accepted = true;
+    PaletteConditions latest = initial;
+    latest.m_effects.front().m_accepted = false;
+    checkDenied(apply(latest), WidgetPaletteDiagnostics::effectNotAccepted());
+    latest = initial;
+    QString required = QStringLiteral("Font");
+    latest.m_requiredAdditionalWrite = QString::fromRawData(required.data(), required.size());
+    const PaletteApplicationResult denied = apply(latest);
+    required[0] = QChar(u'X');
+    checkDenied(denied, WidgetPaletteDiagnostics::additionalWriteRequired());
+    CHECK(argument<QString>(denied.m_diagnostics.front(), QStringLiteral("requiredWrite")) == QStringLiteral("Font"));
+}
+
+void checkFontCapability(QApplication &app)
+{
+    PaletteConditions initial = allowed(app);
+    initial.m_preserveFont = true;
+    initial.m_canPreserveFont = true;
+    CHECK(preflightPalette(selectionSnapshot(), SELECTION, initial).hasValue());
+    const PaletteApplicationResult result =
+        applyPalette(selectionSnapshot(), SELECTION, initial, [&app]() { return allowed(app); });
+    checkDenied(result, WidgetPaletteDiagnostics::isolationUnavailable());
+}
+
+void checkBrushCapability(QApplication &app)
+{
+    PaletteConditions initial = allowed(app);
+    initial.m_preserveBrushes = {BODY};
+    initial.m_canPreserveBrushes = {BODY};
+    PaletteConditions latest = allowed(app);
+    const auto verify = [&initial, &latest]()
+    {
+        checkDenied(applyPalette(selectionSnapshot(), SELECTION, initial, [&latest]() { return latest; }),
+                    WidgetPaletteDiagnostics::isolationUnavailable());
+    };
+    verify();
+    latest.m_canPreserveBrushes = {BODY};
+    latest.m_effects = {{BODY, true}};
+    verify();
+    latest = allowed(app);
+    latest.m_preserveBrushes = {{QPalette::Active, QPalette::Highlight}};
+    latest.m_canPreserveBrushes = latest.m_preserveBrushes;
+    verify();
+    latest.m_preserveBrushes = {{QPalette::All, QPalette::WindowText}};
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, latest),
+             WidgetPaletteDiagnostics::invalidConstraintTarget());
 }
 
 void checkRecheck(QApplication &app)
@@ -871,6 +929,255 @@ void checkReadbackError(QApplication &app, bool throws)
                     ReadbackError{QPalette::Active, QStringLiteral("ReadbackCheckFailed")});
 }
 
+struct BodyStyle final : QCommonStyle
+{
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_adjusted && event->type() == QEvent::ApplicationPaletteChange &&
+            QApplication::palette().color(QPalette::Active, QPalette::Highlight) == QColor(128, 0, 128))
+        {
+            m_adjusted = true;
+            QPalette palette = QApplication::palette();
+            palette.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+            QApplication::setPalette(palette);
+        }
+        return QCommonStyle::eventFilter(watched, event);
+    }
+
+    bool m_adjusted = false;
+};
+
+PaletteApplicationResult applyBodyStyle(const PaletteConditions &initial, PaletteConditions latest)
+{
+    BodyStyle *style = new BodyStyle;
+    QApplication::setStyle(style);
+    QPalette input = lightPalette();
+    input.setColor(BODY.m_group, BODY.m_role, Qt::black);
+    QApplication::setPalette(input);
+    qApp->installEventFilter(style);
+    latest.m_evidence = [style]()
+    {
+        PaletteEvidence evidence;
+        if (style->m_adjusted)
+        {
+            evidence.m_styleChanges.push_back(BODY);
+        }
+        return evidence;
+    };
+    const PaletteApplicationResult result =
+        applyPalette(selectionSnapshot(), {SELECTION.front()}, initial, [&latest]() { return latest; });
+    qApp->removeEventFilter(style);
+    CHECK(style->m_adjusted && QApplication::palette().brush(BODY.m_group, BODY.m_role) == QBrush(Qt::darkGray));
+    CHECK(result.wrotePalette() && result.m_submitted->brush(BODY.m_group, BODY.m_role) == QBrush(Qt::black));
+    CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
+    return result;
+}
+
+void checkStyleImpact(QApplication &app, bool predicted)
+{
+    PaletteConditions conditions = allowed(app);
+    if (predicted)
+    {
+        conditions.m_effects = {{BODY, true}};
+    }
+    const PaletteApplicationResult result = applyBodyStyle(conditions, conditions);
+    CHECK(result.m_status == ApplicationStatus::Applied && result.m_impacts.size() == 1);
+    const PaletteImpact &impact = result.m_impacts.front();
+    CHECK(impact.m_target.m_group == BODY.m_group && impact.m_target.m_role == BODY.m_role);
+    CHECK(impact.m_before == QBrush(Qt::black) && impact.m_after == QBrush(Qt::darkGray));
+    CHECK(impact.m_origin == PaletteImpact::Origin::Style);
+    CHECK(std::any_of(result.m_diagnostics.begin(),
+                      result.m_diagnostics.end(),
+                      [](const Diagnostic &report)
+                      { return report.id() == WidgetPaletteDiagnostics::expectedEffect(); }) == predicted);
+}
+
+PaletteApplicationResult applyHostChange(QApplication &app, const PaletteConditions &conditions)
+{
+    SelectionHost host(app);
+    host.m_after = host.m_requested;
+    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, allowed(app), [&conditions]() { return conditions; });
+    CHECK(host.m_seen && result.m_submitted == host.m_requested && result.m_impacts.size() == 1);
+    CHECK(result.m_targets.size() == 2 && result.m_targets[0].satisfied() && result.m_targets[1].satisfied());
+    const PaletteImpact &impact = result.m_impacts.front();
+    CHECK(impact.m_target.m_group == BODY.m_group && impact.m_target.m_role == BODY.m_role);
+    CHECK(impact.m_before == host.m_before.brush(BODY.m_group, BODY.m_role) && impact.m_after == QBrush(Qt::darkGray));
+    return result;
+}
+
+void checkUnknownImpact(QApplication &app)
+{
+    PaletteConditions latest = allowed(app);
+    latest.m_effects = {{BODY, true}};
+    const PaletteApplicationResult result = applyHostChange(app, latest);
+    CHECK(result.m_status == ApplicationStatus::Applied &&
+          result.m_impacts.front().m_origin == PaletteImpact::Origin::Unknown);
+}
+
+const Diagnostic &findImpactDiagnostic(const PaletteApplicationResult &result,
+                                       const DiagnosticId &id,
+                                       const QString &code)
+{
+    CHECK(id == DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), code).value());
+    const auto found = std::find_if(result.m_diagnostics.begin(),
+                                    result.m_diagnostics.end(),
+                                    [&id](const Diagnostic &report) { return report.id() == id; });
+    CHECK(found != result.m_diagnostics.end());
+    return *found;
+}
+
+void checkFontLimit(QApplication &app, bool strict)
+{
+    const QString reason = QStringLiteral("FontPending");
+    QString buffer = reason;
+    PaletteConditions latest = allowed(app);
+    latest.m_preserveFont = strict;
+    latest.m_canPreserveFont = true;
+    latest.m_evidence = [&buffer]()
+    {
+        PaletteEvidence evidence;
+        evidence.m_fontReadbackLimit = QString::fromRawData(buffer.data(), buffer.size());
+        return evidence;
+    };
+    const PaletteApplicationResult result = applyHostChange(app, latest);
+    buffer[0] = QChar(u'X');
+    CHECK(result.m_status == (strict ? ApplicationStatus::Unconfirmed : ApplicationStatus::Applied));
+    CHECK(!result.m_fontChanged.has_value() && result.m_fontReadbackLimit == reason);
+    const Diagnostic &report =
+        findImpactDiagnostic(result, WidgetPaletteDiagnostics::fontUnconfirmed(), QStringLiteral("FontUnconfirmed"));
+    CHECK(report.severity() == (strict ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+    CHECK(argument<QString>(report, QStringLiteral("reason")) == reason);
+}
+
+void checkEvidenceFailure(QApplication &app)
+{
+    PaletteConditions latest = allowed(app);
+    latest.m_evidence = []() -> PaletteEvidence { throw std::runtime_error("audit failed"); };
+    const PaletteApplicationResult result = applyHostChange(app, latest);
+    CHECK(result.m_status == ApplicationStatus::Unconfirmed && !result.m_fontChanged.has_value());
+    CHECK(result.m_impacts.front().m_origin == PaletteImpact::Origin::Unknown);
+    CHECK(result.m_fontReadbackLimit == QStringLiteral("EvidenceCheckFailed"));
+    latest.m_evidence = []()
+    {
+        PaletteEvidence evidence;
+        evidence.m_fontReadbackLimit = QString{};
+        return evidence;
+    };
+    const PaletteApplicationResult empty = applyHostChange(app, latest);
+    CHECK(empty.m_fontReadbackLimit == QStringLiteral("ReadbackCheckFailed") && !empty.m_fontChanged.has_value());
+    latest.m_evidence = []()
+    {
+        PaletteEvidence evidence;
+        evidence.m_adapterWrites = {{QPalette::All, QPalette::WindowText}};
+        return evidence;
+    };
+    const PaletteApplicationResult invalid = applyHostChange(app, latest);
+    CHECK(invalid.m_status == ApplicationStatus::Unconfirmed);
+    const Diagnostic &report = findImpactDiagnostic(
+        invalid, WidgetPaletteDiagnostics::invalidConstraintTarget(), QStringLiteral("InvalidConstraintTarget"));
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == QPalette::All);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::WindowText);
+}
+
+void checkBodyIsolation(QApplication &app)
+{
+    PaletteConditions initial = allowed(app);
+    initial.m_preserveBrushes = {BODY};
+    initial.m_canPreserveBrushes = {BODY};
+    CHECK(preflightPalette(selectionSnapshot(), PAIR, initial).hasValue());
+    PaletteConditions latest = allowed(app);
+    latest.m_canPreserveBrushes = {BODY};
+    const PaletteApplicationResult result = applyBodyStyle(initial, latest);
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated);
+    CHECK(result.m_impacts.size() == 1 && result.m_impacts.front().m_origin == PaletteImpact::Origin::Style);
+    const Diagnostic &report = findImpactDiagnostic(
+        result, WidgetPaletteDiagnostics::brushIsolationViolated(), QStringLiteral("BrushIsolationViolated"));
+    CHECK(report.severity() == DiagnosticSeverity::Error);
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == BODY.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
+}
+
+void checkUnauthorizedBrush(QApplication &app)
+{
+    SelectionHost host(app);
+    host.m_after = host.m_requested;
+    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    PaletteConditions latest = allowed(app);
+    latest.m_effects = {{BODY, true}};
+    latest.m_evidence = [&host]()
+    {
+        // 受控后端为本次额外设置提供操作记录，不从终态推断。
+        CHECK(host.m_seen);
+        PaletteEvidence evidence;
+        evidence.m_adapterWrites = {BODY};
+        return evidence;
+    };
+    const PaletteApplicationResult result = applyPalette(host.m_snapshot, PAIR, latest, [&latest]() { return latest; });
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_submitted == host.m_requested);
+    CHECK(result.m_targets.size() == 2 && result.m_targets.front().satisfied() && result.m_targets.back().satisfied());
+    CHECK(result.m_impacts.size() == 1 &&
+          result.m_impacts.front().m_origin == PaletteImpact::Origin::UnauthorizedWrite);
+    const Diagnostic &report = findImpactDiagnostic(
+        result, WidgetPaletteDiagnostics::unauthorizedBrushWrite(), QStringLiteral("UnauthorizedBrushWrite"));
+    CHECK(report.severity() == DiagnosticSeverity::Error);
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == BODY.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
+}
+
+struct FontChange final : QObject
+{
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_changed && event->type() == QEvent::ApplicationPaletteChange)
+        {
+            m_changed = true;
+            QFont font = QApplication::font();
+            font.setItalic(!font.italic());
+            QApplication::setFont(font);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+    bool m_changed = false;
+};
+
+void checkFontChange(QApplication &app, bool auditedWrite)
+{
+    QApplication::setPalette(lightPalette());
+    const QFont before = QApplication::font();
+    FontChange host;
+    app.installEventFilter(&host);
+    PaletteConditions conditions = allowed(app);
+    conditions.m_preserveFont = !auditedWrite;
+    if (auditedWrite)
+    {
+        conditions.m_evidence = [&host]()
+        {
+            PaletteEvidence evidence;
+            evidence.m_adapterWroteFont = host.m_changed;
+            return evidence;
+        };
+    }
+    conditions.m_canPreserveFont = true;
+    const PaletteApplicationResult result =
+        applyPalette(selectionSnapshot(), PAIR, conditions, [&conditions]() { return conditions; });
+    CHECK(host.m_changed && before != QApplication::font() && result.m_fontChanged == true);
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_targets.size() == 2 &&
+          result.m_targets.front().satisfied());
+    if (auditedWrite)
+    {
+        CHECK(findImpactDiagnostic(
+                  result, WidgetPaletteDiagnostics::unauthorizedFontWrite(), QStringLiteral("UnauthorizedFontWrite"))
+                  .severity() == DiagnosticSeverity::Error);
+        return;
+    }
+    CHECK(findImpactDiagnostic(
+              result, WidgetPaletteDiagnostics::fontIsolationViolated(), QStringLiteral("FontIsolationViolated"))
+              .severity() == DiagnosticSeverity::Error);
+}
+
 void checkAuthorizationLifetime(QApplication &app)
 {
     SelectionHost host(app);
@@ -1152,6 +1459,9 @@ int main(int argc, char **argv)
     checkCoverage(app);
     checkScope(app);
     checkEffects(app);
+    checkImpactRefusal(app);
+    checkFontCapability(app);
+    checkBrushCapability(app);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
     CHECK(observer.m_changes == changes && QApplication::palette() == before);
     checkGradient(app, observer);
@@ -1173,4 +1483,14 @@ int main(int argc, char **argv)
     checkReadbackError(app, true);
     checkReadbackError(app, false);
     checkAuthorizationLifetime(app);
+    checkStyleImpact(app, true);
+    checkStyleImpact(app, false);
+    checkUnknownImpact(app);
+    checkFontLimit(app, false);
+    checkFontLimit(app, true);
+    checkEvidenceFailure(app);
+    checkBodyIsolation(app);
+    checkUnauthorizedBrush(app);
+    checkFontChange(app, false);
+    checkFontChange(app, true);
 }

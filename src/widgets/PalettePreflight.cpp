@@ -8,7 +8,9 @@
 #include <x76c/style/ThemeSnapshot.h>
 
 #include <QApplication>
+#include <QBrush>
 #include <QCoreApplication>
+#include <QFont>
 #include <QPalette>
 #include <QString>
 #include <QThread>
@@ -33,6 +35,31 @@ DiagnosticId diagnosticId(const QString &code)
 
 namespace WidgetPaletteDiagnostics
 {
+DiagnosticId unauthorizedBrushWrite()
+{
+    return diagnosticId(QStringLiteral("UnauthorizedBrushWrite"));
+}
+
+DiagnosticId fontIsolationViolated()
+{
+    return diagnosticId(QStringLiteral("FontIsolationViolated"));
+}
+
+DiagnosticId unauthorizedFontWrite()
+{
+    return diagnosticId(QStringLiteral("UnauthorizedFontWrite"));
+}
+
+DiagnosticId brushIsolationViolated()
+{
+    return diagnosticId(QStringLiteral("BrushIsolationViolated"));
+}
+
+DiagnosticId fontUnconfirmed()
+{
+    return diagnosticId(QStringLiteral("FontUnconfirmed"));
+}
+
 DiagnosticId targetUnconfirmed()
 {
     return diagnosticId(QStringLiteral("TargetUnconfirmed"));
@@ -151,11 +178,11 @@ Result<Mapping> reject(const DiagnosticId &id, const QString &message, const Dia
     return Result<Mapping>::failure(diagnostic(id, DiagnosticSeverity::Error, message, arguments));
 }
 
-bool contains(const std::vector<PaletteTarget> &targets, const PaletteMappingEntry &entry)
+template <typename Target, typename Entry> bool contains(const std::vector<Target> &targets, const Entry &entry)
 {
     return std::any_of(targets.begin(),
                        targets.end(),
-                       [&entry](const PaletteTarget &target)
+                       [&entry](const Target &target)
                        { return target.m_group == entry.m_group && target.m_role == entry.m_role; });
 }
 
@@ -219,6 +246,136 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     }
     return QStringLiteral("ReadbackCheckFailed");
 }
+
+void observeImpacts(PaletteApplicationResult &result,
+                    const Mapping &targets,
+                    const QPalette &input,
+                    const QPalette &actual,
+                    const PaletteEvidence &evidence)
+{
+    for (int group = QPalette::Active; group < QPalette::NColorGroups; ++group)
+    {
+        for (int role = QPalette::WindowText; role < QPalette::NColorRoles; ++role)
+        {
+            const PaletteTarget target{static_cast<QPalette::ColorGroup>(group),
+                                       static_cast<QPalette::ColorRole>(role)};
+            if (!concrete(target) || contains(targets, target))
+            {
+                continue;
+            }
+            const QBrush &before = input.brush(target.m_group, target.m_role);
+            const QBrush &after = actual.brush(target.m_group, target.m_role);
+            if (contains(evidence.m_adapterWrites, target) ||
+                before != result.m_submitted->brush(target.m_group, target.m_role))
+            {
+                result.m_impacts.push_back({target, before, after, PaletteImpact::Origin::UnauthorizedWrite});
+            }
+            else if (before != after)
+            {
+                const PaletteImpact::Origin origin = contains(evidence.m_styleChanges, target)
+                                                         ? PaletteImpact::Origin::Style
+                                                         : PaletteImpact::Origin::Unknown;
+                result.m_impacts.push_back({target, before, after, origin});
+            }
+        }
+    }
+}
+
+void checkImpacts(PaletteApplicationResult &result,
+                  const PaletteConditions &conditions,
+                  const Mapping &targets,
+                  const QPalette &input,
+                  const QPalette &actual,
+                  bool fontChanged)
+{
+    using Status = PaletteApplicationResult::Status;
+    PaletteEvidence evidence;
+    bool evidenceFailed = false;
+    try
+    {
+        if (conditions.m_evidence)
+        {
+            evidence = conditions.m_evidence();
+        }
+    }
+    catch (...)
+    {
+        evidenceFailed = true;
+        evidence.m_fontReadbackLimit = QStringLiteral("EvidenceCheckFailed");
+    }
+    observeImpacts(result, targets, input, actual, evidence);
+    if (evidence.m_fontReadbackLimit)
+    {
+        const QString &reason = *evidence.m_fontReadbackLimit;
+        result.m_fontReadbackLimit =
+            reason.isEmpty() ? QStringLiteral("ReadbackCheckFailed") : QString(reason.constData(), reason.size());
+        const DiagnosticArgumentsCreationResult arguments =
+            DiagnosticArguments::create({{QStringLiteral("reason"), *result.m_fontReadbackLimit}});
+        result.m_diagnostics.append(diagnostic(
+            WidgetPaletteDiagnostics::fontUnconfirmed(),
+            (evidenceFailed || conditions.m_preserveFont) ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning,
+            QStringLiteral("Cannot reliably compare the application font."),
+            *arguments.valueOrNull()));
+    }
+    else
+    {
+        result.m_fontChanged = fontChanged;
+    }
+    bool unconfirmed = evidenceFailed || (conditions.m_preserveFont && result.m_fontReadbackLimit.has_value());
+    for (const std::vector<PaletteTarget> *records : {&evidence.m_adapterWrites, &evidence.m_styleChanges})
+    {
+        for (const PaletteTarget &target : *records)
+        {
+            if (!concrete(target))
+            {
+                unconfirmed = true;
+                result.m_diagnostics.append(
+                    diagnostic(WidgetPaletteDiagnostics::invalidConstraintTarget(),
+                               DiagnosticSeverity::Error,
+                               QStringLiteral("Palette evidence requires a concrete group and role."),
+                               location(target)));
+            }
+        }
+    }
+    if (unconfirmed)
+    {
+        result.m_status = Status::Unconfirmed;
+    }
+    if (evidence.m_adapterWroteFont)
+    {
+        result.m_status = Status::ConstraintViolated;
+        result.m_diagnostics.append(
+            diagnostic(WidgetPaletteDiagnostics::unauthorizedFontWrite(),
+                       DiagnosticSeverity::Error,
+                       QStringLiteral("The adapter wrote the application font without authorization.")));
+    }
+    if (conditions.m_preserveFont && result.m_fontChanged.value_or(false))
+    {
+        result.m_status = Status::ConstraintViolated;
+        result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::fontIsolationViolated(),
+                                               DiagnosticSeverity::Error,
+                                               QStringLiteral("The protected application font changed.")));
+    }
+    for (const PaletteImpact &impact : result.m_impacts)
+    {
+        if (impact.m_origin == PaletteImpact::Origin::UnauthorizedWrite)
+        {
+            result.m_status = Status::ConstraintViolated;
+            result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::unauthorizedBrushWrite(),
+                                                   DiagnosticSeverity::Error,
+                                                   QStringLiteral("The adapter wrote an unmapped brush."),
+                                                   location(impact.m_target)));
+        }
+        if (impact.m_before != impact.m_after && contains(conditions.m_preserveBrushes, impact.m_target))
+        {
+            result.m_status = Status::ConstraintViolated;
+            result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::brushIsolationViolated(),
+                                                   DiagnosticSeverity::Error,
+                                                   QStringLiteral("A protected palette brush changed."),
+                                                   location(impact.m_target)));
+        }
+    }
+}
 } // namespace
 
 Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
@@ -275,7 +432,7 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
         return reject(WidgetPaletteDiagnostics::applicationScopeOnly(),
                       QStringLiteral("Only application-wide palette changes are supported."));
     }
-    if (conditions.m_requireIsolation)
+    if (conditions.m_requireIsolation || (conditions.m_preserveFont && !conditions.m_canPreserveFont))
     {
         return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
                       QStringLiteral("Application palette changes can affect other widgets and style defaults."));
@@ -322,6 +479,19 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
             targets.push_back(entry);
         }
     }
+    for (const PaletteTarget &target : conditions.m_preserveBrushes)
+    {
+        if (!concrete(target))
+        {
+            return invalidConstraint(target);
+        }
+        if (!contains(conditions.m_canPreserveBrushes, target) || contains(targets, target))
+        {
+            return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
+                          QStringLiteral("Cannot guarantee brush isolation."),
+                          location(target));
+        }
+    }
     QVector<Diagnostic> impacts;
     if (!targets.empty())
     {
@@ -340,6 +510,12 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
             {
                 return reject(WidgetPaletteDiagnostics::effectNotAccepted(),
                               QStringLiteral("An unavoidable palette effect requires acceptance."),
+                              arguments);
+            }
+            if (contains(conditions.m_preserveBrushes, effect.m_target))
+            {
+                return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
+                              QStringLiteral("An unavoidable effect conflicts with brush isolation."),
                               arguments);
             }
             impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedEffect(),
@@ -362,6 +538,8 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         return {Status::Rejected, {}, initial.diagnostics()};
     }
+    const bool preserveFont = conditions.m_preserveFont;
+    const std::vector<PaletteTarget> preserveBrushes = conditions.m_preserveBrushes;
     std::optional<PaletteConditions> latest;
     try
     {
@@ -383,6 +561,8 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
                             DiagnosticSeverity::Error,
                             QStringLiteral("Cannot confirm the current palette request."))}};
     }
+    latest->m_preserveFont = preserveFont || latest->m_preserveFont;
+    latest->m_preserveBrushes.insert(latest->m_preserveBrushes.end(), preserveBrushes.begin(), preserveBrushes.end());
     const Result<Mapping> current = preflightPalette(snapshot, mapping, *latest);
     if (!current.hasValue())
     {
@@ -412,8 +592,10 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
         return result;
     }
     result.m_submitted = candidate.value();
+    const QFont font = QApplication::font();
     QApplication::setPalette(*result.m_submitted);
     const QPalette actual = QApplication::palette();
+    const QFont currentFont = QApplication::font();
     bool satisfied = false;
     bool unmet = false;
     bool unconfirmed = false;
@@ -452,6 +634,7 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         result.m_status = Status::PartiallyApplied;
     }
+    checkImpacts(result, *latest, targets, input, actual, font != currentFont);
     return result;
 }
 } // namespace x76c::style::widgets

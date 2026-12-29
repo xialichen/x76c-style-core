@@ -491,9 +491,13 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 `m_status` 区分拒绝、空映射、目标已满足和写入后的完成情况。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
 
-写入后，全部满足为 `Applied`，全部未满足为 `NotSatisfied`，两者都有为 `PartiallyApplied`。只要有一项无法可靠确认，就返回 `Unconfirmed`，保留其余目标的结论。重试或宿主改色不改写旧结果和诊断。
+在没有授权、隔离或证据异常时，写入后全部满足为 `Applied`，全部未满足为 `NotSatisfied`，两者都有为 `PartiallyApplied`。只要有一项无法可靠确认，就返回 `Unconfirmed`，保留其余目标的结论。重试或宿主改色不改写旧结果和诊断。
 
 若业务环境限制回读，可在写前复核返回的 `PaletteConditions` 中设置 `m_readbackLimit`。设置调色板后，适配层逐项传入 `PaletteTarget`；返回 `std::nullopt` 表示可正常回读，否则返回原因标识，例如 `InactiveSelectionPending`。先检查 `PaletteObservation::m_readbackLimit`：有值时该项为 `TargetUnconfirmed`，不能根据 `m_actual` 或 `satisfied()` 推断成败；无限制且未满足才报 `TargetNotSatisfied`。两种诊断都带完整来源标识、组和角色。见[写后复核验收](docs/validation/build.md#widgets-换色预检)。
+
+**连带影响与隔离**：若业务样式必然调整正文，在预检与写前复核的 `m_effects` 中列出具体目标，例如 `{{{QPalette::Active, QPalette::WindowText}, false}}`。未接受返回 `EffectNotAccepted`；明确接受后改为 `true`，`ExpectedEffect` 只表示预期，不授权主动改正文。要求字体或指定的映射外画刷严格不变时，用 `m_preserveFont` 或 `m_preserveBrushes`，宿主须在两个时点分别用 `m_canPreserveFont`、`m_canPreserveBrushes` 确认当前能力；不能保证或与必然影响冲突则拒绝，不先写再恢复。
+
+写后查看 `m_impacts` 的前后画刷和来源。复核返回的 `m_evidence` 可同步提供本次 `PaletteEvidence`：只有样式处理记录能确认最终差异时才填 `m_styleChanges`；仅有事件、预期或色差时保留 `Unknown`。`m_adapterWrites`、`m_adapterWroteFont` 仅用于审计确认的适配层主动操作，不含业务自行设置。越权或隔离失败为 `ConstraintViolated`，优先于 `Unconfirmed`，仍可查 `m_targets`。字体无法可靠比较时填 `m_fontReadbackLimit` 原因，结果 `m_fontChanged` 为空；未要求字体隔离时仅警告，要求隔离时无法确认。证据回调抛异常不会抹去目标回读，也不报完整成功。
 
 宿主在预检后更换样式或配色，不等于撤销或授予权限。复核仍通过时，以新环境中的实际画刷判断是否需要写入。若上次映射了 `Highlight` 和 `Text`，这次只想改选区，应发起仅映射 `Highlight` 的新请求并重新授权；正文保留当前画刷，不恢复历史颜色。只缩小授权而保留原映射会导致整组拒绝。
 
