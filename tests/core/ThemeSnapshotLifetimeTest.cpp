@@ -15,15 +15,7 @@
 
 #include "ChangeSetSamples.h"
 #include "ConcurrentOperations.h"
-
-#define CHECK(condition)                                                                                               \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(condition))                                                                                              \
-        {                                                                                                              \
-            qFatal("%s:%d: %s", __FILE__, __LINE__, #condition);                                                       \
-        }                                                                                                              \
-    } while (false)
+#include "ThemeSubscriptionSamples.h"
 
 namespace
 {
@@ -307,6 +299,54 @@ void removalOutlivesMaterialAndType()
     CHECK(changes->entries() == expected);
 }
 
+ThemeStateChangePtr materialNotification(const DesignType &type, const TypeRegistry &registry)
+{
+    const ThemeState empty(prepare({}), EffectiveAppearance::Light);
+    const ThemeSnapshot ready = prepare({{MATERIAL, TokenDefinition::literal(blueMaterial(), type.id())}}, registry);
+    const ThemeState candidate(ready, EffectiveAppearance::Light);
+    ThemeContext context(empty);
+    tests::subscriptionSamples::Record record;
+    QObject receiver;
+    ThemeSubscription subscription = record.subscribe(context, receiver);
+    tests::subscriptionSamples::checkStart(record, empty, 0);
+    tests::subscriptionSamples::submitChanged(context, candidate, 1);
+    CHECK(record.m_changes.size() == 1);
+    subscription.cancel();
+    return record.m_changes.front();
+}
+
+void additionOutlivesNotificationAndMaterial()
+{
+    CleanupObservation observation;
+    std::optional<ThemeChangeSet> changes;
+    {
+        const DesignType type = trackedMaterialType(observation);
+        TypeRegistryBuilder builder;
+        CHECK(builder.registerType(type).hasValue());
+        const TypeRegistry registry = builder.build();
+        ThemeStateChangePtr notification = materialNotification(type, registry);
+        CHECK(notification);
+        changes = notification->changes();
+        // 只让完整通知持有新状态，读取副本不能参与后续寿命检查。
+        {
+            const ThemeSnapshot snapshot = notification->state().snapshot();
+            const std::optional<TrackedMaterial> delivered =
+                read(snapshot, MATERIAL, type).asCustom<TrackedMaterial>(type);
+            CHECK(delivered && delivered->m_value && equalMaterial(*delivered->m_value, blueMaterial()));
+            observation.m_delivered = delivered->m_value;
+        }
+        CHECK(!observation.m_delivered.expired());
+        notification.reset();
+        CHECK(observation.m_delivered.expired());
+        CHECK(!observation.m_implementation.expired());
+    }
+    CHECK(observation.m_implementation.expired());
+    const std::vector<ThemeChangeSet::Entry> expected{{MATERIAL, ThemeChangeSet::Kind::Added}};
+    CHECK(changes.value().kind(MATERIAL) == ThemeChangeSet::Kind::Added);
+    CHECK(changes.value().entries() == expected);
+    changes.reset();
+}
+
 void concurrentReadsThenLastReleaseOnWorker()
 {
     CleanupObservation observation;
@@ -334,4 +374,5 @@ int main()
     independentNativeCopyKeepsItsEdits();
     concurrentReadsThenLastReleaseOnWorker();
     removalOutlivesMaterialAndType();
+    additionOutlivesNotificationAndMaterial();
 }

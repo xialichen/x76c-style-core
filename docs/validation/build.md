@@ -829,9 +829,15 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 -   独立重跑强调色、仅外观、无变化、内部失败、字号变化，版本依次为 `1、2、2、2、3`。
 -   SUB-10：单个 `accent` 从蓝色 `Light` 的 `10` 切到绿色 `Light` 的 `11`，重复提交和比较异常均不通知，最后仅改为 `Dark`。每份订阅只收到 `10 → 11`、`11 → 12`。
 
+[取消、销毁与结果独立性](scenarios.md#取消销毁与结果独立性)另验：
+
+-   SUB-27：`ThemeContext.Consumers` 保留初始同步，取消并销毁句柄，提交到 `11` 并销毁上下文后仍读到 `10` 的蓝色 `accent` 和 `Light`。
+-   SUB-28：同一目标保留 `10 → 11` 的通知和成功结果，再触发比较异常。取消并销毁句柄和上下文后，核对通知的两个版本、绿色 `Light`、仅 `accent` 修改、外观未变，以及成功确认 `11`、失败为 `InternalError` 且无确认版本。
+-   SUB-29：[ThemeSnapshot.Lifetime](../../tests/core/ThemeSnapshotLifetimeTest.cpp) 仅从保留的完整通知读取新增材质。按 DIFF-32 顺序释放通知及类型持有者，分别观察值和类型实现释放后，查询、枚举唯一的 `window.material` `Added` 记录并释放变更集。
+
 ```sh
-cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest X76CThemeConsumersTest X76CThemeDeliveryTest
-(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication|Consumers|Delivery)$' --output-on-failure)
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest X76CThemeConsumersTest X76CThemeDeliveryTest X76CThemeSnapshotLifetimeTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^(ThemeContext\.(Subscription|Publication|Consumers|Delivery)|ThemeSnapshot\.Lifetime)$' --output-on-failure)
 ```
 
 ## 独立主题运行时宿主
