@@ -9,6 +9,7 @@
 #include <QPalette>
 #include <QString>
 
+#include <functional>
 #include <optional>
 #include <type_traits>
 #include <vector>
@@ -134,6 +135,12 @@ struct PaletteConditions final
     std::vector<PaletteEffect> m_effects; ///< 由宿主根据业务样式等提供，不试写探测。
     std::vector<PaletteTarget> m_preserveGradients;                   ///< 要求保留渐变结构的目标，不能同时映射为纯色。
     std::optional<PaletteInvalidation> m_invalidation = std::nullopt; ///< 若指定，优先于有效性确认和授权，整组拒绝。
+    /** @brief 仅使用写前复核返回的回调，在设置后同步查询各目标的业务观测限制。
+     * 缺省或返回 std::nullopt 表示可按应用调色板复核；否则返回限制原因标识。
+     * 返回空字符串或抛出异常时本项目标按 ReadbackCheckFailed 报告无法确认，仍复核其他目标。
+     * 只报告限制，不提供画刷或判定完成情况。回调不得修改外观或启动事件循环。
+     */
+    std::function<std::optional<QString>(PaletteTarget)> m_readbackLimit = {};
 };
 
 /** @brief 在 QApplication 所在线程预检一次明确的应用换色请求。

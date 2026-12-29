@@ -33,6 +33,11 @@ DiagnosticId diagnosticId(const QString &code)
 
 namespace WidgetPaletteDiagnostics
 {
+DiagnosticId targetUnconfirmed()
+{
+    return diagnosticId(QStringLiteral("TargetUnconfirmed"));
+}
+
 DiagnosticId targetNotSatisfied()
 {
     return diagnosticId(QStringLiteral("TargetNotSatisfied"));
@@ -176,13 +181,38 @@ Result<Mapping> invalidConstraint(const PaletteTarget &target)
                   location(target));
 }
 
-DiagnosticArguments location(const PaletteMappingEntry &entry)
+DiagnosticArguments location(const PaletteMappingEntry &entry, const std::optional<QString> &reason = std::nullopt)
 {
-    const DiagnosticArgumentsCreationResult result =
-        DiagnosticArguments::create({{QStringLiteral("tokenId"), entry.m_source.toString()},
-                                     {QStringLiteral("group"), static_cast<qint64>(entry.m_group)},
-                                     {QStringLiteral("role"), static_cast<qint64>(entry.m_role)}});
+    QVector<DiagnosticArgumentEntry> arguments{{QStringLiteral("tokenId"), entry.m_source.toString()},
+                                               {QStringLiteral("group"), static_cast<qint64>(entry.m_group)},
+                                               {QStringLiteral("role"), static_cast<qint64>(entry.m_role)}};
+    if (reason)
+    {
+        arguments.append(DiagnosticArgumentEntry{QStringLiteral("reason"), *reason});
+    }
+    const DiagnosticArgumentsCreationResult result = DiagnosticArguments::create(arguments);
     return *result.valueOrNull();
+}
+
+std::optional<QString> readbackLimit(const PaletteConditions &conditions, const PaletteMappingEntry &entry)
+{
+    if (!conditions.m_readbackLimit)
+    {
+        return std::nullopt;
+    }
+    try
+    {
+        const std::optional<QString> reason = conditions.m_readbackLimit({entry.m_group, entry.m_role});
+        if (!reason || !reason->isEmpty())
+        {
+            return reason;
+        }
+    }
+    catch (...)
+    {
+        // 写入已发生，只将当前项标为无法确认，继续复核其余目标。
+    }
+    return QStringLiteral("ReadbackCheckFailed");
 }
 } // namespace
 
@@ -379,19 +409,43 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     result.m_submitted = candidate.value();
     QApplication::setPalette(*result.m_submitted);
     const QPalette actual = QApplication::palette();
-    result.m_status = Status::Applied;
+    bool satisfied = false;
+    bool unmet = false;
+    bool unconfirmed = false;
     for (PaletteObservation &target : result.m_targets)
     {
         target.m_actual = actual.brush(target.m_mapping.m_group, target.m_mapping.m_role);
-        if (!target.satisfied())
+        target.m_readbackLimit = readbackLimit(*latest, target.m_mapping);
+        if (target.m_readbackLimit)
         {
-            result.m_status = Status::NotSatisfied;
+            unconfirmed = true;
+            result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::targetUnconfirmed(),
+                                                   DiagnosticSeverity::Error,
+                                                   QStringLiteral("Cannot reliably confirm the application brush."),
+                                                   location(target.m_mapping, target.m_readbackLimit)));
+        }
+        else if (target.satisfied())
+        {
+            satisfied = true;
+        }
+        else
+        {
+            unmet = true;
             result.m_diagnostics.append(
                 diagnostic(WidgetPaletteDiagnostics::targetNotSatisfied(),
                            DiagnosticSeverity::Error,
                            QStringLiteral("The application brush does not match the requested solid color."),
                            location(target.m_mapping)));
         }
+    }
+    result.m_status = satisfied ? Status::Applied : Status::NotSatisfied;
+    if (unconfirmed)
+    {
+        result.m_status = Status::Unconfirmed;
+    }
+    else if (satisfied && unmet)
+    {
+        result.m_status = Status::PartiallyApplied;
     }
     return result;
 }
