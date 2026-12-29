@@ -185,9 +185,47 @@ void independentNativeCopyKeepsItsEdits()
     CHECK(copy == edited);
 }
 
-void concurrentReadsMatchSerialChecks()
+struct TrackedMaterial
 {
-    const DesignType material = materialType();
+    std::shared_ptr<const LayeredMaterial> m_value;
+    std::shared_ptr<const std::thread::id> m_released;
+};
+
+struct CleanupObservation
+{
+    std::weak_ptr<int> m_implementation;
+    std::weak_ptr<const LayeredMaterial> m_delivered;
+    std::shared_ptr<const std::thread::id> m_released;
+};
+
+DesignType trackedMaterialType(CleanupObservation &observation)
+{
+    const Result<TypeId> id = TypeId::create(QStringLiteral("example"), QStringLiteral("TrackedMaterial"));
+    // 交付后只有类型的解析回调持有实现，材质清理时只通过弱引用观察。
+    const std::shared_ptr<int> implementation = std::make_shared<int>(1);
+    observation.m_implementation = implementation;
+    const auto parse = [implementation](const LayeredMaterial &input)
+    {
+        CHECK(*implementation == 1);
+        const std::shared_ptr<std::thread::id> released = std::make_shared<std::thread::id>();
+        const auto cleanup = [released, marker = std::weak_ptr<int>(implementation)](const LayeredMaterial *value)
+        {
+            delete value;
+            CHECK(!marker.expired());
+            *released = std::this_thread::get_id();
+        };
+        return Result<TrackedMaterial>::success(
+            {std::shared_ptr<const LayeredMaterial>(new LayeredMaterial(input), cleanup), released});
+    };
+    const auto equal = [](const TrackedMaterial &left, const TrackedMaterial &right)
+    { return equalMaterial(*left.m_value, *right.m_value); };
+    const Result<DesignType> type = DesignType::custom<LayeredMaterial, TrackedMaterial>(id.value(), parse, equal);
+    return type.value();
+}
+
+std::unique_ptr<ThemeSnapshot> readSharedSnapshot(CleanupObservation &observation)
+{
+    const DesignType material = trackedMaterialType(observation);
     TypeRegistryBuilder builder;
     CHECK(builder.registerType(material).hasValue());
     const TypeRegistry registry = builder.build();
@@ -195,13 +233,22 @@ void concurrentReadsMatchSerialChecks()
     const Result<DesignType> dimension = registry.find(builtIn(QStringLiteral("Dimension")));
     const Result<DesignType> duration = registry.find(builtIn(QStringLiteral("Duration")));
     const LayeredMaterial expected = blueMaterial();
-    const ThemeSnapshot snapshot =
+    std::unique_ptr<ThemeSnapshot> owner = std::make_unique<ThemeSnapshot>(
         prepare({{BORDER, TokenDefinition::literal(2)},
                  {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), color.value().id())},
                  {RADIUS, TokenDefinition::literal(20, dimension.value().id())},
                  {ANIMATION, TokenDefinition::literal(150, duration.value().id())},
                  {MATERIAL, TokenDefinition::literal(expected, material.id())}},
-                registry);
+                registry));
+    const ThemeSnapshot &snapshot = *owner;
+    // 每次解析单独记录清理线程，只观察就绪快照实际交付的材质。
+    {
+        const std::optional<TrackedMaterial> delivered =
+            read(snapshot, MATERIAL, material).asCustom<TrackedMaterial>(material);
+        CHECK(delivered && delivered->m_value && delivered->m_released);
+        observation.m_delivered = delivered->m_value;
+        observation.m_released = delivered->m_released;
+    }
     const std::vector<TokenId> expectedIds{BORDER, ACCENT, RADIUS, ANIMATION, MATERIAL};
     const Result<Duration> time = Duration::fromMilliseconds(150);
     const auto check = [&snapshot, &expectedIds, &expected, &time, &color, &dimension, &duration, &material]()
@@ -217,9 +264,9 @@ void concurrentReadsMatchSerialChecks()
         CHECK(read(snapshot, ACCENT, color.value()).asColor() == expected.m_tint);
         CHECK(read(snapshot, RADIUS, dimension.value()).asDimension() == expected.m_radius);
         CHECK(read(snapshot, ANIMATION, duration.value()).asDuration() == time.value());
-        const std::optional<LayeredMaterial> value =
-            read(snapshot, MATERIAL, material).asCustom<LayeredMaterial>(material);
-        CHECK(value && equalMaterial(*value, expected));
+        const std::optional<TrackedMaterial> value =
+            read(snapshot, MATERIAL, material).asCustom<TrackedMaterial>(material);
+        CHECK(value && value->m_value && equalMaterial(*value->m_value, expected));
         CHECK(!snapshot.actualType(BACKGROUND));
         CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupNative<int>(BACKGROUND)));
         CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(BACKGROUND, material)));
@@ -228,57 +275,22 @@ void concurrentReadsMatchSerialChecks()
     };
     check();
     tests::runTogether(check);
+    return owner;
 }
 
-struct CleanupObservation
-{
-    std::weak_ptr<int> m_implementation;
-    std::weak_ptr<const LayeredMaterial> m_delivered;
-    std::thread::id m_released;
-};
-
-ThemeSnapshot trackedSnapshot(CleanupObservation &observation)
-{
-    using Material = std::shared_ptr<const LayeredMaterial>;
-    const Result<TypeId> id = TypeId::create(QStringLiteral("example"), QStringLiteral("TrackedMaterial"));
-    // 交付后只有类型的解析回调持有实现，材质清理时只通过弱引用观察。
-    const std::shared_ptr<int> implementation = std::make_shared<int>(1);
-    observation.m_implementation = implementation;
-    const auto parse = [implementation, &observation](const LayeredMaterial &input)
-    {
-        CHECK(*implementation == 1);
-        const auto cleanup = [&observation](const LayeredMaterial *value)
-        {
-            delete value;
-            CHECK(!observation.m_implementation.expired());
-            observation.m_released = std::this_thread::get_id();
-        };
-        return Result<Material>::success(Material(new LayeredMaterial(input), cleanup));
-    };
-    const auto equal = [](const Material &left, const Material &right) { return equalMaterial(*left, *right); };
-    const Result<DesignType> type = DesignType::custom<LayeredMaterial, Material>(id.value(), parse, equal);
-    const ThemeSnapshot snapshot = prepareMaterial(blueMaterial(), type.value());
-    const std::optional<Material> value = read(snapshot, MATERIAL, type.value()).asCustom<Material>(type.value());
-    CHECK(value && *value && equalMaterial(**value, blueMaterial()));
-    // 局部校验也可能解析并销毁临时材质。仅跟踪从就绪快照读出的这一份。
-    observation.m_delivered = *value;
-    observation.m_released = {};
-    return snapshot;
-}
-
-void lastSnapshotReleasesMaterialOnWorker()
+void concurrentReadsThenLastReleaseOnWorker()
 {
     CleanupObservation observation;
-    std::unique_ptr<ThemeSnapshot> last = std::make_unique<ThemeSnapshot>(trackedSnapshot(observation));
+    std::unique_ptr<ThemeSnapshot> last = readSharedSnapshot(observation);
     CHECK(!observation.m_implementation.expired());
     CHECK(!observation.m_delivered.expired());
-    CHECK(observation.m_released == std::thread::id{});
+    CHECK(*observation.m_released == std::thread::id{});
     std::thread worker(
         [owner = std::move(last), &observation]() mutable
         {
             owner.reset();
             CHECK(observation.m_delivered.expired());
-            CHECK(observation.m_released == std::this_thread::get_id());
+            CHECK(*observation.m_released == std::this_thread::get_id());
             CHECK(observation.m_implementation.expired());
         });
     worker.join();
@@ -291,6 +303,5 @@ int main()
     editingMaterialKeepsNestedValues();
     independentDesignValueKeepsItsMaterial();
     independentNativeCopyKeepsItsEdits();
-    concurrentReadsMatchSerialChecks();
-    lastSnapshotReleasesMaterialOnWorker();
+    concurrentReadsThenLastReleaseOnWorker();
 }
