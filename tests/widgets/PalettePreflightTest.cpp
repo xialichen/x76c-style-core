@@ -1996,6 +1996,84 @@ PaletteConditions unexpectedRecheck()
     return {};
 }
 
+using SubmissionStatus = ThemeSubmissionResult::Status;
+
+void checkIndependentResults(QApplication &app,
+                             SubmissionStatus submission,
+                             const QColor &highlight,
+                             const Mapping &mapping,
+                             ApplicationStatus expected)
+{
+    const bool changed = submission == SubmissionStatus::Changed;
+    const quint64 revision = changed ? 6 : 5;
+    OceanContext ocean(4);
+    ThemeContext &context = ocean.m_context;
+    const ThemeState initial =
+        changed ? ocean.m_ocean : ThemeState(accentSnapshot(QStringLiteral("#800080")), EffectiveAppearance::Light);
+    CHECK(context.submit(initial).confirmedRevision() == 5);
+    const ThemeState forest(accentSnapshot(QStringLiteral("#800080")), EffectiveAppearance::Light);
+    QPalette input = lightPalette();
+    input.setColor(QPalette::Active, QPalette::Highlight, highlight);
+    QApplication::setPalette(input);
+    const QPalette before = QApplication::palette();
+    CHECK(before.brush(QPalette::Active, QPalette::Highlight) == QBrush(highlight));
+    const PaletteProbe &probe = dynamic_cast<PaletteProbe &>(*QApplication::style());
+    const int polishes = probe.m_polishes;
+    int reports = 0;
+    int publications = 0;
+    const ThemeSubscription subscription = context.subscribe(
+        context,
+        [&initial](ThemeState state, quint64 start)
+        { CHECK(start == 5 && ThemeChangeSet::compare(state.snapshot(), initial.snapshot()).isEmpty()); },
+        [&reports, &publications, &forest](ThemeStateChangePtr change)
+        {
+            CHECK(reports == 1 && change->previousRevision() == 5 && change->currentRevision() == 6);
+            CHECK(!change->appearanceChanged() && change->changes().kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+            CHECK(ThemeChangeSet::compare(change->state().snapshot(), forest.snapshot()).isEmpty());
+            ++publications;
+        });
+    const auto completed = [&reports, &context, revision, expected](const PaletteApplicationResult &backend)
+    {
+        CHECK(context.revision() == revision && backend.m_status == expected);
+        ++reports;
+    };
+    const PaletteSwitchResult result =
+        switchPalette(context, forest, mapping, allowed(app), [&app]() { return allowed(app); }, completed);
+    CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == mapping.size());
+    CHECK(result.m_submission && result.m_submission->status() == submission);
+    CHECK(result.m_submission->confirmedRevision() == revision && context.revision() == revision);
+    CHECK(context.state().appearance() == EffectiveAppearance::Light);
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), (changed ? forest : initial).snapshot()).isEmpty());
+    CHECK(reports == 1 && publications == (changed ? 1 : 0));
+    CHECK(result.m_application && result.m_application->m_status == expected);
+    const bool wrote = expected == ApplicationStatus::Applied;
+    CHECK(result.m_application->m_targets.size() == mapping.size() && result.m_application->wrotePalette() == wrote);
+    if (!mapping.empty())
+    {
+        const PaletteObservation &target = result.m_application->m_targets.front();
+        CHECK(target.satisfied() && target.m_expected == QBrush(QColor(128, 0, 128)));
+        CHECK(target.m_actual == target.m_expected);
+    }
+    QPalette after = before;
+    if (wrote)
+    {
+        after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+        CHECK(matchesSubmission(result.m_application->m_submitted, after));
+    }
+    CHECK((probe.m_polishes > polishes) == wrote && QApplication::palette() == after);
+
+    // 上一次授权已结束，即使没有写入也不能留给下一次切换。
+    PaletteConditions unauthorized;
+    unauthorized.m_current = true;
+    const int previous = probe.m_polishes;
+    const PaletteSwitchResult next =
+        switchPalette(context, ocean.m_ocean, {PAIR.front()}, unauthorized, unexpectedRecheck);
+    rejected(next.m_preflight, WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    CHECK(!next.m_submission && !next.m_application);
+    CHECK(context.revision() == revision && publications == (changed ? 1 : 0));
+    CHECK(probe.m_polishes == previous && QApplication::palette() == after);
+}
+
 void checkSwitchAffinity(QApplication &app)
 {
     OceanContext ocean;
@@ -2283,6 +2361,12 @@ int main(int argc, char **argv)
     checkSwitchCallbacks(app, false);
     checkSwitchCallbacks(app, true);
     QApplication::setStyle(new PaletteProbe);
+    checkIndependentResults(app, SubmissionStatus::Changed, Qt::blue, {}, ApplicationStatus::NoTargets);
+    checkIndependentResults(
+        app, SubmissionStatus::Changed, QColor(128, 0, 128), {PAIR.front()}, ApplicationStatus::AlreadySatisfied);
+    checkIndependentResults(app, SubmissionStatus::Unchanged, Qt::green, {PAIR.front()}, ApplicationStatus::Applied);
+    checkIndependentResults(
+        app, SubmissionStatus::Unchanged, QColor(128, 0, 128), {PAIR.front()}, ApplicationStatus::AlreadySatisfied);
     checkPrecision(app);
     checkAlpha(app);
     checkTransparentRgb(app);

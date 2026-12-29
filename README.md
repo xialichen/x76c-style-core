@@ -538,6 +538,10 @@ const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
 - `m_preflight` 失败时查 `failureReason()`，没有 `m_submission`。预检通过但提交被拒绝时，`m_submission->failure()` 给出原因。两者都没有 `m_application`，不换色、不发布。
 - 提交成功后才复核授权并按最新配色执行。可选的末尾回调在 `m_application` 确定后同步收到本次结果，随后仅对真实变更发布一次主题通知。原生事件可读到已提交的状态，但不代表后端已完成。无变化提交仍复核换色，不增版、不发布。
 
+提交成功后，分别看 `m_submission->status()` 和 `m_application->wrotePalette()`。`Changed` 即使遇到空映射（`NoTargets`）或目标已满足（`AlreadySatisfied`），也正常增版并通知，不写调色板。`Unchanged` 时若宿主已改色，新授权仍可写回目标颜色，不必等通知。每次请求结束后授权即止。
+
+只换色用 `widgets::applyPalette()`，只返回后端结果；只提交主题用 `context.submit()`，不触发换色。
+
 见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
 
 ## 创建独立主题上下文
