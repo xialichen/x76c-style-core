@@ -50,6 +50,12 @@ public:
         }
     }
 
+    void resumeAndDrain()
+    {
+        resume();
+        drain();
+    }
+
     void drain()
     {
         CHECK(!m_paused);
