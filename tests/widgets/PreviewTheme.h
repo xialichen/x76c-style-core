@@ -15,7 +15,9 @@
 namespace x76c::style::tests
 {
 /** @brief 两个颜色必需，宽度可以省略；是否接受缺值由各实例决定。 */
-inline ThemeState previewTheme(const QString &accent, std::optional<int> width)
+inline ThemeState previewTheme(const QString &accent,
+                               std::optional<int> width,
+                               const QString &textColor = QStringLiteral("#ffffff"))
 {
     const TokenId accentToken = X76C_TOKEN_ID("color.accent");
     const TokenId text = X76C_TOKEN_ID("color.text");
@@ -29,7 +31,7 @@ inline ThemeState previewTheme(const QString &accent, std::optional<int> width)
     ThemePreparationOptions options;
     options.m_contract = contract;
     std::vector<ThemeDefinition::Entry> entries = {{accentToken, TokenDefinition::literal(accent)},
-                                                   {text, TokenDefinition::literal(QStringLiteral("#ffffff"))}};
+                                                   {text, TokenDefinition::literal(textColor)}};
     if (width)
     {
         entries.emplace_back(border, TokenDefinition::literal(*width));
