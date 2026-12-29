@@ -800,6 +800,7 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 - [#93](https://github.com/xialichen/x76c-style-core/issues/93) 的 `checkHighlightRanges` 用相同快照、映射和配色对照候选、预检及实际应用。复跑[五组范围对照](scenarios.md#单次换色的映射范围)、同源重叠、异源冲突、顺序互换、重复来源缺值或类型不符、空映射和非具体目标。不能构造的缺组、空组集合和缺角色见 `PaletteMapping.Preview` 的编译期检查。
 - `checkWholeSelection` 核对三项选区映射，再逐个加入[整组预检](scenarios.md#映射整组预检)的五个反例及保留目标渐变的约束。检查诊断标识和参数、未进入写前复核、无写入记录、无调色板事件及原画刷不变；每例之后重新授权合法映射并核对整份提交内容和回读。要排查临时写入或恢复，可在 `checkRefused` 内对 `QApplication::setPalette` 设函数断点，应无命中。
 - [#94](https://github.com/xialichen/x76c-style-core/issues/94) 的 `checkExactHighlight` 复用 `PaletteMapping.Preview` 的 PAL-36～53 样本，对照完整候选、`m_submitted`、目标记录和应用调色板，逐层核对纯色与 16 位 RGBA，并检查未映射画刷。PAL-70～74 覆盖相邻等级、两种 Alpha 输入、透明红换透明蓝、同色非纯色及无填充换透明紫。宿主用 `PaletteProbe::polish` 观察首次设置，再次授权应返回 `AlreadySatisfied`，无提交内容且不再触发调色板处理。
+- [#96](https://github.com/xialichen/x76c-style-core/issues/96) 的 `checkInvalidation` 和 `checkRecheck` 核对明确撤权、请求过期、写入目标失效及无法确认时的整组拒绝。`checkAuthorizationChanges`（PAL-60、61）将授权缩至活动组，分别在非活动组已满足和未满足时核对 `TargetNotAuthorized` 的标识、来源、组和角色及整组未写；扩大到全部组时只提交原映射，核对整份调色板和目标记录。
 - 用新目录、同一 Qt 套件分别验证默认配置与显式开启 Widgets。以 Qt 5 为例，同时指定 `-DQT_DEFAULT_MAJOR_VERSION=5 -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Widgets=ON`，默认应可配置且无 Widgets 目标，显式开启应配置失败；Qt 6 对应改为 `6` 和 `Qt6Widgets`。移除禁用项，以下源码宿主默认关闭库测试，仍应使用同一主版本。静态检查另传 `-DX76C_STYLECORE_BUILD_SHARED=OFF`。
 
 ### 独立业务样式宿主
@@ -835,6 +836,7 @@ cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
 - PAL-05、09、15：`verifyPreview` 在浅色应用中显式预览深色配色，检查并放弃候选，再检查未授权应用被拒绝及缺值映射生成失败。对照输入、业务样式润色、窗口外观事件、字体、配色、主题状态与订阅。按下方方法在该函数内检查 `setPalette`、`setStyle`、`setFont` 调用栈，排除宿主安装基线，预览期间应无调用。
 - PAL-14、55：同一函数再从浅色预览。`applyAfterHostChange` 先由宿主改用白字深灰底，第二次仅换按钮纹理；每次重新授权换选区，分别对照 `m_submitted`、目标回读、实际配色、纹理像素与变换、窗口事件和旧结果。区分宿主设置与适配层设置，不从事件次数推断写入次数或归因。
 - PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。
+- PAL-59、65：`verifyRequestChoice` 在复核时撤权或改选同版本的另一映射，分别核对 `AuthorizationRevoked`、`RequestReplaced` 与无写入。再在主界面请求复核期间改选预览，核对版本 0 的预览写入、版本 1 的主界面请求被拒绝，以及两个上下文各自的状态、版本与通知。
 
 **复核主动调用**：最终颜色、缓存项和解析计数不能排除临时写入、保存或资源访问。在 Linux x64 上将 `BUSINESS_HOST` 指向上述带符号的可执行文件，保留图形环境。仅在宿主安装完成后的 `verifyNoRequest` 内检查，排除启动及退出清理：
 

@@ -53,6 +53,26 @@ DiagnosticId paletteAuthorizationRequired()
     return diagnosticId(QStringLiteral("PaletteAuthorizationRequired"));
 }
 
+DiagnosticId writeTargetInvalid()
+{
+    return diagnosticId(QStringLiteral("WriteTargetInvalid"));
+}
+
+DiagnosticId requestReplaced()
+{
+    return diagnosticId(QStringLiteral("RequestReplaced"));
+}
+
+DiagnosticId requestExpired()
+{
+    return diagnosticId(QStringLiteral("RequestExpired"));
+}
+
+DiagnosticId authorizationRevoked()
+{
+    return diagnosticId(QStringLiteral("AuthorizationRevoked"));
+}
+
 DiagnosticId applicationNotAuthorized()
 {
     return diagnosticId(QStringLiteral("ApplicationNotAuthorized"));
@@ -180,6 +200,25 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
     {
         return reject(WidgetPaletteDiagnostics::guiThreadRequired(),
                       QStringLiteral("Check the palette on the GUI thread."));
+    }
+    if (conditions.m_invalidation)
+    {
+        switch (*conditions.m_invalidation)
+        {
+            case PaletteInvalidation::WriteTargetInvalid:
+                return reject(WidgetPaletteDiagnostics::writeTargetInvalid(),
+                              QStringLiteral("The palette write target is invalid."));
+            case PaletteInvalidation::RequestReplaced:
+                return reject(WidgetPaletteDiagnostics::requestReplaced(),
+                              QStringLiteral("The host selected another palette request."));
+            case PaletteInvalidation::RequestExpired:
+                return reject(WidgetPaletteDiagnostics::requestExpired(),
+                              QStringLiteral("The palette request expired."));
+            case PaletteInvalidation::AuthorizationRevoked:
+                return reject(WidgetPaletteDiagnostics::authorizationRevoked(),
+                              QStringLiteral("Palette authorization was revoked."));
+        }
+        return reject(WidgetPaletteDiagnostics::requestNotCurrent(), QStringLiteral("Unknown invalidation reason."));
     }
     if (!conditions.m_authorization)
     {

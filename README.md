@@ -491,9 +491,11 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 `m_status` 区分拒绝、空映射、目标已满足、写入后满足或仍有目标未满足。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
 
+写入前由宿主确认原请求仍是当前选择，不比较不同上下文的版本，也不按到达顺序决定。已知失效时，在复核返回的 `PaletteConditions::m_invalidation` 中指定 `PaletteInvalidation` 的 `RequestReplaced`（例如同版本改选映射）、`RequestExpired`、`WriteTargetInvalid` 或 `AuthorizationRevoked`。这些原因优先于 `m_current` 和授权，整组拒绝并报告同名诊断。无法确认时不要沿用旧条件；空回调或回调抛出异常会得到 `RequestNotCurrent`。见业务宿主 `verifyRequestChoice`。
+
 预览不授予写入权限。用户确认时，传入快照和映射并重新授权，不要把旧候选整份写回。比如预览后应用改为白字深灰底，或两次换色之间替换了按钮纹理，只映射 `Active / Highlight` 时会保留最新的正文、背景和按钮画刷。参见业务宿主的 `verifyPreview`。
 
-多组、多角色直接传入与预览相同的映射列表，初始授权和写前复核都须覆盖全部具体目标。任一项不合法就整组拒绝；只要一项仍需换色，就按完整映射执行并逐项复核。若全部已满足，即使未映射画刷已变化，也会保留现状并返回 `AlreadySatisfied`。参见[双目标对照](docs/validation/build.md#独立业务样式宿主) `verifySelectionPair`。
+多组、多角色直接传入与预览相同的映射列表，初始授权和写前复核都须覆盖全部具体目标，包括已满足项。扩大授权不会增加映射目标。任一项不合法就整组拒绝；只要一项仍需换色，就按完整映射执行并逐项复核。若全部已满足，即使未映射画刷已变化，也会保留现状并返回 `AlreadySatisfied`。参见[双目标对照](docs/validation/build.md#独立业务样式宿主) `verifySelectionPair`。
 
 目标已满足要求画刷为 `Qt::SolidPattern`，且 RGBA 四个分量的 16 位等级逐一相同。即使 Alpha 为零也比较 RGB；同色渐变、纹理、图案或无填充都不能替代纯色。判断本次结果可用 `PaletteObservation::satisfied()`，不必折算成 8 位颜色或从控件显示效果推断。
 

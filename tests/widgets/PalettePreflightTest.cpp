@@ -184,6 +184,14 @@ void checkDiagnosticIds()
           DiagnosticId::create(domain, QStringLiteral("PaletteAuthorizationRequired")).value());
     CHECK(WidgetPaletteDiagnostics::applicationNotAuthorized() ==
           DiagnosticId::create(domain, QStringLiteral("ApplicationNotAuthorized")).value());
+    CHECK(WidgetPaletteDiagnostics::writeTargetInvalid() ==
+          DiagnosticId::create(domain, QStringLiteral("WriteTargetInvalid")).value());
+    CHECK(WidgetPaletteDiagnostics::requestReplaced() ==
+          DiagnosticId::create(domain, QStringLiteral("RequestReplaced")).value());
+    CHECK(WidgetPaletteDiagnostics::requestExpired() ==
+          DiagnosticId::create(domain, QStringLiteral("RequestExpired")).value());
+    CHECK(WidgetPaletteDiagnostics::authorizationRevoked() ==
+          DiagnosticId::create(domain, QStringLiteral("AuthorizationRevoked")).value());
     CHECK(WidgetPaletteDiagnostics::requestNotCurrent() ==
           DiagnosticId::create(domain, QStringLiteral("RequestNotCurrent")).value());
     CHECK(WidgetPaletteDiagnostics::applicationScopeOnly() ==
@@ -362,6 +370,76 @@ void checkRecheck(QApplication &app)
     verify(latest, WidgetPaletteDiagnostics::applicationNotAuthorized());
     latest.m_authorization.reset();
     verify(latest, WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+}
+
+void checkInvalidation(QApplication &app)
+{
+    const PaletteConditions initial = allowed(app);
+    const auto invalidate = [&initial](PaletteInvalidation reason, const DiagnosticId &id)
+    {
+        const auto recheck = [&initial, reason]()
+        {
+            PaletteConditions latest = initial;
+            latest.m_invalidation = reason;
+            return latest;
+        };
+        checkDenied(applyPalette(selectionSnapshot(), SELECTION, initial, recheck), id);
+    };
+    invalidate(PaletteInvalidation::RequestExpired, WidgetPaletteDiagnostics::requestExpired());
+    invalidate(PaletteInvalidation::WriteTargetInvalid, WidgetPaletteDiagnostics::writeTargetInvalid());
+    const auto revoke = [&initial]()
+    {
+        PaletteConditions latest = initial;
+        latest.m_authorization.reset();
+        latest.m_invalidation = PaletteInvalidation::AuthorizationRevoked;
+        return latest;
+    };
+    checkDenied(applyPalette(selectionSnapshot(), SELECTION, initial, revoke),
+                WidgetPaletteDiagnostics::authorizationRevoked());
+}
+
+void checkAuthorizationChanges(QApplication &app, const Observer &observer)
+{
+    const Mapping pair{SELECTION.front(), SELECTION.back()};
+    const PaletteConditions initial = allowed(app);
+    const auto activeOnly = [&app]()
+    {
+        PaletteConditions latest = allowed(app);
+        latest.m_authorization->m_targets = {{QPalette::Active, QPalette::Highlight}};
+        return latest;
+    };
+    for (Qt::GlobalColor inactive : {Qt::gray, Qt::green})
+    {
+        QPalette input = lightPalette();
+        input.setColor(QPalette::Inactive, QPalette::Highlight, inactive);
+        QApplication::setPalette(input);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+        const int changes = observer.m_changes;
+        const PaletteApplicationResult result = applyPalette(selectionSnapshot(), pair, initial, activeOnly);
+        checkDenied(result, WidgetPaletteDiagnostics::targetNotAuthorized());
+        checkTarget(result.m_diagnostics.front(), pair.back());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+        CHECK(observer.m_changes == changes && QApplication::palette() == input);
+    }
+    QApplication::setPalette(lightPalette());
+    QPalette expected = QApplication::palette();
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    bool expanded = false;
+    const auto allGroups = [&activeOnly, &expanded]()
+    {
+        PaletteConditions latest = activeOnly();
+        latest.m_authorization->m_targets.emplace_back(QPalette::Inactive, QPalette::Highlight);
+        latest.m_authorization->m_targets.emplace_back(QPalette::Disabled, QPalette::Highlight);
+        expanded = true;
+        return latest;
+    };
+    const PaletteApplicationResult result = applyPalette(selectionSnapshot(), {pair.front()}, activeOnly(), allGroups);
+    CHECK(expanded);
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
+    CHECK(result.m_submitted == expected && QApplication::palette() == expected);
+    CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
+    const PaletteMappingEntry &entry = result.m_targets.front().m_mapping;
+    CHECK(entry.m_source == ACCENT && entry.m_group == QPalette::Active && entry.m_role == QPalette::Highlight);
 }
 
 void checkRequestSnapshot(QApplication &app)
@@ -830,6 +908,7 @@ int main(int argc, char **argv)
                 WidgetPaletteDiagnostics::guiThreadRequired());
     CHECK(!rechecked);
     checkRecheck(app);
+    checkInvalidation(app);
     checkSelection(app);
     checkInvalidMapping(app);
     checkEqualSources(app);
@@ -841,6 +920,7 @@ int main(int argc, char **argv)
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
     CHECK(observer.m_changes == changes && QApplication::palette() == before);
     checkGradient(app, observer);
+    checkAuthorizationChanges(app, observer);
     checkRequestSnapshot(app);
     checkSolidFill(app);
     checkReadback(app);

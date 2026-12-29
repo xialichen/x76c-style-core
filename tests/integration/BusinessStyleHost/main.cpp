@@ -664,6 +664,105 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
     CHECK(preview == previewExpected && dark == original);
 }
 
+void verifyRequestChoice(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    const Inputs inputs;
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    ThemeContext main(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber subscriber;
+    const ThemeSubscription subscription = subscriber.subscribe(main);
+    const ThemeSubmissionResult commit = main.submit(ThemeState(purple, EffectiveAppearance::Light));
+    CHECK(commit.status() == ThemeSubmissionResult::Status::Changed && commit.confirmedRevision() == 1);
+
+    struct Request final
+    {
+        ThemeContext &m_source;
+        PaletteMappingEntry m_entry;
+    };
+
+    const Request original{main, {ACCENT, QPalette::Active, QPalette::Highlight}};
+    const Request alternative{main, {ACCENT, QPalette::Inactive, QPalette::Highlight}};
+    const Request *selected = &original;
+    const auto conditions = [&app, &selected](const Request &request)
+    {
+        PaletteConditions current = authorizeHighlight(app);
+        current.m_authorization->m_targets.emplace_back(QPalette::Inactive, QPalette::Highlight);
+        if (selected != &request)
+        {
+            current.m_invalidation = PaletteInvalidation::RequestReplaced;
+        }
+        return current;
+    };
+    const auto checkRejected = [](const PaletteApplicationResult &result, const DiagnosticId &reason)
+    {
+        CHECK(result.m_status == PaletteApplicationResult::Status::Rejected && !result.wrotePalette());
+        CHECK(result.m_targets.empty() && result.m_diagnostics.size() == 1);
+        CHECK(result.m_diagnostics.front().id() == reason);
+        CHECK(result.m_diagnostics.front().severity() == DiagnosticSeverity::Error);
+    };
+    installBusinessAppearance(window);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const Appearance before(window);
+    const BusinessStyle &style = dynamic_cast<BusinessStyle &>(*before.m_style);
+    const int polishes = style.m_polishes;
+    const auto applyOriginal = [&original, &conditions](const auto &recheck)
+    { return applyPalette(original.m_source.state().snapshot(), {original.m_entry}, conditions(original), recheck); };
+    // PAL-59：只撤销本次授权，原映射及来源版本未变。
+    const auto revoke = [&conditions, &original]()
+    {
+        PaletteConditions latest = conditions(original);
+        latest.m_authorization.reset();
+        latest.m_invalidation = PaletteInvalidation::AuthorizationRevoked;
+        return latest;
+    };
+    checkRejected(applyOriginal(revoke), WidgetPaletteDiagnostics::authorizationRevoked());
+    CHECK(main.revision() == 1 && style.m_polishes == polishes);
+    before.checkUnchanged(window);
+    // PAL-65：预检后只换映射，来源、版本、授权均未变化。
+    const auto replace = [&original, &selected, &alternative, &conditions]()
+    {
+        selected = &alternative;
+        return conditions(original);
+    };
+    checkRejected(applyOriginal(replace), WidgetPaletteDiagnostics::requestReplaced());
+    CHECK(selected == &alternative && style.m_polishes == polishes);
+    before.checkUnchanged(window);
+    CHECK(main.revision() == 1 && ThemeChangeSet::compare(main.state().snapshot(), purple).isEmpty());
+    subscriber.checkPublished(purple);
+
+    // 同一应用目标：版本 0 的预览先完成，版本 1 的主界面请求迟到，不能覆盖宿主的选择。
+    ThemeContext preview(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber previewSubscriber;
+    const ThemeSubscription previewSubscription = previewSubscriber.subscribe(preview);
+    const Request chosen{preview, original.m_entry};
+    QPalette input = before.m_palette;
+    input.setColor(QPalette::Active, QPalette::Highlight, Qt::green);
+    QApplication::setPalette(input);
+    selected = &original;
+    std::optional<PaletteApplicationResult> winner;
+    const auto choosePreview = [&selected, &chosen, &conditions, &winner, &original]()
+    {
+        selected = &chosen;
+        winner = applyPalette(chosen.m_source.state().snapshot(),
+                              {chosen.m_entry},
+                              conditions(chosen),
+                              [&conditions, &chosen]() { return conditions(chosen); });
+        return conditions(original);
+    };
+    checkRejected(applyOriginal(choosePreview), WidgetPaletteDiagnostics::requestReplaced());
+    CHECK(winner && winner->m_status == PaletteApplicationResult::Status::Applied && winner->wrotePalette());
+    CHECK(winner->m_submitted == before.m_palette && QApplication::palette() == before.m_palette);
+    CHECK(main.revision() == 1 && ThemeChangeSet::compare(main.state().snapshot(), purple).isEmpty());
+    CHECK(preview.revision() == 0 && ThemeChangeSet::compare(preview.state().snapshot(), blue).isEmpty());
+    subscriber.checkPublished(purple);
+    previewSubscriber.checkInitialOnly();
+}
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -748,4 +847,5 @@ int main(int argc, char **argv)
     verifyApplication(application, window);
     verifySelectionPair(application, window);
     verifyPreview(application, window);
+    verifyRequestChoice(application, window);
 }
