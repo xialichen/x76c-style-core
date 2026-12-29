@@ -20,3 +20,4 @@ endif()
 
 enable_testing()
 add_test(NAME ${testName} COMMAND ThemeRuntimeHost)
+set_tests_properties(${testName} PROPERTIES TIMEOUT 60)

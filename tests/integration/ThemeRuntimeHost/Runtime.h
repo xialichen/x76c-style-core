@@ -9,5 +9,7 @@ namespace runtime
 void run(const x76c::style::ThemeSnapshot &blue,
          const x76c::style::ThemeSnapshot &green,
          x76c::style::EffectiveAppearance appearance);
+/** @brief 用两份单色就绪快照核对预览订阅的跨线程交付与取消。 */
+void verifySlowCancellation(const x76c::style::ThemeSnapshot &blue, const x76c::style::ThemeSnapshot &green);
 } // namespace runtime
 #endif

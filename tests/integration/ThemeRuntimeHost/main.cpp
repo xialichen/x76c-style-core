@@ -6,17 +6,27 @@
 
 #include <atomic>
 #include <utility>
+#include <vector>
 
 namespace
 {
 using namespace x76c::style;
 std::atomic<int> parseCalls{0};
 
-std::pair<ThemeSnapshot, ThemeSnapshot> prepareColors()
+ThemeSnapshot prepare(std::vector<ThemeDefinition::Entry> entries, const TypeRegistry &registry = {})
+{
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(std::move(entries), {}, registry);
+    if (!result.succeeded() || !result.snapshot())
+    {
+        qFatal("Color preparation failed");
+    }
+    return result.snapshot().value();
+}
+
+std::pair<ThemeSnapshot, ThemeSnapshot> prepareColors(const TypeId &color)
 {
     const Result<TypeId> elevation = TypeId::create(QStringLiteral("host.panel"), QStringLiteral("Elevation"));
-    const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
-    if (!elevation.hasValue() || !color.hasValue())
+    if (!elevation.hasValue())
     {
         qFatal("Invalid design type identifier");
     }
@@ -34,29 +44,32 @@ std::pair<ThemeSnapshot, ThemeSnapshot> prepareColors()
         qFatal("Elevation registration failed");
     }
     const TypeRegistry registry = builder.build();
-    const auto prepare = [&registry, &color, &elevation](const QString &accent)
+    const auto preparePanel = [&registry, &color, &elevation](const QString &accent)
     {
-        const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
-            {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(accent, color.value())},
-             {X76C_TOKEN_ID("panel.elevation"), TokenDefinition::literal(3, elevation.value())}},
-            {},
-            registry);
-        if (!result.succeeded() || !result.snapshot())
-        {
-            qFatal("Color preparation failed");
-        }
-        return result.snapshot().value();
+        return prepare({{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(accent, color)},
+                        {X76C_TOKEN_ID("panel.elevation"), TokenDefinition::literal(3, elevation.value())}},
+                       registry);
     };
-    return {prepare(QStringLiteral("#0000ff")), prepare(QStringLiteral("#00ff00"))};
+    return {preparePanel(QStringLiteral("#0000ff")), preparePanel(QStringLiteral("#00ff00"))};
 }
 } // namespace
 
 int main(int argc, char **argv)
 {
     QCoreApplication application(argc, argv);
-    const std::pair<x76c::style::ThemeSnapshot, x76c::style::ThemeSnapshot> colors = prepareColors();
+    const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    if (!color.hasValue())
+    {
+        qFatal("Invalid color identifier");
+    }
+    const std::pair<ThemeSnapshot, ThemeSnapshot> colors = prepareColors(color.value());
+    const ThemeSnapshot blue =
+        prepare({{X76C_TOKEN_ID("accent"), TokenDefinition::literal(QStringLiteral("#0000ff"), color.value())}});
+    const ThemeSnapshot green =
+        prepare({{X76C_TOKEN_ID("accent"), TokenDefinition::literal(QStringLiteral("#00ff00"), color.value())}});
     const int prepared = parseCalls.load();
     runtime::run(colors.first, colors.second, x76c::style::EffectiveAppearance::Light);
+    runtime::verifySlowCancellation(blue, green);
     if (prepared <= 0 || parseCalls.load() != prepared)
     {
         qFatal("Expected parsing only during preparation");
