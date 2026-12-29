@@ -162,9 +162,9 @@ inline void checkAccentChange(const ThemeStateChangePtr &change,
 inline void checkChange(const ThemeStateChangePtr &change, const ThemeState &state, quint64 revision)
 {
     CHECK(revision >= 11 && revision <= 13);
-    constexpr ChangeKind EXPECTED[] = {
+    constexpr ChangeKind expected[] = {
         ChangeKind::ColorOnly, ChangeKind::AppearanceOnly, ChangeKind::ColorAndAppearance};
-    checkAccentChange(change, state, revision, EXPECTED[revision - 11]);
+    checkAccentChange(change, state, revision, expected[revision - 11]);
 }
 
 struct Handover final

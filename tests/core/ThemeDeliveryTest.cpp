@@ -78,8 +78,8 @@ void slowReceiverDoesNotHoldBackAnotherSubscription()
     DeliveryThread fastThread;
     DeliveryThread slowThread;
     fastThread.resume();
-    const ThemeSubscription one = fast.subscribe(preview.m_context, fastThread.receiver());
-    const ThemeSubscription two = slow.subscribe(preview.m_context, slowThread.receiver());
+    const ThemeSubscription fastSubscription = fast.subscribe(preview.m_context, fastThread.receiver());
+    const ThemeSubscription slowSubscription = slow.subscribe(preview.m_context, slowThread.receiver());
     preview.submit(preview.m_green, 11);
     preview.submit(preview.m_dark, 12);
     fastThread.drain();
