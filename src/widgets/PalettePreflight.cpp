@@ -203,9 +203,14 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     try
     {
         const std::optional<QString> reason = conditions.m_readbackLimit({entry.m_group, entry.m_role});
-        if (!reason || !reason->isEmpty())
+        if (!reason)
         {
-            return reason;
+            return std::nullopt;
+        }
+        if (!reason->isEmpty())
+        {
+            // 宿主允许返回 fromRawData 视图，结果不能借用回调的存储。
+            return QString(reason->constData(), reason->size());
         }
     }
     catch (...)
