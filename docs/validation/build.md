@@ -505,6 +505,17 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 
 另验证原生载荷复制抛出异常时仍能查询实际类型。
 
+## 快照按预期类型读取的独立验收
+
+[#53](https://github.com/xialichen/x76c-style-core/issues/53) 沿用[快照标识枚举的独立验收](#快照标识枚举的独立验收)中的 `X76CThemeSnapshotTest` 构建命令和 `ThemeSnapshot.TokenIds` 测试入口。通过 `lookupNative<T>()` 和 `lookupDesign()` 对照[按预期类型读取](scenarios.md#按预期类型读取)：
+
+- SNAP-25～29：原生整数匹配，整数、浮点数和字符串不互转，整数不能当作尺寸。
+- SNAP-30～32：尺寸和自定义等级不能按原生数字取出，按正确身份能读取；尺寸不能当作时长，内置颜色可跨注册表读取。
+- SNAP-37、38：零尺寸、透明红和空字符串匹配；未定义项和不可用材质均为缺值。
+- SNAP-40：交换尺寸和时长查询的先后顺序，结果不变，查询不输出 Qt 日志。
+
+另验仅可复制的原生值只在匹配时复制一次，复制异常原样传播。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。
