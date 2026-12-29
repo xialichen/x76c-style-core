@@ -497,6 +497,8 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 **连带影响与隔离**：若业务样式必然调整正文，在预检与写前复核的 `m_effects` 中列出具体目标，例如 `{{{QPalette::Active, QPalette::WindowText}, false}}`。未接受返回 `EffectNotAccepted`；明确接受后改为 `true`，`ExpectedEffect` 只表示预期，不授权主动改正文。要求字体或指定的映射外画刷严格不变时，用 `m_preserveFont` 或 `m_preserveBrushes`，宿主须在两个时点分别用 `m_canPreserveFont`、`m_canPreserveBrushes` 确认当前能力；不能保证或与必然影响冲突则拒绝，不先写再恢复。
 
+预检和写入前复核时，用 `m_fontEffect` 声明预见的必然字体变化。`PaletteFontEffect::NotAccepted` 拒绝执行，`Accepted` 只接受连带影响，不允许主动设置字体，也不能与字体隔离要求并存。缺省 `NotExpected` 不是不变保证。
+
 写后查看 `m_impacts` 的前后画刷和来源。`m_submitted` 和写后记录独立保留纹理像素，与应用画刷比较时应检查像素和变换，不能依赖缓存标识或直接比较整份 `QPalette`。复核返回的 `m_evidence` 可同步提供本次 `PaletteEvidence`：只有样式处理记录能确认最终差异时才填 `m_styleChanges`；仅有事件、预期或色差时保留 `Unknown`。`m_adapterWrites`、`m_adapterWroteFont` 仅用于审计确认的适配层主动操作，不含业务自行设置。每项的 `m_unauthorizedWrite` 与 `m_origin` 分别记录主动越权和终态差异来源。两者可同时有证据，即使终态没有色差也保留越权记录。越权或隔离失败为 `ConstraintViolated`，优先于 `Unconfirmed`，仍可查 `m_targets`。字体无法可靠比较时填 `m_fontReadbackLimit` 原因，结果 `m_fontChanged` 为空；未要求字体隔离时仅警告，要求隔离时无法确认。证据回调抛异常不会抹去目标回读，也不报完整成功。
 
 宿主在预检后更换样式或配色，不等于撤销或授予权限。复核仍通过时，以新环境中的实际画刷判断是否需要写入。若上次映射了 `Highlight` 和 `Text`，这次只想改选区，应发起仅映射 `Highlight` 的新请求并重新授权；正文保留当前画刷，不恢复历史颜色。只缩小授权而保留原映射会导致整组拒绝。
