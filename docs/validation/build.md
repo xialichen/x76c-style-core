@@ -782,9 +782,23 @@ cmake --build "$consumer/build" --config Release --target PalettePreviewHost
 
 Windows 运行时将 Qt 的 `bin` 加入 `PATH`，消费动态安装包时再加入迁移前缀的 `bin`。
 
+### Widgets 换色预检
+
+[#90](https://github.com/xialichen/x76c-style-core/issues/90) 的[公开接口测试](../../tests/widgets/PalettePreflightTest.cpp)使用包含 Widgets 的 `QT_PREFIX` 和匹配的平台插件。从仓库根目录执行：
+
+```sh
+cmake -S . -B build/preflight -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+    -DX76C_STYLECORE_BUILD_WIDGETS=ON -DX76C_STYLECORE_BUILD_TESTS=ON
+cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
+(cd build/preflight && ctest -C Debug -V -R '^Widgets\.PalettePreflight$')
+```
+
+- 核对 GUI 线程、应用实例、请求有效性、应用调色板授权和具体目标；PAL-58、75、76 区分预览、未授权与同色异源冲突。检查三项映射、同源去重及失败诊断，PAL-54 同时要求保留渐变时整组拒绝。另查局部范围、隔离、额外写入要求及连带影响。先用真实设置校验窗口观察点，再核对预检期间没有调色板事件或外观变化。
+- 用新目录、同一 Qt 套件分别验证默认配置与显式开启 Widgets。以 Qt 5 为例，同时指定 `-DQT_DEFAULT_MAJOR_VERSION=5 -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Widgets=ON`，默认应可配置且无 Widgets 目标，显式开启应配置失败；Qt 6 对应改为 `6` 和 `Qt6Widgets`。移除禁用项，以下源码宿主默认关闭库测试，仍应使用同一主版本。静态检查另传 `-DX76C_STYLECORE_BUILD_SHARED=OFF`。
+
 ### 独立业务样式宿主
 
-[#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 是路径 B 的无换色请求对照。宿主自行链接 Qt Widgets 和 `X76C::StyleCore`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
+[#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 是路径 B 的无换色请求对照。源码宿主显式启用适配层，仅链接 `X76C::StyleWidgets`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
 
 ```sh
 cmake -S tests/integration/BusinessStyleHost -B build/business -DCMAKE_CXX_STANDARD=17 \
@@ -793,7 +807,7 @@ cmake --build build/business --config Debug --target BusinessStyleHost
 (cd build/business && ctest -C Debug -V -R '^BusinessStyle\.SourceHost$')
 ```
 
-消费核心安装包时，单独复制宿主并换用空构建目录，加 `-DBUSINESS_STYLE_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"`，运行 `BusinessStyle.InstalledHost`。后续接入 Widgets 适配层后须复跑无请求分支；当前检查不代替适配层隔离和控件绘制验收。
+消费核心安装包时，单独复制宿主并换用空构建目录，加 `-DBUSINESS_STYLE_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"`，运行 `BusinessStyle.InstalledHost`。该入口仍自行链接 Qt Widgets 与核心，仅运行无请求对照。源码入口另在 `verifyPreflight` 中检查预检通过和拒绝，核对版本、订阅、业务样式、字体和配色不变。可将下方断点换为 `verifyPreflight` 复核没有临时设置调用；不代替实际写入和控件绘制验收。
 
 - PAL-98、PREP-21、DIFF-41：先核对宿主主动设置样式、字体和调色板的记录，另记业务窗口事件和完整外观。蓝色生效期间，缺失引用的草稿准备失败，紫色用户层准备成功。查询、枚举和比较只得到 `accent` 修改；输入、类型身份、状态、版本、通知及外观不变。检查自定义解析计数和缓存项，宿主另行投递更新、布局请求并确认已接收。这类窗口事件只记录，不用来归因；主题是否主动请求刷新按下方调用栈复核。
 - PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。

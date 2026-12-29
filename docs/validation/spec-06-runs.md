@@ -12,6 +12,8 @@
 
 - **#89 · 路径 B1～B2**：`BusinessStyleHost` 从源码接入核心，Widgets 由业务宿主自行引入。四套完整 Qt 环境的 Debug、Release 均通过；Windows 使用原生平台插件，Linux 使用 WSLg 的 X11 会话。此处验收未请求换色时的外观隔离，不替代后续控件绘制检查。
 
+- **#90 · Widgets 预检**：四套完整 Qt 套件的 Debug、Release 运行独立源码宿主及启用 Widgets 的测试，复跑 #89 的无请求分支。另验匹配主版本且关闭测试时仍可启用后端；不含 Widgets 的套件显式请求后端时，配置失败。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -21,3 +23,4 @@
 | [#87](https://github.com/xialichen/x76c-style-core/issues/87) 整项替换目标画刷，保留未映射的渐变与纹理 | 61 | 60 | 通过 | 19 |
 | [#88](https://github.com/xialichen/x76c-style-core/issues/88) 在没有 Widgets 开发组件的宿主中独立预览 | 61 | 60 | 通过 | 19 |
 | [#89](https://github.com/xialichen/x76c-style-core/issues/89) 保留业务样式，确认准备、比较和提交不自动换色 | 61 | 60 | 通过 | 19 |
+| [#90](https://github.com/xialichen/x76c-style-core/issues/90) 启用可选 Widgets 组件，在写入前检查整组换色请求 | 61 | 60 | 通过 | 19 |
