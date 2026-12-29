@@ -69,13 +69,14 @@ public:
      *  快照等值且外观相同时保留原状态及版本；否则成功时采用整个候选状态并增版一次。
      *  从比较到同步发布结束，对本上下文重入即返回 ReentrantSubmission，即使候选与当前状态相同。
      *  被拒绝的请求不确认版本、不自动重试。可向同线程空闲的其他上下文提交。
-     *  比较器异常报告为内部失败。
+     *  比较器异常报告为内部失败。提交生效后，消费者另报的应用失败不改变本次结果或回滚状态。
      *  失败不改变状态或版本，不发出通知。调用方须保证上下文存活至返回，槽不得抛出异常。
      */
     [[nodiscard]] ThemeSubmissionResult submit(ThemeState candidate);
 
     /** @brief 在上下文所属线程建立独立订阅，回调在 receiver 所属线程执行。
      *  initial 取得建立时的完整状态和版本，不产生变更；changed 接收此后逐次真实变化。
+     *  已提交但尚未发布或正在同步发布的变化只计入初始状态，不重放。不同订阅间不保证回调顺序。
      *  initial 可能在本调用返回前进入，也可能排队交付；不要假定回调时已取得返回句柄。
      *  两个回调都须有效且不抛出异常。建立期间须保证双方存活，跨线程接收须能处理排队调用。
      *  保留返回句柄以维持订阅。任一端销毁即失效；已进入的回调所需资源须保持至其退出。
@@ -86,6 +87,9 @@ public:
                                               std::function<void(ThemeStateChangePtr)> changed);
 
 private:
+    friend class ThemeTransaction;
+    ThemeSubmissionResult commit(const ThemeState &previous, const ThemeState &candidate, ThemeStateChangePtr &change);
+
     struct Lifetime
     {
     };

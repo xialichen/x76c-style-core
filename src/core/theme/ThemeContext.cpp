@@ -1,8 +1,9 @@
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 
+#include "ThemeTransaction.h"
+
 #include <QMetaType>
-#include <QScopedValueRollback>
 
 #include <atomic>
 #include <limits>
@@ -105,17 +106,20 @@ ThemeContext::ThemeContext(const ThemeState &initialState) : m_state(initialStat
 
 ThemeSubmissionResult ThemeContext::submit(const ThemeState candidate)
 {
+    return ThemeTransaction::submit(*this, candidate, []() noexcept {});
+}
+
+ThemeSubmissionResult ThemeContext::commit(const ThemeState &previous,
+                                           const ThemeState &candidate,
+                                           ThemeStateChangePtr &change)
+{
     using Status = ThemeSubmissionResult::Status;
     using Failure = ThemeSubmissionResult::Failure;
     if (m_submitting)
     {
         return Failure::ReentrantSubmission;
     }
-    const QScopedValueRollback<bool> guard(m_submitting, true);
-
-    // 固定两端直至同步发布结束，避免替换状态时释放旧设计值并进入外部代码。
-    const ThemeState previous = m_state;
-    ThemeStateChangePtr change;
+    m_submitting = true;
     try
     {
         ThemeChangeSet changes = ThemeChangeSet::compare(previous.snapshot(), candidate.snapshot());
@@ -138,7 +142,6 @@ ThemeSubmissionResult ThemeContext::submit(const ThemeState candidate)
     // 提交后不再捕获发布端异常，不能把已生效的变化报告成失败。
     m_state = candidate;
     ++m_revision;
-    Q_EMIT sig_stateChanged(change);
     return {Status::Changed, m_revision};
 }
 } // namespace x76c::style
