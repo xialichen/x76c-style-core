@@ -6,6 +6,10 @@
 #include <QBrush>
 #include <QColor>
 
+#include <type_traits>
+#include <utility>
+#include <vector>
+
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -19,6 +23,31 @@ namespace
 {
 using namespace x76c::style;
 using namespace x76c::style::tests::samples;
+
+// 空花括号不能把缺失的组或角色静默初始化为枚举值 0。
+template <typename Entry, typename = void> constexpr bool ACCEPTS_EMPTY_GROUP = false;
+template <typename Entry>
+constexpr bool ACCEPTS_EMPTY_GROUP<Entry, std::void_t<decltype(Entry(ACCENT, {}, QPalette::Highlight))>> = true;
+
+template <typename Entry, typename = void> constexpr bool ACCEPTS_EMPTY_ROLE = false;
+template <typename Entry>
+constexpr bool ACCEPTS_EMPTY_ROLE<Entry, std::void_t<decltype(Entry(ACCENT, QPalette::Active, {}))>> = true;
+
+static_assert(!ACCEPTS_EMPTY_GROUP<PaletteMappingEntry>);
+static_assert(!ACCEPTS_EMPTY_ROLE<PaletteMappingEntry>);
+static_assert(!std::is_default_constructible_v<PaletteMappingEntry>);
+static_assert(!std::is_constructible_v<PaletteMappingEntry, TokenId, QPalette::ColorRole>);
+static_assert(!std::is_constructible_v<PaletteMappingEntry, TokenId, QPalette::ColorGroup>);
+static_assert(
+    !std::is_constructible_v<PaletteMappingEntry, TokenId, std::vector<QPalette::ColorGroup>, QPalette::ColorRole>);
+
+template <typename... Args>
+auto canGenerate(int) -> decltype(generatePalette(std::declval<Args>()...), std::true_type{});
+template <typename... Args> std::false_type canGenerate(...);
+
+static_assert(!decltype(canGenerate<ThemeSnapshot, QPalette>(0))::value);
+static_assert(!decltype(canGenerate<std::vector<PaletteMappingEntry>, QPalette>(0))::value);
+static_assert(!std::is_default_constructible_v<ThemeSnapshot>);
 
 ThemeSnapshot forest()
 {
@@ -98,6 +127,40 @@ template <typename T> T argument(const Diagnostic &report, const QString &name)
     return *value->getIf<T>();
 }
 
+void previewSelectionAsAWhole()
+{
+    const ThemeSnapshot snapshot = forest();
+    const QPalette input = lightPalette();
+    const TokenId missing = X76C_TOKEN_ID("selection.foreground");
+    std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight},
+                                             {missing, QPalette::Active, QPalette::HighlightedText}};
+    for (const TokenId &source : {missing, RADIUS})
+    {
+        mapping.back().m_source = source;
+        for (int order = 0; order < 2; ++order)
+        {
+            const Result<QPalette> result = generatePalette(snapshot, mapping, input);
+            CHECK(!result.hasValue() && result.failureReason());
+            const Diagnostic &report = *result.failureReason();
+            CHECK(report.id() ==
+                  (source == missing ? PaletteDiagnostics::missingValue() : PaletteDiagnostics::typeMismatch()));
+            CHECK(argument<QString>(report, QStringLiteral("tokenId")) == source.toString());
+            CHECK(argument<qint64>(report, QStringLiteral("group")) == QPalette::Active);
+            CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::HighlightedText);
+            CHECK(input == lightPalette());
+            std::swap(mapping.front(), mapping.back());
+        }
+    }
+    mapping.back().m_source = X76C_TOKEN_ID("selection.text");
+    const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
+    QPalette expected = lightPalette();
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    expected.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
+    CHECK(preview.hasValue() && preview.value() == expected);
+    CHECK(input == lightPalette());
+    CHECK(ThemeChangeSet::compare(forest(), snapshot).isEmpty());
+}
+
 Diagnostic rejected(const TokenId &source, QPalette::ColorGroup group, QPalette::ColorRole role)
 {
     const ThemeSnapshot snapshot = forest();
@@ -144,6 +207,60 @@ void nativeTextIsNotParsedAsColor()
     CHECK(!report.arguments().find(QStringLiteral("actualLocalName")));
 }
 
+void explicitEmptyMappingPreservesInput()
+{
+    const ThemeSnapshot empty = ThemePreparation::prepareDeclarations({}).snapshot().value();
+    CHECK(empty.isEmpty());
+    QPalette input = lightPalette();
+    input.setCurrentColorGroup(QPalette::Inactive);
+    input.setBrush(QPalette::Disabled, QPalette::Button, QBrush(Qt::cyan, Qt::Dense3Pattern));
+    const QPalette original = input;
+    for (const ThemeSnapshot &snapshot : {forest(), empty})
+    {
+        const Result<QPalette> result = generatePalette(snapshot, std::vector<PaletteMappingEntry>{}, input);
+        CHECK(result.hasValue() && result.value() == original);
+        CHECK(result.value().currentColorGroup() == QPalette::Inactive);
+        CHECK(input == original && input.currentColorGroup() == QPalette::Inactive);
+    }
+}
+
+void rejectIncompleteTargetInBatch()
+{
+    const QPalette input = lightPalette();
+    const PaletteMappingEntry text(X76C_TOKEN_ID("selection.text"), QPalette::Active, QPalette::HighlightedText);
+    for (const PaletteMappingEntry &invalid : {PaletteMappingEntry(ACCENT, QPalette::Current, QPalette::Highlight),
+                                               PaletteMappingEntry(ACCENT, QPalette::NColorGroups, QPalette::Highlight),
+                                               PaletteMappingEntry(ACCENT, QPalette::Active, QPalette::NoRole)})
+    {
+        const Result<QPalette> result = generatePalette(forest(), {text, invalid}, input);
+        CHECK(!result.hasValue() && result.failureReason());
+        const Diagnostic &report = *result.failureReason();
+        CHECK(report.id() == PaletteDiagnostics::invalidTarget());
+        CHECK(argument<QString>(report, QStringLiteral("tokenId")) == ACCENT.toString());
+        CHECK(argument<qint64>(report, QStringLiteral("group")) == invalid.m_group);
+        CHECK(argument<qint64>(report, QStringLiteral("role")) == invalid.m_role);
+        CHECK(input == lightPalette());
+    }
+}
+
+void rejectConflictingSources()
+{
+    const QPalette input = lightPalette();
+    const std::vector<PaletteMappingEntry> mapping{
+        {ACCENT, QPalette::Active, QPalette::Highlight},
+        {X76C_TOKEN_ID("selection.text"), QPalette::Active, QPalette::Highlight}};
+    const Result<QPalette> result = generatePalette(forest(), mapping, input);
+    CHECK(!result.hasValue() && result.failureReason());
+    const Diagnostic &report = *result.failureReason();
+    CHECK(report.id().domain() == QStringLiteral("x76c.style.palette"));
+    CHECK(report.id().code() == QStringLiteral("SourceConflict"));
+    CHECK(argument<QString>(report, QStringLiteral("tokenId")) == QStringLiteral("accent"));
+    CHECK(argument<QString>(report, QStringLiteral("otherTokenId")) == QStringLiteral("selection.text"));
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == QPalette::Active);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::Highlight);
+    CHECK(input == lightPalette());
+}
+
 void rejectNonConcreteTargets()
 {
     for (const QPalette::ColorGroup group : {QPalette::Current, QPalette::All, QPalette::NColorGroups})
@@ -161,6 +278,7 @@ void rejectNonConcreteTargets()
 
 int main()
 {
+    previewSelectionAsAWhole();
     previewActiveHighlight();
     previewExplicitTextColor();
     reuseMappingWithDifferentInputs();
@@ -168,4 +286,7 @@ int main()
     dimensionIsNotAColor();
     nativeTextIsNotParsedAsColor();
     rejectNonConcreteTargets();
+    explicitEmptyMappingPreservesInput();
+    rejectIncompleteTargetInBatch();
+    rejectConflictingSources();
 }

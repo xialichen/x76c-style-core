@@ -11,3 +11,4 @@
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
+| [#84](https://github.com/xialichen/x76c-style-core/issues/84) 整组生成选区配色，区分空映射与不完整输入 | 61 | 60 | 通过 | 19 |
