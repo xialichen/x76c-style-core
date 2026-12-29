@@ -29,6 +29,18 @@ namespace WidgetPaletteDiagnostics
 /** @brief PaletteAuthorizationRequired：没有本次调色板授权。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId paletteAuthorizationRequired();
 
+/** @brief WriteTargetInvalid：原外观写入目标已失效。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId writeTargetInvalid();
+
+/** @brief RequestReplaced：宿主已改选另一请求。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId requestReplaced();
+
+/** @brief RequestExpired：本次换色请求已过期。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId requestExpired();
+
+/** @brief AuthorizationRevoked：宿主已撤销本次授权。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId authorizationRevoked();
+
 /** @brief ApplicationNotAuthorized：授权未覆盖当前应用实例。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId applicationNotAuthorized();
 
@@ -101,6 +113,15 @@ struct PaletteEffect final
     bool m_accepted = false; ///< 本次明确接受此影响，不扩大写入授权。
 };
 
+/** @brief 宿主明确判定的失效原因，对应同名无参数错误诊断。 */
+enum class PaletteInvalidation
+{
+    WriteTargetInvalid,  ///< 外观写入目标已失效，不是指个别映射项。
+    RequestReplaced,     ///< 宿主已改选另一请求，例如同一快照的另一映射。
+    RequestExpired,      ///< 请求已过期。
+    AuthorizationRevoked ///< 已撤销本次调色板授权。
+};
+
 /** @brief 由上层为本次检查提供的当前条件，不建立持续授权。 */
 struct PaletteConditions final
 {
@@ -111,7 +132,8 @@ struct PaletteConditions final
     std::optional<QString>
         m_requiredAdditionalWrite;        ///< 若环境要求主动改写映射外项目，提供其标识（例如 Font）；本适配层拒绝代写。
     std::vector<PaletteEffect> m_effects; ///< 由宿主根据业务样式等提供，不试写探测。
-    std::vector<PaletteTarget> m_preserveGradients; ///< 要求保留渐变结构的目标，不能同时映射为纯色。
+    std::vector<PaletteTarget> m_preserveGradients;                   ///< 要求保留渐变结构的目标，不能同时映射为纯色。
+    std::optional<PaletteInvalidation> m_invalidation = std::nullopt; ///< 若指定，优先于有效性确认和授权，整组拒绝。
 };
 
 /** @brief 在 QApplication 所在线程预检一次明确的应用换色请求。
@@ -123,6 +145,7 @@ struct PaletteConditions final
  * @param conditions 由调用方重新确认的本次条件；函数不持有应用指针或授权。
  * @return 映射错误沿用 PaletteDiagnostics。以下诊断域为 `x76c.style.widgets.palette`：
  * - ApplicationRequired、GuiThreadRequired：缺少 QApplication 或未在 GUI 线程。
+ * - 指定 m_invalidation 时返回与 PaletteInvalidation 枚举项同名的错误，无必备参数。
  * - PaletteAuthorizationRequired、ApplicationNotAuthorized、RequestNotCurrent：缺少本次调色板权限、
  *   权限与实际应用不符或未确认请求有效。
  * - ApplicationScopeOnly、IsolationUnavailable：不支持局部请求或无法保证严格隔离。

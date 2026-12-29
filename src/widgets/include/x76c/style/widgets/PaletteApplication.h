@@ -76,7 +76,9 @@ struct PaletteApplicationResult final
  * @param mapping 本次明确选定的完整映射。
  * @param conditions 用于整组预检的初始条件。
  * @param recheck 预检通过后同步调用，由宿主重新确认原请求、目标、权限、能力与隔离条件。
- * 回调为空或抛出异常均按 RequestNotCurrent 拒绝。
+ * 宿主按自己的选择判断原请求，不按上下文版本或到达顺序裁决。已知失效时填写 m_invalidation，
+ * 无法确认时不置 m_current。回调为空或抛出异常均按 RequestNotCurrent 拒绝。
+ * 最新授权须覆盖所有原映射目标（包括已满足项），扩大授权不增加目标。
  * @return 仅报告本次操作，影响提示不代表实际发生的连带变化。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT PaletteApplicationResult
