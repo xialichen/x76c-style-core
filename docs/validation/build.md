@@ -321,9 +321,9 @@ cmake --build build/core --config Debug --target X76CThemeCompositionTest
 ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Composition$' --output-on-failure
 ```
 
-对照 [DEF-06](scenarios.md#同一份输入中的重复定义) 和 [LAYER-01～11、14](scenarios.md#层的选择与顺序)，核对空输入、覆盖顺序、输入复用、未选层隔离和有效定义中的原始声明。契约必需项、引用求值和旧快照留待联验。
+对照 [DEF-06](scenarios.md#同一份输入中的重复定义) 和 [LAYER-01～11、14](scenarios.md#层的选择与顺序)，核对空输入、覆盖顺序、输入复用、未选层隔离和有效定义中的原始声明。引用求值和旧快照另见[快照比较验收](#快照比较的独立验收)。
 
-[施工工单 #28](https://github.com/xialichen/x76c-style-core/issues/28) 复用上述宿主和命令。对照 [DECL-01～08、10](scenarios.md#字面值覆盖与类型声明) 和 [DECL-11～13、19](scenarios.md#引用与专用合并)，通过 `compose()` 和 `composeDeclarations()` 检查整体替换后的原生值、显式声明、直接引用目标及未知类型的嵌套字段。另验 MERGE-01～04、C-06 的组合结果，包括拒绝仅含 Alpha 的颜色。策略选择见[主题层专用合并](#主题层专用合并的独立验收)；契约、引用跟随和快照差异留待联验。
+[施工工单 #28](https://github.com/xialichen/x76c-style-core/issues/28) 复用上述宿主和命令。对照 [DECL-01～08、10](scenarios.md#字面值覆盖与类型声明) 和 [DECL-11～13、19](scenarios.md#引用与专用合并)，通过 `compose()` 和 `composeDeclarations()` 检查整体替换后的原生值、显式声明、直接引用目标及未知类型的嵌套字段。另验 MERGE-01～04、C-06 的组合结果，包括拒绝仅含 Alpha 的颜色。策略选择见[主题层专用合并](#主题层专用合并的独立验收)；声明覆盖与引用跟随的差异见[快照比较验收](#快照比较的独立验收)。
 
 ## 局部字面输入的独立验收
 
@@ -561,6 +561,17 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
 - [#61](https://github.com/xialichen/x76c-style-core/issues/61) · [DIFF-07～10](scenarios.md#比较方向与差异归类)：读回三份快照的颜色、圆角和中间独有的边框，只比较首尾，核对仅圆角修改；另验等值更名及仅改变大小写均为一移除、一新增。
 - [DIFF-34](scenarios.md#变更集的内容)、[DIFF-37](scenarios.md#差异比较与变更集独立性)：分别重排 A、B 的声明，仍得原四条记录；在正向比较之间插入反向比较，每次都复查首次保留的变更集。
 
+[#63](https://github.com/xialichen/x76c-style-core/issues/63) 的 [ThemeChangeSet.Reference](../../tests/core/ReferenceChangeSetTest.cpp) 按[路径 A](../roadmap/first-milestone.md#a--独立处理主题数据) 步骤 1～4 使用内存定义、补丁和就绪快照，不创建应用对象或主题运行时。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CReferenceChangeSetTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Reference$' --output-on-failure
+```
+
+- [DIFF-06](scenarios.md#比较方向与差异归类)、[DIFF-21、29](scenarios.md#变更集的内容)：跨注册表的同色引用与字面值差异为空、枚举零项，与 A → B 非空对照；三级引用只改末项，三个标识各 `Modified` 一次。
+- [覆盖、引用与快照差异](scenarios.md#覆盖引用与快照差异)：逐步比较 S1～S5，区分恢复背景引用与移除唯一前景色，回读全部旧快照。联验 PATCH-13、15、29～30 和[五种等值修改](scenarios.md#等值修改后的跟随关系)，检查补丁结果、有效表达、首次空差异及后续跟随。只缩小必需项集合时背景仍可用。
+- [DECL-05～06](scenarios.md#字面值覆盖与类型声明)、[PATCH-31～33](scenarios.md#原始定义相等性与补丁结果)：对比有无尺寸契约时未声明类型的整数覆盖、尺寸改时长及整数改等值浮点数。
+
 [#60](https://github.com/xialichen/x76c-style-core/issues/60) 的 [ThemeChangeSet.Material](../../tests/core/MaterialChangeSetTest.cpp) 用独立注册表准备含示例材质和内置颜色的快照，联验 [TYPE-10、14、15](scenarios.md#类型注册与自定义类型) 的比较行为。
 
 ```sh
@@ -658,7 +669,7 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。检查包消费的编译、链接和运行路径不依赖仓库、原构建目录或迁移前的前缀。宿主不创建应用对象，不提交主题、不保存配置、不改变应用外观。
 
-对照 [PATCH-13、15](scenarios.md#补丁的目标与冲突)和[等值修改后的跟随关系](scenarios.md#等值修改后的跟随关系)，核对预览与用户层独立写入、同色新增与重复写入、固定背景与移除后恢复的引用。取消选择所有层后，基础主题仍为蓝色强调色和背景引用，两层各自保留编辑。这里只读原始定义和有效主题定义；引用求值、旧快照及空变更集留待 SPEC-03、04 联验。
+对照 [PATCH-13、15](scenarios.md#补丁的目标与冲突)和[等值修改后的跟随关系](scenarios.md#等值修改后的跟随关系)，核对预览与用户层独立写入、同色新增与重复写入、固定背景与移除后恢复的引用。取消选择所有层后，基础主题仍为蓝色强调色和背景引用，两层各自保留编辑。这里只读原始定义和有效主题定义；引用求值、旧快照及空变更集由 [ThemeChangeSet.Reference](#快照比较的独立验收) 联验。
 
 ### SPEC-02 独立宿主实测
 
