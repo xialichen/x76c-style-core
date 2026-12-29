@@ -200,6 +200,6 @@ namespace x76c::style::TokenDiagnostics {
 | 具名入口 | 诊断码 | 其他参数 |
 | --- | --- | --- |
 | `missingValue()` | `MissingValue` | 无。只表示快照中没有可用值，不说明原始定义是否存在。 |
-| `typeMismatch()` | `TypeMismatch` | 设计值必含 `actualNamespace`、`actualLocalName`。原生值改为必含 `actualNativeType`，值为 `int`（原生 `int`）或 `other`（其他存储类型）。 |
+| `typeMismatch()` | `TypeMismatch` | 设计值必含 `actualNamespace`、`actualLocalName`。原生值改为必含 `actualNativeType`，值为 `int`、`double` 或 `other`（其他原生存储类型）。 |
 
-要求按设计类型身份核对。即使两个定义的命名空间和局部名称完全相同，也可能因身份不同而拒绝。判断检查结论用 `satisfied()`，定位问题用诊断标识和参数，不依赖数量、排列或英文说明。需要进一步核对原生类型时，按同一份快照的 `storageType()` 查询。
+要求按设计类型身份核对。即使两个定义的命名空间和局部名称完全相同，也可能因身份不同而拒绝。判断检查结论用 `satisfied()`，定位问题用诊断标识和参数，不依赖数量、排列或英文说明。按完整标识调用 `ConsumerCheck::actualNativeType()` 可取得错型原生值精确的 `std::type_index`，包括分类为 `other` 的第三方类型。此查询不再需要快照，使用该身份时须保持类型实现有效。独立诊断不持有原生值和类型身份。
