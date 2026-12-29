@@ -12,7 +12,10 @@ namespace x76c::style
 {
 class ThemeSnapshot;
 
-/** @brief 独立只读的主题变更集。仅保留变化标识和类别，不持有快照、值或类型实现。 */
+/** @brief 独立只读的主题变更集。仅保留变化标识和类别，不持有快照、值或类型实现。
+ *  安全交接后，多个线程可对同一份变更集并发判空、枚举和查询。
+ *  所有访问结束后，可在非创建线程释放最后一份变更集。
+ */
 class ThemeChangeSet final
 {
 public:

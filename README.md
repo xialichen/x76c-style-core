@@ -403,7 +403,7 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 安全交接后，多个线程可以同时正向或反向比较同一对快照。扩展作者须保证比较器支持[并发只读调用](docs/architecture/token-system.md#设计类型的线程安全契约)。
 
-变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
+变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。安全交接后，多个线程可同时对同一份变更集判空、枚举和查询。全部访问结束后，可在非创建线程释放最后一份变更集。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
 ## 提交一条诊断的参数
 
