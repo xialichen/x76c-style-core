@@ -1,7 +1,10 @@
 #include <x76c/style/PaletteMapping.h>
+#include <x76c/style/Result.h>
 #include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/TokenId.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
@@ -420,6 +423,82 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
     subscriber.checkInitialOnly();
 }
 
+void checkPair(QApplication &app,
+               BusinessWindow &window,
+               const ThemeSnapshot &forest,
+               const std::vector<PaletteMappingEntry> &mapping,
+               widgets::PaletteApplicationResult::Status status)
+{
+    using namespace x76c::style::widgets;
+    const auto authorize = [&app]()
+    {
+        PaletteConditions conditions;
+        conditions.m_current = true;
+        conditions.m_authorization = PaletteAuthorization{
+            &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+        return conditions;
+    };
+    const Appearance before(window);
+    BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
+    const int polishes = style.m_polishes;
+    QPalette expected = before.m_palette;
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    CHECK(checked(generatePalette(forest, mapping, before.m_palette)) == expected);
+    const PaletteApplicationResult result = applyPalette(forest, mapping, authorize(), authorize);
+    CHECK(result.m_status == status && result.m_targets.size() == mapping.size());
+    CHECK(QApplication::style() == before.m_style.data() && QApplication::font() == before.m_font);
+    CHECK(QApplication::palette() == expected);
+    for (const PaletteMappingEntry &entry : mapping)
+    {
+        const auto found = std::find_if(result.m_targets.begin(),
+                                        result.m_targets.end(),
+                                        [&entry](const PaletteObservation &target)
+                                        { return target.m_mapping.m_group == entry.m_group; });
+        CHECK(found != result.m_targets.end() && found->m_mapping.m_source == entry.m_source &&
+              found->m_mapping.m_role == entry.m_role);
+        CHECK(found->satisfied() && found->m_expected == expected.brush(entry.m_group, entry.m_role));
+        CHECK(found->m_actual == found->m_expected);
+    }
+    if (status == PaletteApplicationResult::Status::Applied)
+    {
+        CHECK(result.wrotePalette() && result.m_submitted == expected && style.m_polishes > polishes);
+    }
+    else
+    {
+        CHECK(!result.wrotePalette() && style.m_polishes == polishes);
+        before.checkUnchanged(window);
+    }
+}
+
+void verifySelectionPair(QApplication &app, BusinessWindow &window)
+{
+    using Status = widgets::PaletteApplicationResult::Status;
+    const TokenId inactive = X76C_TOKEN_ID("selection.inactive");
+    const ThemeSnapshot forest =
+        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(PURPLE, COLOR)},
+                                               {inactive, TokenDefinition::literal(QStringLiteral("#806090"), COLOR)}})
+            .snapshot()
+            .value();
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight},
+                                                   {inactive, QPalette::Inactive, QPalette::Highlight}};
+    installBusinessAppearance(window);
+    checkBusinessAppearance();
+    // PAL-81、85：两次终态相同，只有首次需要写入。
+    checkPair(app, window, forest, mapping, Status::Applied);
+    checkPair(app, window, forest, mapping, Status::AlreadySatisfied);
+    // PAL-68、69：先只改未映射项，再让其中一个目标不满足。
+    QPalette changed = QApplication::palette();
+    changed.setColor(QPalette::Disabled, QPalette::HighlightedText, Qt::magenta);
+    QApplication::setPalette(changed);
+    CHECK(QApplication::palette() == changed);
+    checkPair(app, window, forest, mapping, Status::AlreadySatisfied);
+    changed.setColor(QPalette::Inactive, QPalette::Highlight, Qt::blue);
+    QApplication::setPalette(changed);
+    CHECK(QApplication::palette() == changed);
+    checkPair(app, window, forest, mapping, Status::Applied);
+}
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -502,4 +581,5 @@ int main(int argc, char **argv)
     }
     verifyPreflight(application, window);
     verifyApplication(application, window);
+    verifySelectionPair(application, window);
 }

@@ -1,8 +1,11 @@
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/TokenId.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
@@ -20,6 +23,8 @@
 
 #include <QString>
 
+#include <algorithm>
+#include <cstddef>
 #include <future>
 #include <stdexcept>
 #include <type_traits>
@@ -439,6 +444,216 @@ void checkReadback(QApplication &app)
     }
     CHECK(found);
 }
+
+PaletteConditions allowSelection(QApplication &app)
+{
+    PaletteConditions conditions = allowed(app);
+    conditions.m_authorization->m_targets.emplace_back(QPalette::Disabled, QPalette::Highlight);
+    return conditions;
+}
+
+void checkApplied(QApplication &app,
+                  const ThemeSnapshot &snapshot,
+                  const Mapping &mapping,
+                  const QPalette &expected,
+                  std::size_t count)
+{
+    const QPalette input = QApplication::palette();
+    const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
+    CHECK(preview.hasValue() && preview.value() == expected);
+    const Result<Mapping> plan = preflightPalette(snapshot, mapping, allowSelection(app));
+    CHECK(plan.hasValue() && plan.value().size() == count && QApplication::palette() == input);
+    const PaletteApplicationResult result =
+        applyPalette(snapshot, mapping, allowSelection(app), [&app]() { return allowSelection(app); });
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
+    CHECK(result.m_submitted == expected && QApplication::palette() == expected);
+    CHECK(result.m_targets.size() == count);
+    for (const PaletteMappingEntry &entry : mapping)
+    {
+        const auto matches = [&entry](const PaletteMappingEntry &item)
+        { return item.m_source == entry.m_source && item.m_group == entry.m_group && item.m_role == entry.m_role; };
+        CHECK(std::count_if(plan.value().begin(), plan.value().end(), matches) == 1);
+        const auto found = std::find_if(result.m_targets.begin(),
+                                        result.m_targets.end(),
+                                        [&matches](const PaletteObservation &item) { return matches(item.m_mapping); });
+        CHECK(found != result.m_targets.end() && found->satisfied());
+        CHECK(found->m_expected == expected.brush(entry.m_group, entry.m_role) && found->m_actual == found->m_expected);
+    }
+}
+
+void checkMappingError(const Diagnostic &reason,
+                       const DiagnosticId &id,
+                       const PaletteMappingEntry &entry,
+                       const QString &detail)
+{
+    CHECK(reason.id() == id && reason.severity() == DiagnosticSeverity::Error);
+    checkTarget(reason, entry);
+    if (id == PaletteDiagnostics::sourceConflict())
+    {
+        CHECK(argument<QString>(reason, QStringLiteral("otherTokenId")) == detail);
+    }
+    if (id == PaletteDiagnostics::typeMismatch())
+    {
+        CHECK(argument<QString>(reason, QStringLiteral("expectedNamespace")) == QStringLiteral("x76c.style"));
+        CHECK(argument<QString>(reason, QStringLiteral("expectedLocalName")) == QStringLiteral("Color"));
+        CHECK(argument<QString>(reason, QStringLiteral("actualNamespace")) == QStringLiteral("x76c.style"));
+        CHECK(argument<QString>(reason, QStringLiteral("actualLocalName")) == detail);
+    }
+}
+
+void checkRefused(const Observer &observer,
+                  const ThemeSnapshot &snapshot,
+                  const Mapping &mapping,
+                  const PaletteConditions &conditions,
+                  const DiagnosticId &id,
+                  const PaletteMappingEntry &entry,
+                  const QString &detail = {})
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const int changes = observer.m_changes;
+    const QPalette input = QApplication::palette();
+    const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
+    if (id == WidgetPaletteDiagnostics::gradientNotPreservable())
+    {
+        CHECK(preview.hasValue() && input.brush(entry.m_group, entry.m_role).gradient());
+        CHECK(preview.value().brush(entry.m_group, entry.m_role).style() == Qt::SolidPattern);
+    }
+    else
+    {
+        CHECK(!preview.hasValue() && preview.failureReason());
+        checkMappingError(*preview.failureReason(), id, entry, detail);
+    }
+    checkMappingError(rejected(preflightPalette(snapshot, mapping, conditions), id), id, entry, detail);
+    bool rechecked = false;
+    const PaletteApplicationResult result = applyPalette(snapshot,
+                                                         mapping,
+                                                         conditions,
+                                                         [&conditions, &rechecked]()
+                                                         {
+                                                             rechecked = true;
+                                                             return conditions;
+                                                         });
+    CHECK(!rechecked);
+    checkDenied(result, id);
+    checkMappingError(result.m_diagnostics.front(), id, entry, detail);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(observer.m_changes == changes && QApplication::palette() == input);
+}
+
+void checkHighlightRanges(QApplication &app, const Observer &observer)
+{
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    QPalette input = lightPalette();
+    input.setBrush(QPalette::Active, QPalette::Window, blueGradient());
+    input.setBrush(QPalette::Active, QPalette::Button, tileBrush(Qt::green));
+    for (const HighlightCase &sample : highlightCases())
+    {
+        QApplication::setPalette(input);
+        QPalette expected = input;
+        expected.setColor(QPalette::Active, QPalette::Highlight, sample.m_active);
+        expected.setColor(QPalette::Inactive, QPalette::Highlight, sample.m_inactive);
+        expected.setColor(QPalette::Disabled, QPalette::Highlight, sample.m_disabled);
+        // 这组样例的目标色均与初始选区色不同。
+        const std::size_t count = 1U + (sample.m_inactive != Qt::gray) + (sample.m_disabled != Qt::darkGray);
+        checkApplied(app, snapshot, sample.m_mapping, expected, count);
+    }
+    QApplication::setPalette(input);
+    const PaletteConditions conditions = allowSelection(app);
+    for (const PaletteMappingEntry &invalid : {PaletteMappingEntry(ACCENT, QPalette::Current, QPalette::Highlight),
+                                               PaletteMappingEntry(ACCENT, QPalette::Active, QPalette::NoRole)})
+    {
+        checkRefused(observer, snapshot, {invalid}, conditions, PaletteDiagnostics::invalidTarget(), invalid);
+        checkRefused(
+            observer, snapshot, {SELECTION.front(), invalid}, conditions, PaletteDiagnostics::invalidTarget(), invalid);
+    }
+    for (const HighlightConflict &sample : highlightConflicts())
+    {
+        checkRefused(observer,
+                     sample.m_snapshot,
+                     sample.m_mapping,
+                     conditions,
+                     PaletteDiagnostics::sourceConflict(),
+                     sample.m_first,
+                     sample.m_other.toString());
+    }
+    const PaletteMappingEntry missing(BORDER, QPalette::Active, QPalette::Highlight);
+    checkRefused(observer, snapshotA(), {missing, missing}, conditions, PaletteDiagnostics::missingValue(), missing);
+    const PaletteMappingEntry dimension(RADIUS, QPalette::Active, QPalette::Highlight);
+    checkRefused(observer,
+                 snapshotA(),
+                 {dimension, dimension},
+                 conditions,
+                 PaletteDiagnostics::typeMismatch(),
+                 dimension,
+                 QStringLiteral("Dimension"));
+    const ThemeSnapshot empty = ThemePreparation::prepareDeclarations({}).snapshot().value();
+    for (const ThemeSnapshot &ready : {snapshot, empty})
+    {
+        const Result<QPalette> preview = generatePalette(ready, Mapping{}, input);
+        CHECK(preview.hasValue() && preview.value() == input);
+        const Result<Mapping> plan = preflightPalette(ready, {}, conditions);
+        CHECK(plan.hasValue() && plan.value().empty());
+        const PaletteApplicationResult result =
+            applyPalette(ready, {}, conditions, [&app]() { return allowSelection(app); });
+        CHECK(result.m_status == PaletteApplicationResult::Status::NoTargets && !result.wrotePalette());
+        CHECK(result.m_targets.empty() && QApplication::palette() == input);
+    }
+}
+
+void checkWholeSelection(QApplication &app, const Observer &observer)
+{
+    const TokenId background = X76C_TOKEN_ID("selection.background");
+    const TokenId foreground = X76C_TOKEN_ID("selection.foreground");
+    const Mapping selection{{background, QPalette::Active, QPalette::Highlight},
+                            {foreground, QPalette::Active, QPalette::HighlightedText},
+                            {INACTIVE_SELECTION, QPalette::Inactive, QPalette::Highlight}};
+    std::vector<ThemeDefinition::Entry> entries{{background, selectionColor(QStringLiteral("#800080"))},
+                                                {INACTIVE_SELECTION, selectionColor(QStringLiteral("#806090"))}};
+    const ThemeSnapshot missing = ThemePreparation::prepareDeclarations(entries).snapshot().value();
+    entries.push_back({foreground, selectionColor(QStringLiteral("#ffffff"))});
+    const ThemeSnapshot ready = ThemePreparation::prepareDeclarations(entries).snapshot().value();
+    QPalette input = texturedPalette();
+    input.setBrush(QPalette::Active, QPalette::Highlight, blueGradient());
+    QApplication::setPalette(input);
+    QPalette expected = input;
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    expected.setColor(QPalette::Active, QPalette::HighlightedText, Qt::white);
+    expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    checkApplied(app, ready, selection, expected, 3);
+
+    const auto rejectThenRetry =
+        [&app, &observer, &input, &ready, &selection, &expected](const ThemeSnapshot &snapshot,
+                                                                 const Mapping &mapping,
+                                                                 const DiagnosticId &id,
+                                                                 const PaletteMappingEntry &entry,
+                                                                 const QString &detail = {})
+    {
+        QApplication::setPalette(input);
+        checkRefused(observer, snapshot, mapping, allowSelection(app), id, entry, detail);
+        checkApplied(app, ready, selection, expected, 3);
+    };
+    rejectThenRetry(missing, selection, PaletteDiagnostics::missingValue(), selection[1]);
+    entries.back() = {foreground, TokenDefinition::literal(150, builtIn(QStringLiteral("Duration")))};
+    const ThemeSnapshot duration = ThemePreparation::prepareDeclarations(entries).snapshot().value();
+    rejectThenRetry(duration, selection, PaletteDiagnostics::typeMismatch(), selection[1], QStringLiteral("Duration"));
+    Mapping incomplete = selection;
+    incomplete[1].m_group = QPalette::Current;
+    rejectThenRetry(ready, incomplete, PaletteDiagnostics::invalidTarget(), incomplete[1]);
+    Mapping conflict = selection;
+    conflict.emplace_back(foreground, QPalette::Active, QPalette::Highlight);
+    rejectThenRetry(ready, conflict, PaletteDiagnostics::sourceConflict(), selection.front(), foreground.toString());
+    Mapping all = selection;
+    all.emplace_back(background, QPalette::Disabled, QPalette::Highlight);
+    all.emplace_back(background, QPalette::Inactive, QPalette::Highlight);
+    rejectThenRetry(ready, all, PaletteDiagnostics::sourceConflict(), all.back(), INACTIVE_SELECTION.toString());
+
+    QApplication::setPalette(input);
+    PaletteConditions preserve = allowSelection(app);
+    preserve.m_preserveGradients = {{QPalette::Active, QPalette::Highlight}};
+    checkRefused(
+        observer, ready, selection, preserve, WidgetPaletteDiagnostics::gradientNotPreservable(), selection.front());
+    checkApplied(app, ready, selection, expected, 3);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -489,4 +704,6 @@ int main(int argc, char **argv)
     checkRequestSnapshot(app);
     checkSolidFill(app);
     checkReadback(app);
+    checkHighlightRanges(app, observer);
+    checkWholeSelection(app, observer);
 }
