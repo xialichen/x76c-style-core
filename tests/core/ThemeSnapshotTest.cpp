@@ -205,6 +205,22 @@ void strictNativeLookup()
     CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupDesign(RADIUS, dimension.value())));
 }
 
+void lookupMarkersAsNativeValues()
+{
+    using Missing = ThemeSnapshot::Missing;
+    using TypeMismatch = ThemeSnapshot::TypeMismatch;
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{RADIUS, TokenDefinition::literal(Missing{})}, {ANIMATION, TokenDefinition::literal(TypeMismatch{})}});
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    CHECK(snapshot.lookupNative<Missing>(MATERIAL).index() == 0);
+    CHECK(snapshot.lookupNative<Missing>(ANIMATION).index() == 1);
+    CHECK(snapshot.lookupNative<Missing>(RADIUS).index() == 2);
+    CHECK(snapshot.lookupNative<TypeMismatch>(MATERIAL).index() == 0);
+    CHECK(snapshot.lookupNative<TypeMismatch>(RADIUS).index() == 1);
+    CHECK(snapshot.lookupNative<TypeMismatch>(ANIMATION).index() == 2);
+}
+
 void independentDesignLookups()
 {
     const ThemePreparationResult result =
@@ -420,6 +436,7 @@ int main()
     equalNumbersKeepDistinctDesignTypes();
     radiusNameDoesNotImplyDimension();
     strictNativeLookup();
+    lookupMarkersAsNativeValues();
     independentDesignLookups();
     zeroValuesAreAvailableAcrossRegistries();
     checkRadiusReference(TokenDefinition::literal(6, DIMENSION), DIMENSION);

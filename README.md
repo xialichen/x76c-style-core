@@ -280,7 +280,7 @@ if (result.succeeded())
 
 无需预设类型或提供强类型键，直接调用 `snapshot.actualType(id)`。返回 `std::optional<ThemeSnapshot::ActualType>`，其中 `ActualType` 是 `std::variant<std::type_index, TypeId>`：原生值报告存储类型，设计值报告含命名空间的完整类型标识。标识相同不保证设计类型身份相同。引用沿用目标的实际类型。未提供的可选项和不可用项都返回空，快照不区分缺值原因。见[实际值类型验收](docs/validation/build.md#快照中实际值类型的独立验收)。
 
-已知预期类型时，调用 `snapshot.lookupNative<T>(id)` 或 `snapshot.lookupDesign(id, expected)`（`expected` 是 `DesignType`）。两者分别返回 `ThemeSnapshot::LookupResult<T>` 和 `ThemeSnapshot::LookupResult<DesignValue>`，可用 `std::holds_alternative` 区分：
+已知预期类型时，调用 `snapshot.lookupNative<T>(id)` 或 `snapshot.lookupDesign(id, expected)`（`expected` 是 `DesignType`）。两者分别返回 `ThemeSnapshot::LookupResult<T>` 和 `ThemeSnapshot::LookupResult<DesignValue>`。若原生载荷 `T` 本身是 `ThemeSnapshot::Missing` 或 `ThemeSnapshot::TypeMismatch`，请用 `result.index()` 区分缺值（`0`）、类型不匹配（`1`）和匹配成功（`2`）。其他情况下可用 `std::holds_alternative` 区分：
 
 - `ThemeSnapshot::Missing`：没有可用值，包括未定义和类型不可用。
 - `ThemeSnapshot::TypeMismatch`：已有值，但原生存储类型不符或无法确认设计类型身份一致。查询不转换或重新解析。
