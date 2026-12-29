@@ -24,6 +24,7 @@ target_sources(X76CStyleCore PRIVATE
     theme/ThemeContext.cpp
     theme/ThemeDefinition.cpp
     theme/ThemePreparation.cpp
+    theme/ThemeStateReconciliation.cpp
     tokens/TokenId.cpp
     types/Color.cpp
     types/Dimension.cpp
