@@ -540,6 +540,13 @@ widgets::PaletteAuthorization authorizeSelectionPair(QApplication &app)
     return {&app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
 }
 
+QPalette expectedSelectionPair(QPalette palette)
+{
+    palette.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    return palette;
+}
+
 void checkPair(QApplication &app,
                BusinessWindow &window,
                const ThemeSnapshot &forest,
@@ -560,9 +567,7 @@ void checkPair(QApplication &app,
     const Appearance before(window);
     BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
     const int polishes = style.m_polishes;
-    QPalette expected = before.m_palette;
-    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
-    expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    const QPalette expected = expectedSelectionPair(before.m_palette);
     CHECK(checked(generatePalette(forest, mapping, before.m_palette)) == expected);
     const PaletteApplicationResult result = applyPalette(forest, mapping, authorize(), authorize);
     CHECK(result.m_status == status && result.m_targets.size() == mapping.size());
@@ -736,9 +741,7 @@ void verifySwitch(QApplication &app,
         const ThemeState state(ocean, next % 2 ? EffectiveAppearance::Light : EffectiveAppearance::Dark);
         CHECK(context.submit(state).confirmedRevision() == next);
     }
-    QPalette expected = original.m_palette;
-    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
-    expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    QPalette expected = expectedSelectionPair(original.m_palette);
     ThemeState candidate(forest, EffectiveAppearance::Light);
     SwitchObserver observer(context, candidate, expected);
     app.installEventFilter(&observer);
