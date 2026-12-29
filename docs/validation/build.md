@@ -623,6 +623,18 @@ cmake --build "$consumer/build" --target ThemeSnapshotHost
 - SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
 - DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本、通知、应用外观和业务副作用留给路径 B 与 #5、#6 联验。
 
+**DIFF-41 的资源访问复核**：材质回调计数只说明没有重新解析，不能证明没有文件或资源访问。另在 Linux x64 上把 `SNAPSHOT_HOST` 指向带符号的 Debug 版 `ThemeSnapshotHost`，以宿主 `main` 为起点，排除启动时动态链接器加载库的工作。以下检查不要求向库加入探针：
+
+```sh
+env -u DISPLAY -u WAYLAND_DISPLAY LC_ALL=C gdb -q -nx -batch \
+    -ex 'set debuginfod enabled off' -ex 'set auto-load python-scripts off' -ex start \
+    -ex 'catch syscall open openat openat2 read readv pread64 preadv preadv2' \
+    -ex 'rbreak ^QResource::' -ex 'rbreak ^QFile::open' -ex 'info breakpoints' \
+    -ex continue --args "$SNAPSHOT_HOST"
+```
+
+确认系统调用捕获点已建立，且 `QResource::data`、`QFile::open` 等断点已绑定。检查宿主完成三组对照并正常退出；若提前停下，用 `bt` 区分数据操作、扩展回调和宿主输出，不以 GDB 退出码代替观察结果。本次 Linux Qt 5.15.16 和 6.5.3 的 Debug 实测均未命中上述捕获点或断点。该结论限于两次宿主运行和所列入口，不代表任意第三方回调无副作用，也不代替路径 B。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。

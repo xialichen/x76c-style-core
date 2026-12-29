@@ -89,8 +89,8 @@ Report inspect(const ThemeSnapshot &before, const ThemeSnapshot &after)
         row.m_after = display(after, id, row.m_afterType);
         std::printf("%s | %s | %s | %s\n",
                     id.toByteArray().constData(),
-                    qPrintable(row.m_before),
-                    qPrintable(row.m_after),
+                    row.m_before.toUtf8().constData(),
+                    row.m_after.toUtf8().constData(),
                     label(report.m_changes.kind(id)));
     }
     return report;

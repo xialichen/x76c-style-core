@@ -250,7 +250,10 @@ void rejected(const ThemePreparationResult &result, const DiagnosticId &reason)
     {
         for (const Diagnostic &report : result.diagnostics())
         {
-            std::fprintf(stderr, "Expected %s; got %s\n", qPrintable(reason.code()), qPrintable(report.id().code()));
+            std::fprintf(stderr,
+                         "Expected %s; got %s\n",
+                         reason.code().toUtf8().constData(),
+                         report.id().code().toUtf8().constData());
         }
     }
     CHECK(found);
