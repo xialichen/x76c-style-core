@@ -77,7 +77,7 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 ### 示例 A 和 B
 
-普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，不开测试也能直接运行。两个目标均只链接公开入口。源码和迁移包的独立工程名、选项及测试名不变。
+普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，不开测试也能直接运行。两个目标均只链接公开入口。示例源码在 [examples/](../../examples/)；[独立消费测试](../../tests/integration/)直接编译同一份源码。迁移包验证时只复制对应的示例目录和测试工程，保留相对位置，不复制库源码。
 
 CMake 3.25+、Ninja Multi-Config，在根目录用完整开发预设复跑示例（不同 Qt 使用不同构建目录，Windows 设置相应的 Qt DLL 路径）：
 
@@ -623,19 +623,21 @@ cmake --build build/snapshot-source --target ThemeSnapshotHost
 (cd build/snapshot-source && ctest -V -R '^ThemeSnapshot\.SourceHost$')
 
 consumer=$(mktemp -d)
-cp -R tests/integration/ThemeSnapshotHost "$consumer/src"
-cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+mkdir -p "$consumer/tests/integration" "$consumer/examples"
+cp -R tests/integration/ThemeSnapshotHost "$consumer/tests/integration/"
+cp -R examples/ThemeSnapshotHost "$consumer/examples/"
+cmake -S "$consumer/tests/integration/ThemeSnapshotHost" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
     -DTHEME_SNAPSHOT_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
 cmake --build "$consumer/build" --target ThemeSnapshotHost
 (cd "$consumer/build" && ctest -V -R '^ThemeSnapshot\.InstalledHost$')
 ```
 
-[驱动](../../tests/integration/ThemeSnapshotHost/main.cpp) 按[路径 A](../roadmap/first-milestone.md#a--独立处理主题数据)准备输入，检查有序覆盖、等值固定背景后修改强调色、移除覆盖恢复跟随，以及仅缩小显式必需集合时快照不变。另验契约必需项缺失、引用缺失与循环、可选项缺失、类型冲突、非法值和实现不可用；同一材质在 `Reject` 下移除可选声明才成为额外项。
+[驱动](../../examples/ThemeSnapshotHost/main.cpp) 按[路径 A](../roadmap/first-milestone.md#a--独立处理主题数据)准备输入，检查有序覆盖、等值固定背景后修改强调色、移除覆盖恢复跟随，以及仅缩小显式必需集合时快照不变。另验契约必需项缺失、引用缺失与循环、可选项缺失、类型冲突、非法值和实现不可用；同一材质在 `Reject` 下移除可选声明才成为额外项。
 
 对照[验收场景](scenarios.md)，查看 CTest 输出的前后值和变化类别，不要求行序：
 
 - DIFF-33：首表两端各四项、并集五项、四条变化。两项蓝变紫，新增 `2 px`，移除 `150 ms`，圆角仍为 `6 px`。释放快照后再按标识查询变更集。
-- SNAP-24：[检查方](../../tests/integration/ThemeSnapshotHost/Inspector.cpp) 不接收名单或注册表，识别原生整数、颜色和完整自定义材质类型标识，不解释材质字段。仅对可精确缩回 8 位的不透明颜色使用 `#RRGGBB`；混合示例中，`#0000ff` 和 `rgba16(1,0,65535,65534)` 不应显示成同色。端点另按完整设计值核对，不靠显示文本判等。
+- SNAP-24：[检查方](../../examples/ThemeSnapshotHost/Inspector.cpp) 不接收名单或注册表，识别原生整数、颜色和完整自定义材质类型标识，不解释材质字段。仅对可精确缩回 8 位的不透明颜色使用 `#RRGGBB`；混合示例中，`#0000ff` 和 `rgba16(1,0,65535,65534)` 不应显示成同色。端点另按完整设计值核对，不靠显示文本判等。
 - SNAP-39：准备环境释放后，`inspector::verifyLookups(snapshot)` 枚举出唯一标识，用本地默认 `TypeRegistry` 取得预期内置类型。先按尺寸读取，得到类型不匹配，再识别为时长并读到 12 毫秒。
 - SNAP-41：检查方自行选择 `optional.color` 反复查询，只确认缺值，不推断原因。核对可用标识和原时长不变、Qt 消息计数为零。
 - SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
@@ -845,9 +847,14 @@ cmake --build build/business --config Debug --target BusinessStyleHost
 (cd build/business && ctest -C Debug -V -R '^BusinessStyle\.SourceHost$')
 ```
 
-[#91](https://github.com/xialichen/x76c-style-core/issues/91) 的组件消费检查：按[安装包步骤](#tokenid-安装包消费)另建完整前缀，构建库时加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON`。迁移后将宿主目录单独复制到 `HOST`，用空构建目录运行：
+[#91](https://github.com/xialichen/x76c-style-core/issues/91) 的组件消费检查：按[安装包步骤](#tokenid-安装包消费)另建完整前缀，构建库时加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON`。迁移后将宿主和[示例源码](../../examples/BusinessStyleHost/)复制到独立目录，用空构建目录运行：
 
 ```sh
+consumer=$(mktemp -d)
+mkdir -p "$consumer/tests/integration" "$consumer/examples"
+cp -R tests/integration/BusinessStyleHost "$consumer/tests/integration/"
+cp -R examples/BusinessStyleHost "$consumer/examples/"
+HOST="$consumer/tests/integration/BusinessStyleHost"
 cmake -S "$HOST" -B build/business-installed -DBUSINESS_STYLE_HOST_USE_PACKAGE=ON \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
 cmake --build build/business-installed --config Debug --target BusinessStyleHost

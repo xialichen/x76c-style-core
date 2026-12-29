@@ -69,7 +69,7 @@
 namespace
 {
 using namespace x76c::style;
-using x76c::style::tests::matchesSubmission;
+using x76c::style::examples::matchesSubmission;
 
 struct BusinessStyle final : QCommonStyle
 {
@@ -650,10 +650,10 @@ struct SwitchObserver final : QObject
 
     void checkBackend(const widgets::PaletteApplicationResult &result) const
     {
+        CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
         if (m_partial)
         {
             CHECK(result.m_status == widgets::PaletteApplicationResult::Status::PartiallyApplied);
-            CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
             CHECK(result.m_targets.size() == 2 && result.m_impacts.empty() && result.m_fontChanged == false);
             for (const widgets::PaletteObservation &target : result.m_targets)
             {
@@ -671,7 +671,6 @@ struct SwitchObserver final : QObject
             return;
         }
         CHECK(result.m_status == widgets::PaletteApplicationResult::Status::Applied);
-        CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
         CHECK(result.m_targets.size() == 2 && result.m_targets[0].satisfied() && result.m_targets[1].satisfied());
     }
 
