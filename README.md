@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)，或[创建独立主题上下文](#创建独立主题上下文)。
 
 ## 创建第一个 Token 标识
 
@@ -410,6 +410,18 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 [ThemeSnapshotHost](tests/integration/ThemeSnapshotHost/) 将准备和检查分开。[检查方](tests/integration/ThemeSnapshotHost/Inspector.cpp) 的 `inspector::inspect(before, after)` 只接收两份快照，合并两端的 `tokenIds()`，用 `actualType()` 识别类型，向各自的快照取值，再用变更集标出变化。两端各有四项时，表中可以有五行：两项颜色由蓝变紫，新增宽度 2，移除时长 150 毫秒，圆角 6 不变。未变化的圆角仍在表里，但不在变更集里。
 
 [宿主驱动](tests/integration/ThemeSnapshotHost/main.cpp) 另演示有序覆盖、固定与恢复引用、调整必需项和契约拒绝。按[源码与迁移安装包步骤](docs/validation/build.md#独立主题检查工具)运行，无需应用对象或显示服务。
+
+## 创建独立主题上下文
+
+在函数内用已就绪的 `ThemeSnapshot snapshot` 和明确的有效外观创建上下文（包含 `<x76c/style/ThemeContext.h>`，下例使用 `x76c::style` 命名空间）：
+
+```cpp
+ThemeContext context(ThemeState(snapshot, EffectiveAppearance::Light));
+const ThemeState current = context.state();
+const quint64 revision = context.revision(); // 本上下文从 0 开始
+```
+
+`current.snapshot()` 和 `current.appearance()` 分别返回快照和外观。合法空快照也必须显式提供；`Unspecified` 表示不声明明暗，不会自动检测或补入默认主题。可用同一快照创建多个上下文。调用方持有上下文并在其所属线程访问；状态副本可独立保留，相关设计类型实现须保持可用直至值清理完毕。见[初始状态验收](docs/validation/build.md#主题上下文的初始状态验收)。
 
 ## 提交一条诊断的参数
 
