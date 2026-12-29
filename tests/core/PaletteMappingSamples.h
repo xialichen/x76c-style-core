@@ -117,6 +117,12 @@ inline ThemeSnapshot accentSnapshot16(QRgba64 levels)
     return accentSnapshot(color.value());
 }
 
+inline constexpr QRgba64 PRECISE_LEVELS = QRgba64::fromRgba64(12345, 23456, 34567, 45678);
+inline const ColorInput<long double> HALF_RED{1, 0, 0, 0.5};
+inline const ColorInput<ColorInteger> RED_ALPHA_128{255, 0, 0, 128};
+inline const ColorInput<ColorInteger> CLEAR_RED_INPUT{255, 0, 0, 0};
+inline const ColorInput<ColorInteger> CLEAR_BLUE_INPUT{0, 0, 255, 0};
+
 inline constexpr QRgba64 MID_LEVELS = QRgba64::fromRgba64(32896, 32896, 32896, 32896);
 inline constexpr QRgba64 ADJACENT_LEVELS[] = {QRgba64::fromRgba64(32897, 32896, 32896, 32896),
                                               QRgba64::fromRgba64(32896, 32897, 32896, 32896),

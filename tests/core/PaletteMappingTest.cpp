@@ -94,8 +94,7 @@ void checkHighlight(const ThemeSnapshot &snapshot, QRgba64 expected, const QPale
 
 void previewFullPrecision()
 {
-    const QRgba64 levels = QRgba64::fromRgba64(12345, 23456, 34567, 45678);
-    checkHighlight(accentSnapshot16(levels), levels);
+    checkHighlight(accentSnapshot16(PRECISE_LEVELS), PRECISE_LEVELS);
 }
 
 void distinguishAdjacentLevels()
@@ -110,13 +109,13 @@ void distinguishAdjacentLevels()
 
 void distinguishAlphaInputs()
 {
-    checkHighlight(accentSnapshot(ColorInput<long double>{1, 0, 0, 0.5}), QRgba64::fromRgba64(65535, 0, 0, 32768));
-    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{255, 0, 0, 128}), QRgba64::fromRgba64(65535, 0, 0, 32896));
+    checkHighlight(accentSnapshot(HALF_RED), QRgba64::fromRgba64(65535, 0, 0, 32768));
+    checkHighlight(accentSnapshot(RED_ALPHA_128), QRgba64::fromRgba64(65535, 0, 0, 32896));
 }
 
 void replaceBlueWithoutBlending()
 {
-    const ThemeSnapshot red = accentSnapshot(ColorInput<long double>{1, 0, 0, 0.5});
+    const ThemeSnapshot red = accentSnapshot(HALF_RED);
     for (const Qt::GlobalColor background : {Qt::black, Qt::white})
     {
         QPalette input = lightPalette();
@@ -129,8 +128,8 @@ void replaceBlueWithoutBlending()
 
 void preserveTransparentSolidColors()
 {
-    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{255, 0, 0, 0}), TRANSPARENT_RED);
-    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{0, 0, 255, 0}), TRANSPARENT_BLUE);
+    checkHighlight(accentSnapshot(CLEAR_RED_INPUT), TRANSPARENT_RED);
+    checkHighlight(accentSnapshot(CLEAR_BLUE_INPUT), TRANSPARENT_BLUE);
 }
 
 void previewHighlightRanges()
