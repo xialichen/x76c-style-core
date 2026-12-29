@@ -1,8 +1,11 @@
 #include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeSnapshot.h>
 
 #include "NativeEquality.h"
 
 #include <algorithm>
+#include <memory>
+#include <variant>
 
 namespace x76c::style
 {
