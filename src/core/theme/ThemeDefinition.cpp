@@ -3,6 +3,7 @@
 #include <x76c/style/DiagnosticArguments.h>
 
 #include "NativeEquality.h"
+#include "ReportedValue.h"
 
 #include <set>
 #include <utility>
@@ -174,24 +175,9 @@ DiagnosticId ThemeDiagnostics::duplicateToken()
 
 namespace
 {
-template <typename T> const T *argument(const Diagnostic &report, const QString &key)
-{
-    const DiagnosticArgumentValue *value = report.arguments().find(key);
-    return value ? value->getIf<T>() : nullptr;
-}
-
-std::optional<TokenId> reportedToken(const Diagnostic &report, const QString &key = QStringLiteral("tokenId"))
-{
-    if (const QString *text = argument<QString>(report, key))
-    {
-        const Result<TokenId> id = TokenId::parse(*text);
-        if (id.hasValue())
-        {
-            return id.value();
-        }
-    }
-    return std::nullopt;
-}
+using detail::argument;
+using detail::reportedToken;
+using detail::reportedType;
 
 struct ReportedReference
 {
@@ -214,21 +200,6 @@ std::optional<ReportedReference> reportedReference(const Diagnostic &report, con
         return std::nullopt;
     }
     return ReportedReference{*source, *target};
-}
-
-std::optional<TypeId> reportedType(const Diagnostic &report, const QString &namespaceKey, const QString &nameKey)
-{
-    const QString *space = argument<QString>(report, namespaceKey);
-    const QString *name = argument<QString>(report, nameKey);
-    if (space && name)
-    {
-        const Result<TypeId> type = TypeId::create(*space, *name);
-        if (type.hasValue())
-        {
-            return type.value();
-        }
-    }
-    return std::nullopt;
 }
 } // namespace
 
