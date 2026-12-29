@@ -155,7 +155,7 @@ struct PaletteConditions final
     std::vector<PaletteTarget> m_preserveBrushes = {};    ///< 要求严格不变的映射外画刷，复核可追加、不可撤销。
     std::vector<PaletteTarget> m_canPreserveBrushes = {}; ///< 宿主按当前环境保证能隔离的具体画刷，不代表授权。
     /** @brief 仅使用复核时提供的回调，在实际设置后同步读取证据。不得修改外观或启动事件循环。
-     * 缺省无额外归因，字体按应用值比较。仅填写具体组和角色，主动写入证据优先于样式记录。
+     * 缺省无额外归因，字体按应用值比较。仅填写具体组和角色。主动越权写入和样式导致最终差异的证据独立记录，可以并存。
      * 空字体限制原因按 ReadbackCheckFailed 处理。抛出异常时无法确认审计及字体（EvidenceCheckFailed），
      * 证据目标不具体时报 InvalidConstraintTarget；两者均不宣称成功，仍保留可观测画刷结果。
      */
