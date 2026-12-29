@@ -1,0 +1,83 @@
+#ifndef X76C_STYLE_EXAMPLES_OUTLINESTYLE_H
+#define X76C_STYLE_EXAMPLES_OUTLINESTYLE_H
+
+#include "Adoption.h"
+#include <QUuid>
+#include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeState.h>
+
+#include <QProxyStyle>
+#include <QStyle>
+
+#include <memory>
+#include <optional>
+#include <utility>
+
+class QPainter;
+class QStyleOption;
+class QWidget;
+
+namespace x76c::style::examples
+{
+/** @brief 预览普通按钮的描边样式，只接管宿主明确交付的独立实例。 */
+class OutlineStyle final : public QProxyStyle
+{
+public:
+    /** @brief 仅 GUI 线程。调用者须独占且有权转交，不能包装借用指针。
+     *  先检查再移动，拒绝时不改变原句柄；成功后由代理清理，不自动返还。
+     *  接受派生类型的原句柄，避免检查前隐式转换为 unique_ptr<QStyle> 消耗所有权。
+     */
+    template <typename Base> [[nodiscard]] static std::unique_ptr<OutlineStyle> create(std::unique_ptr<Base> &&base)
+    {
+        if (!canAccept(base.get()))
+        {
+            return {};
+        }
+        return std::unique_ptr<OutlineStyle>(new OutlineStyle(std::move(base)));
+    }
+
+    /** @brief 只有取得首绘和度量依据后宿主才能使用候选，不代表安装授权。 */
+    [[nodiscard]] bool ready() const noexcept
+    {
+        return m_state.has_value();
+    }
+
+    /** @brief 在 GUI 线程订阅同线程上下文。source 由宿主稳定分配，交付不代表采用。 */
+    void bind(ThemeContext &context, const QUuid &source);
+
+    /** @brief 首次交付前为空；拒绝不改变上一次成功采用的来源和版本。 */
+    [[nodiscard]] std::optional<Adoption> adoption() const
+    {
+        return m_adoption;
+    }
+
+    /** @brief 最近成功采用的完整状态；无状态时不得安装。 */
+    [[nodiscard]] std::optional<ThemeState> state() const
+    {
+        return m_state;
+    }
+
+    /** @brief 普通按钮只用强调色画四边，内部保留 Button 画刷，按主题文字色居中绘制。 */
+    void drawControl(ControlElement element,
+                     const QStyleOption *option,
+                     QPainter *painter,
+                     const QWidget *widget = nullptr) const override;
+
+    /** @brief PM_ButtonMargin 为单侧 6 个逻辑像素加实际描边宽度。未就绪时不提供按钮度量。 */
+    int pixelMetric(PixelMetric metric,
+                    const QStyleOption *option = nullptr,
+                    const QWidget *widget = nullptr) const override;
+
+private:
+    using QProxyStyle::setBaseStyle;
+    static bool canAccept(const QStyle *base);
+    explicit OutlineStyle(std::unique_ptr<QStyle> base);
+    void consider(const ThemeState &state, const QUuid &source, quint64 revision);
+
+    int m_width = 0;
+    std::optional<Adoption> m_adoption;
+    std::optional<ThemeState> m_state;
+    std::optional<ThemeSubscription> m_subscription;
+};
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_OUTLINESTYLE_H

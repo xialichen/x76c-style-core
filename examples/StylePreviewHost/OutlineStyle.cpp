@@ -1,0 +1,138 @@
+#include "OutlineStyle.h"
+
+#include <QApplication>
+#include <QColor>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPalette>
+#include <QRect>
+#include <QString>
+#include <QStyleOptionButton>
+#include <QThread>
+#include <algorithm>
+#include <limits>
+#include <x76c/style/Color.h>
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Dimension.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+namespace x76c::style::examples
+{
+namespace
+{
+const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
+const TokenId TEXT = X76C_TOKEN_ID("color.text");
+const TokenId WIDTH = X76C_TOKEN_ID("border.width");
+
+constexpr int PADDING = 6;
+
+// 以下读取只用于已通过两项颜色和宽度检查的完整快照。
+QColor outlineColor(const ThemeSnapshot &snapshot, const TokenId &token)
+{
+    const Color color = snapshot.designValue(token).value().asColor().value();
+    return QColor::fromRgba64(color.red(), color.green(), color.blue(), color.alpha());
+}
+
+int logicalWidth(const ThemeSnapshot &snapshot)
+{
+    const Dimension width = snapshot.designValue(WIDTH).value().asDimension().value();
+    // 示例用整逻辑像素绘制，负宽度不画边；留出度量加法的空间。
+    return qRound(std::clamp(width.pixels(), 0.0, double(std::numeric_limits<int>::max() - PADDING)));
+}
+
+DesignType builtIn(const QString &name)
+{
+    const Result<TypeId> id = TypeId::create(QStringLiteral("x76c.style"), name);
+    const Result<DesignType> type = TypeRegistry{}.find(id.value());
+    return type.value();
+}
+} // namespace
+
+bool OutlineStyle::canAccept(const QStyle *base)
+{
+    return base && qApp && QThread::currentThread() == qApp->thread() && base->thread() == qApp->thread() &&
+           !base->parent() && base != QApplication::style() && base->proxy() == base;
+}
+
+OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base) : QProxyStyle(base.release()) {}
+
+void OutlineStyle::bind(ThemeContext &context, const QUuid &source)
+{
+    m_subscription.reset();
+    m_subscription = context.subscribe(
+        *this,
+        [this, source](ThemeState state, quint64 revision) { consider(state, source, revision); },
+        [this, source](ThemeStateChangePtr change) { consider(change->state(), source, change->currentRevision()); });
+}
+
+void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
+{
+    static const DesignType COLOR = builtIn(QStringLiteral("Color"));
+    static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
+    const ConsumerCheck check =
+        ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
+    if (!m_adoption)
+    {
+        m_adoption.emplace();
+    }
+    Adoption &result = *m_adoption;
+    result.m_attempt = {source, revision};
+    result.m_diagnostics = check.diagnostics();
+    if (!check.satisfied())
+    {
+        result.m_status = ready() ? Adoption::Status::Retained : Adoption::Status::Unavailable;
+        return;
+    }
+    m_state = state;
+    m_width = logicalWidth(state.snapshot());
+    result.m_active = result.m_attempt;
+    result.m_status = Adoption::Status::Adopted;
+}
+
+void OutlineStyle::drawControl(ControlElement element,
+                               const QStyleOption *option,
+                               QPainter *painter,
+                               const QWidget *widget) const
+{
+    if (element != CE_PushButton)
+    {
+        QProxyStyle::drawControl(element, option, painter, widget);
+        return;
+    }
+    const QStyleOptionButton *button = qstyleoption_cast<const QStyleOptionButton *>(option);
+    if (!button || !ready())
+    {
+        return;
+    }
+    const ThemeSnapshot &snapshot = m_state->snapshot();
+    const QRect rect = button->rect;
+    QPainterPath frame;
+    frame.setFillRule(Qt::OddEvenFill);
+    frame.addRect(rect);
+    if (m_width <= std::min(rect.width(), rect.height()) / 2)
+    {
+        // 边框与内部互不叠加，半透明底色也不受强调色影响。
+        const QRect inside = rect.adjusted(m_width, m_width, -m_width, -m_width);
+        frame.addRect(inside);
+        painter->fillRect(inside, button->palette.brush(QPalette::Button));
+    }
+    painter->fillPath(frame, outlineColor(snapshot, ACCENT));
+    painter->save();
+    painter->setPen(outlineColor(snapshot, TEXT));
+    painter->drawText(rect, Qt::AlignCenter, button->text);
+    painter->restore();
+}
+
+int OutlineStyle::pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const
+{
+    if (metric == PM_ButtonMargin)
+    {
+        return ready() ? PADDING + m_width : -1;
+    }
+    return QProxyStyle::pixelMetric(metric, option, widget);
+}
+} // namespace x76c::style::examples
