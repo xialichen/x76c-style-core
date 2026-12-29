@@ -45,6 +45,24 @@ public:
         return m_values->find(id) != m_values->end();
     }
 
+    /** @brief 实际值类型：原生存储类型或完整设计类型标识。标识相同不保证设计类型身份相同。 */
+    using ActualType = std::variant<std::type_index, TypeId>;
+
+    /** @brief 按完整 Token 标识查询解析后的实际值类型。引用沿用目标类型，无可用值时返回空。 */
+    [[nodiscard]] std::optional<ActualType> actualType(const TokenId &id) const
+    {
+        const Values::const_iterator found = m_values->find(id);
+        if (found == m_values->end())
+        {
+            return std::nullopt;
+        }
+        if (const DesignValue *value = std::get_if<DesignValue>(&found->second))
+        {
+            return value->type().id();
+        }
+        return std::type_index(std::get<Native>(found->second)->type());
+    }
+
     /** @brief 按完整标识取得保留注册类型身份的设计值副本；原生值或未收录时返回空。 */
     [[nodiscard]] std::optional<DesignValue> designValue(const TokenId &id) const
     {

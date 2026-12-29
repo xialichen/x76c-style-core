@@ -278,8 +278,10 @@ if (result.succeeded())
 
 扁平主题无需分层。快照可独立保留。只拿到一份 `ThemeSnapshot` 时，用 `snapshot.tokenIds()` 取得全部可用项的完整标识（`std::vector<TokenId>` 副本），再逐项查询。每个标识只出现一次，顺序不保证；引用方和目标分别列出。合法空快照返回空列表，准备失败则没有快照。见[枚举验收](docs/validation/build.md#快照标识枚举的独立验收)。
 
+无需预设类型或提供强类型键，直接调用 `snapshot.actualType(id)`。返回 `std::optional<ThemeSnapshot::ActualType>`，其中 `ActualType` 是 `std::variant<std::type_index, TypeId>`：原生值报告存储类型，设计值报告含命名空间的完整类型标识。标识相同不保证设计类型身份相同。引用沿用目标的实际类型。未提供的可选项和不可用项都返回空，快照不区分缺值原因。见[实际值类型验收](docs/validation/build.md#快照中实际值类型的独立验收)。
+
 - 对字面值，主题和契约均未指定类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
-- 显式指定已注册类型时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
+- 由主题或契约指定并成功解析为设计值时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
 
 原始声明可能重复时改用 `prepareDeclarations()`，不要先去重。独立组合在合并失败时立即停止，准备操作则继续收集其他 Token 的独立合并错误。逐份检查或合并失败时，`definition()` 和 `snapshot()` 均为空。组合完成后，按 `DesignType::parseLiteral()` 解析已知类型的完整字面值，不改写有效定义。[完整解析失败](docs/design/diagnostics.md#完整设计值解析失败)时可查看有效定义，但没有部分快照。即使该项不是必需项，已知类型的非法值也会导致准备失败。
 
