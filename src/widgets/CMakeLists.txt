@@ -1,5 +1,8 @@
 if(X76C_STYLECORE_BUILD_SHARED)
     add_library(X76CStyleWidgets SHARED)
+    if(WIN32 AND (X76C_STYLECORE_BUILD_EXAMPLES OR X76C_STYLECORE_BUILD_TESTS))
+        set_target_properties(X76CStyleWidgets PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:X76CStyleCore>")
+    endif()
 else()
     add_library(X76CStyleWidgets STATIC)
     target_compile_definitions(X76CStyleWidgets PUBLIC X76C_STYLEWIDGETS_STATIC)
