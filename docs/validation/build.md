@@ -754,8 +754,11 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 
 ## 主题提交与信号验收
 
-[ThemeContext.Submission](../../tests/core/ThemeSubmissionTest.cpp) 对照[完整状态与等值快照](scenarios.md#完整状态与等值快照)及[提交结果与版本](scenarios.md#提交结果与版本)：
+[ThemeContext.Submission](../../tests/core/ThemeSubmissionTest.cpp) 对照[就绪快照的接纳边界](scenarios.md#就绪快照的接纳边界)、[完整状态与等值快照](scenarios.md#完整状态与等值快照)及[提交结果与版本](scenarios.md#提交结果与版本)：
 
+-   CTX-05～07：从 A 切到另一契约的 B 或无契约的单色快照；另在无契约时撤去显式圆角要求和对应值，核对逐项差异。
+-   CTX-08、09、11：从 A 切到空快照 E，核对三项移除；独立等值空快照不增版、不通知。编译期检查缺少快照不能提交。
+-   CTX-13：分别注册同名类型并准备整数 `3`，确认仅 `panel.elevation` 修改，双方比较器均未调用，状态与通知均保留新类型身份。
 -   CTX-14、27、29：重复提交或提交等值快照，确认版本 `0` 或 `5`，状态不变、无通知。
 -   CTX-15～17、21：独立准备等值快照，核对三种外观的九种组合；用整圈等价的角度区分保留 `0°` 与采用 `360°`。
 -   CTX-18、28：首次只更换强调色，确认 `1`，仅收到一次 `0 → 1`，核对 `accent` 修改、直接比较结果和外观标志。

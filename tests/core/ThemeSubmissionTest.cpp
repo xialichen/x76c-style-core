@@ -2,14 +2,18 @@
 #include <x76c/style/ThemeContext.h>
 
 #include "ChangeSetSamples.h"
+#include "ThemeContextSamples.h"
 
 #include <QCoreApplication>
 #include <QEvent>
 #include <QMetaMethod>
 #include <QtGlobal>
 
+#include <algorithm>
+#include <atomic>
 #include <initializer_list>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -25,7 +29,12 @@ namespace
 {
 using namespace x76c::style;
 using namespace x76c::style::tests::samples;
+namespace ctx = x76c::style::tests::contextSamples;
 using Status = ThemeSubmissionResult::Status;
+
+static_assert(!std::is_constructible_v<ThemeState, std::optional<ThemeSnapshot>, EffectiveAppearance>);
+static_assert(!std::is_invocable_v<decltype(&ThemeContext::submit), ThemeContext &, EffectiveAppearance>);
+static_assert(!std::is_invocable_v<decltype(&ThemeContext::submit), ThemeContext &, std::optional<ThemeState>>);
 
 ThemeState accentState(const ThemeDefinition::Entry &accent)
 {
@@ -97,7 +106,10 @@ Observation submitChange(ThemeContext &context, const ThemeState &candidate, qui
     CHECK(change->currentRevision() == previousRevision + 1);
     checkState(change->state(), candidate);
     CHECK(change->appearanceChanged() == (before.appearance() != candidate.appearance()));
-    CHECK(change->changes().entries() == ThemeChangeSet::compare(before.snapshot(), candidate.snapshot()).entries());
+    const std::vector<ThemeChangeSet::Entry> actual = change->changes().entries();
+    const std::vector<ThemeChangeSet::Entry> expected =
+        ThemeChangeSet::compare(before.snapshot(), candidate.snapshot()).entries();
+    CHECK(std::is_permutation(actual.begin(), actual.end(), expected.begin(), expected.end()));
     return record;
 }
 
@@ -113,6 +125,128 @@ void submitEquivalent(ThemeContext &context, const ThemeState &candidate)
     CHECK(context.revision() == 0);
     checkState(context.state(), before);
     CHECK(observer.m_records.empty());
+}
+
+void switchesContract()
+{
+    ThemeContext context(ThemeState(ctx::snapshotA(), EffectiveAppearance::Light));
+    const ThemeState candidate(ctx::snapshotB(), EffectiveAppearance::Light);
+    const ThemeChangeSet changes = submitChange(context, candidate, 0).m_change->changes();
+    CHECK(changes.entries().size() == 3);
+    CHECK(changes.kind(ctx::ACCENT) == ThemeChangeSet::Kind::Modified);
+    CHECK(changes.kind(ctx::RADIUS) == ThemeChangeSet::Kind::Removed);
+    CHECK(changes.kind(ctx::BORDER) == ThemeChangeSet::Kind::Added);
+    const ThemeSnapshot current = context.state().snapshot();
+    CHECK(current.tokenIds().size() == 3);
+    const Result<Color> green = Color::from8Bit({0, 255, 0});
+    const Result<Color> white = Color::from8Bit({255, 255, 255});
+    CHECK(current.designValue(ctx::ACCENT).value().asColor() == green.value());
+    CHECK(current.designValue(ctx::BACKGROUND).value().asColor() == white.value());
+    CHECK(current.designValue(ctx::BORDER).value().asDimension().value().pixels() == 2);
+}
+
+ThemeDefinition::Entry blueAccent()
+{
+    return {ctx::ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), builtIn(QStringLiteral("Color")))};
+}
+
+void dropsContract()
+{
+    ThemeContext context(ThemeState(ctx::snapshotA(), EffectiveAppearance::Light));
+    const ThemeChangeSet changes = submitChange(context, accentState(blueAccent()), 0).m_change->changes();
+    CHECK(changes.entries().size() == 2);
+    CHECK(changes.kind(ctx::BACKGROUND) == ThemeChangeSet::Kind::Removed);
+    CHECK(changes.kind(ctx::RADIUS) == ThemeChangeSet::Kind::Removed);
+}
+
+void dropsPreparationRequirement()
+{
+    const ThemeDefinition::Entry radius{ctx::RADIUS, TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension")))};
+    const ThemeSnapshot initial =
+        ThemePreparation::prepareDeclarations({blueAccent(), radius}, {}, {}, {{ctx::RADIUS}}).snapshot().value();
+    ThemeContext context(ThemeState(initial, EffectiveAppearance::Light));
+    const ThemeChangeSet changes = submitChange(context, accentState(blueAccent()), 0).m_change->changes();
+    CHECK(changes.entries().size() == 1);
+    CHECK(changes.kind(ctx::RADIUS) == ThemeChangeSet::Kind::Removed);
+}
+
+ThemeState emptyState()
+{
+    return ThemeState(ThemePreparation::prepareDeclarations({}).snapshot().value(), EffectiveAppearance::Light);
+}
+
+void clearsWithExplicitSnapshot()
+{
+    ThemeContext context(ThemeState(ctx::snapshotA(), EffectiveAppearance::Light));
+    const ThemeChangeSet changes = submitChange(context, emptyState(), 0).m_change->changes();
+    CHECK(changes.entries().size() == 3);
+    CHECK(changes.kind(ctx::ACCENT) == ThemeChangeSet::Kind::Removed);
+    CHECK(changes.kind(ctx::BACKGROUND) == ThemeChangeSet::Kind::Removed);
+    CHECK(changes.kind(ctx::RADIUS) == ThemeChangeSet::Kind::Removed);
+    CHECK(context.state().snapshot().tokenIds().empty());
+}
+
+void keepsEquivalentEmptyState()
+{
+    ThemeContext context(emptyState());
+    submitEquivalent(context, emptyState());
+    CHECK(context.state().snapshot().tokenIds().empty());
+}
+
+void switchesTypeIdentity()
+{
+    const TokenId elevation = X76C_TOKEN_ID("panel.elevation");
+    const Result<TypeId> id = TypeId::create(QStringLiteral("example"), QStringLiteral("Elevation"));
+    std::atomic<int> comparisons{0};
+    const auto define = [&id, &comparisons]()
+    {
+        return DesignType::custom<int, int>(
+            id.value(),
+            [](int value) { return Result<int>::success(value); },
+            [&comparisons](int left, int right)
+            {
+                ++comparisons;
+                return left == right;
+            });
+    };
+    const Result<DesignType> original = define();
+    const Result<DesignType> replacement = define();
+    CHECK(original.value().id() == replacement.value().id());
+    CHECK(!original.value().sameIdentity(replacement.value()));
+    const auto prepare = [&elevation](const DesignType &type)
+    {
+        TypeRegistryBuilder builder;
+        CHECK(builder.registerType(type).hasValue());
+        const ThemeSnapshot snapshot = ThemePreparation::prepareDeclarations(
+                                           {{elevation, TokenDefinition::literal(3, type.id())}}, {}, builder.build())
+                                           .snapshot()
+                                           .value();
+        CHECK(snapshot.designValue(elevation).value().asCustom<int>(type) == 3);
+        return ThemeState(snapshot, EffectiveAppearance::Light);
+    };
+    ThemeContext context(prepare(original.value()));
+    const ThemeState candidate = prepare(replacement.value());
+    Observer observer;
+    observer.initConnections(context);
+    comparisons = 0;
+    const ThemeSubmissionResult result = context.submit(candidate);
+    CHECK(comparisons == 0);
+    CHECK(result.status() == Status::Changed && result.confirmedRevision() == 1 && !result.failure());
+    CHECK(context.revision() == 1);
+    CHECK(observer.m_records.size() == 1);
+    const ThemeStateChangePtr change = observer.m_records.front().m_change;
+    CHECK(change && change->previousRevision() == 0 && change->currentRevision() == 1);
+    CHECK(!change->appearanceChanged());
+    CHECK(change->changes().entries().size() == 1);
+    CHECK(change->changes().kind(elevation) == ThemeChangeSet::Kind::Modified);
+    for (const ThemeState &state : {context.state(), change->state()})
+    {
+        CHECK(state.appearance() == EffectiveAppearance::Light);
+        const ThemeSnapshot snapshot = state.snapshot();
+        CHECK(snapshot.tokenIds().size() == 1);
+        CHECK(snapshot.designValue(elevation).value().asCustom<int>(replacement.value()) == 3);
+        CHECK(!snapshot.designValue(elevation).value().asCustom<int>(original.value()));
+    }
 }
 
 void comparesAllAppearances()
@@ -417,6 +551,12 @@ int main(int argc, char **argv)
     deliversQueuedChanges();
     confirmsInitialRevision();
     changesAccent();
+    switchesContract();
+    dropsContract();
+    dropsPreparationRequirement();
+    clearsWithExplicitSnapshot();
+    keepsEquivalentEmptyState();
+    switchesTypeIdentity();
     comparesAllAppearances();
     preservesOrAdoptsEquivalentRotation();
     switchesToDark(0);

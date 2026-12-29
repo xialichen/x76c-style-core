@@ -433,6 +433,10 @@ const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, Eff
 
 `result.status()` 区分 `Changed`、`Unchanged` 和 `Failed`。前两者通过 `confirmedRevision()` 给出本次确认的版本（包括 `0`）；失败时没有确认版本，`failure()` 给出原因。快照等值且外观相同时保留原快照和版本。
 
+每次提交可使用按不同契约、无契约或在另一注册环境中准备的快照。上下文不沿用上次准备的必需项。同一 Token 的自定义类型即使完整类型标识相同，只要类型身份不同就记为 `Modified`，不调用双方比较器，也不转换为旧类型。
+
+要清空所有项，请显式提交合法空快照，原有项全部记为 `Removed`。缺少快照无法构造候选状态，不能用来清空。再次提交等值空快照且外观不变时，不增版、不通知。
+
 仅切换明暗时，可提交 `ThemeState(context.state().snapshot(), EffectiveAppearance::Dark)`。若同时传入另一份等值快照，外观变化也会让整份候选状态生效，Token 变更集为空。配色与外观同时改变也只增版、通知一次。`Unspecified` 不沿用原外观；背景色和普通 Token `system.appearance` 都不决定有效外观。
 
 观察者可连接 `ThemeContext::sig_stateChanged`。仅真实变化在生效后发出一次 `ThemeStateChangePtr`，可直接或排队接收，无初始同步。用 `previousRevision()`、`currentRevision()` 核对版本，`state()`、`changes()` 和 `appearanceChanged()` 分别给出该次完整新状态、Token 变更集和外观变化标志。跨线程接收时只读通知，不回查上下文。见[提交与信号验收](docs/validation/build.md#主题提交与信号验收)。
