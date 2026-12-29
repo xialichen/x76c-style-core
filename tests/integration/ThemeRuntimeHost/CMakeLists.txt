@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(ThemeRuntimeHost LANGUAGES CXX)
+
+option(THEME_RUNTIME_HOST_USE_PACKAGE "Consume the installed StyleCore package" OFF)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+if(THEME_RUNTIME_HOST_USE_PACKAGE)
+    find_package(X76CStyleCore CONFIG REQUIRED)
+    set(testName ThemeRuntime.InstalledHost)
+else()
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../.." stylecore)
+    set(testName ThemeRuntime.SourceHost)
+endif()
+
+add_executable(ThemeRuntimeHost main.cpp Runtime.cpp)
+target_compile_features(ThemeRuntimeHost PRIVATE cxx_std_17)
+target_link_libraries(ThemeRuntimeHost PRIVATE X76C::StyleCore)
+if(MSVC)
+    target_compile_options(ThemeRuntimeHost PRIVATE /utf-8)
+endif()
+
+enable_testing()
+add_test(NAME ${testName} COMMAND ThemeRuntimeHost)
