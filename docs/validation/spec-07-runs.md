@@ -37,3 +37,9 @@
 - 复跑 `Widgets.OutlineStyle` 的 `menuDelegation()`，独立宿主另带 [MenuBase.h](../../examples/StylePreviewHost/MenuBase.h)。应用只安装标准密度的 A；同一实现的紧凑 B 显式交给未全局安装的代理 P。用 `QPointer` 区分 A、B，先核对 P 的基础实例确为 B，再通过 P 调用 `sizeFromContents(CT_MenuItem)`。普通菜单项 `Open`、无控件、内容尺寸 `96 × 16`：A 前后均为 `96 × 32`，P 给出 `96 × 24`；本次 A 计数不变，B 增加一次，记录的标签、输入和输出与本次调用相符。另传 `96 × 37`，B 和 P 都返回 `96 × 37`，第一次记录不变。
 - 同一 P 的按钮从蓝边 2 到绿边 4，白字不变，实际留白度量 `8 → 10`，菜单仍为 24，应用仍用 A。此记录不代替 BASE-77 的独立重试序列或 BASE-78 的供应、拒绝和释放验收。
 - 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。
+
+### #112 · 两种实现共享上下文（ADOPT-80～82，C2～C3）
+
+- 复跑 `Widgets.SharedPreview`。独立迁移包同时编入 `FillStyle.cpp`、`OutlineStyle.cpp` 和 [SharedPreviewTest.cpp](../../tests/widgets/SharedPreviewTest.cpp)，复用 `ButtonPreview.h`、`ButtonPixels.h`、`PreviewTheme.h`。保留单独只编入一种样式的两个回归目标。应用 `Active / Highlight` 橙、`Active / Button` 灰；共享契约要求两个颜色，允许省略宽度。
+- 同一来源、不同实例，各从实际回调记录初始同步 1 次、变更 0 次、已采用 0。只改强调色提交 `0 → 1` 后，各自累计初始同步 1 次、真实变更 1 次，已采用 1。两次都核对同尺寸、字体、文字的启用按钮；真实窗口中主体和边框分别由蓝变绿，描边内部不是强调色，白字、四边宽 2、留白度量 8、`Light` 和应用调色板均不变。
+- 完整预设：Qt 5 每配置 70/70，Qt 6 每配置 69/69，共 556 次通过。独立迁移包 16/16 通过。

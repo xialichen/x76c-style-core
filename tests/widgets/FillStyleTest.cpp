@@ -47,18 +47,6 @@ ThemeState colors(const QString &accent)
     return ThemeState(ready.snapshot().value(), EffectiveAppearance::Light);
 }
 
-void checkButton(ButtonPreview &button, const QColor &expected)
-{
-    const QImage pixels = button.capture();
-    const QColor body = pixels.pixelColor(pixels.width() / 4, pixels.height() / 2);
-    qInfo("ADOPT-78 Qt=%s platform=%s exposed=1 body=%s",
-          qVersion(),
-          qPrintable(QApplication::platformName()),
-          qPrintable(body.name()));
-    CHECK(body == expected);
-    checkText(pixels, Qt::white);
-}
-
 void fillWithoutWidth()
 {
     prepareButtonPalette();
@@ -77,13 +65,13 @@ void fillWithoutWidth()
     CHECK(style.state() && style.state()->appearance() == EffectiveAppearance::Light);
     CHECK(!style.state()->snapshot().designValue(X76C_TOKEN_ID("border.width")));
     ButtonPreview button(style);
-    checkButton(button, Qt::blue);
+    checkFill(button, Qt::blue, Qt::white);
     CHECK(context.submit(colors(QStringLiteral("#00ff00"))).confirmedRevision() == 1);
     const Adoption changed = style.adoption();
     CHECK(changed.m_instance == initial.m_instance && changed.m_status == Adoption::Status::Adopted);
     CHECK(changed.m_attempt.m_source == source && changed.m_attempt.m_revision == 1);
     CHECK(changed.m_active && changed.m_active->m_source == source && changed.m_active->m_revision == 1);
-    checkButton(button, Qt::green);
+    checkFill(button, Qt::green, Qt::white);
 
     // 交付不等于采用：当前上下文已经没有颜色，按钮仍使用最近成功采用的完整状态。
     const ThemeSnapshot empty = ThemePreparation::prepareDeclarations({}).snapshot().value();
@@ -95,7 +83,7 @@ void fillWithoutWidth()
     CHECK(!rejected.m_diagnostics.isEmpty());
     CHECK(rejected.m_diagnostics.front().id() == ConsumerDiagnostics::missingValue());
     CHECK(style.state()->appearance() == EffectiveAppearance::Light);
-    checkButton(button, Qt::green);
+    checkFill(button, Qt::green, Qt::white);
     CHECK(QApplication::style() == original && QApplication::palette() == palette);
 }
 } // namespace

@@ -29,6 +29,8 @@ struct Adoption final
     };
 
     QUuid m_instance = QUuid::createUuid();
+    quint64 m_initialCount = 0; ///< 本实例累计收到的初始同步次数，包含重新订阅。
+    quint64 m_changeCount = 0;  ///< 本实例累计收到的真实变更次数，不以是否采用为条件。
     Revision m_attempt;
     Status m_status = Status::Unavailable;
     std::optional<Revision> m_active;

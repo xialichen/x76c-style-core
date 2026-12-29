@@ -37,8 +37,16 @@ DesignType colorType()
 FillStyle::FillStyle(ThemeContext &context, const QUuid &source)
     : m_subscription(context.subscribe(
           *this,
-          [this, source](ThemeState state, quint64 revision) { consider(state, source, revision); },
-          [this, source](ThemeStateChangePtr change) { consider(change->state(), source, change->currentRevision()); }))
+          [this, source](ThemeState state, quint64 revision)
+          {
+              ++m_adoption.m_initialCount;
+              consider(state, source, revision);
+          },
+          [this, source](ThemeStateChangePtr change)
+          {
+              ++m_adoption.m_changeCount;
+              consider(change->state(), source, change->currentRevision());
+          }))
 {
 }
 
