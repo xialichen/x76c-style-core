@@ -768,6 +768,7 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 -   CTX-34、35：从 `5` 切到 B，同步回调分别尝试提交 C 或刚生效的 B，均返回 `ReentrantSubmission` 且无确认版本。外层确认 `6`，两名其他观察者各收到一次 B，处理待交付事件后状态仍为 B。
 -   CTX-36：外层返回后显式重试 C，确认 `7`，核对双方交付记录并重读之前的成功与失败结果。
 -   CTX-37、38：从 `5` 切换，核对同步观察到的状态、版本与通知，连续提交后重读结果 `6`、`7`、`8`。
+-   CTX-42（运行时侧）：确认 `6` 后交付排队的独立失败报告，重读原成功结果、当前状态和唯一的 `5 → 6` 通知。实际换色失败及同次切换时序留给 SPEC-06 的 PAL-102、104～105 联验。
 
 另在公开注册的自定义比较器内依次提交当前状态和不同状态，核对重入拒绝、比较器抛异常后的恢复和正常发布。再用同线程 A → B → A 的同步回调链确认只有返回 A 的请求被拒绝，两边均完成交付。
 
@@ -791,14 +792,16 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 
 -   SUB-01、04：新建上下文只同步一次完整状态与版本零，没有变更通知，当前状态和版本不变。
 -   SUB-03：版本 `10` 新增第三份订阅只同步新订阅，三份各接收一次 `10 → 11`。
+-   SUB-06：[ThemeContext.Publication](../../tests/core/ThemePublicationTest.cpp) 通过非安装的内部协调入口在 `11` 已生效、信号尚未发出时建立第三份订阅，再正常发布。
+-   SUB-07：在一份原订阅的同步变更回调中接入第三份订阅，不假设另一份的交付顺序。两种接入均在外层提交结束后切到 `12`，核对原两份各收到 `10 → 11` 和 `11 → 12`，新订阅仅取得初始 `11` 和 `11 → 12`。
 -   SUB-12：同一接收方分别从 `10`、`11` 开始，在 `12` 核对各自的完整序列。`10 → 11` 只修改 `accent`，`11 → 12` 仅改变外观且变更集为空。
 -   SUB-13：直接连接不取得初始状态，核对两种方式的版本、完整新状态、变更集和外观变化标志。取消辅助订阅不影响直接连接。
 
 另验缺少任一回调时在交付前拒绝建立订阅。
 
 ```sh
-cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest
-(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.Subscription$' --output-on-failure)
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication)$' --output-on-failure)
 ```
 
 ## 独立主题运行时宿主

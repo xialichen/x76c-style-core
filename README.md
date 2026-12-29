@@ -431,7 +431,7 @@ const quint64 revision = context.revision(); // 本上下文从 0 开始
 const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, EffectiveAppearance::Light));
 ```
 
-`result.status()` 区分 `Changed`、`Unchanged` 和 `Failed`。前两者通过 `confirmedRevision()` 给出本次确认的版本（包括 `0`）；失败时没有确认版本，`failure()` 给出原因。快照等值且外观相同时保留原快照和版本。
+`result.status()` 区分 `Changed`、`Unchanged` 和 `Failed`。前两者通过 `confirmedRevision()` 给出本次确认的版本（包括 `0`）；失败时没有确认版本，`failure()` 给出原因。快照等值且外观相同时保留原快照和版本。消费者随后应用主题失败须另行报告，不会改写已确认的提交结果、回滚状态或再次发布变化。
 
 准备失败时没有候选快照，不调用 `submit()`，也就没有提交结果。准备、枚举、查询或比较快照都不会改变已生效的状态。若提交时自定义类型的比较器抛出异常，`failure()` 返回 `ThemeSubmissionResult::Failure::InternalError`，原快照、外观和版本一起保留，不发出变更通知。
 
@@ -455,6 +455,8 @@ ThemeSubscription subscription = context.subscribe(
 ```
 
 每份订阅先独立取得建立时的状态和版本，不增版、不广播，然后逐次接收真实变化。回调在 `preview` 所属线程执行，可能在 `subscribe()` 返回前进入，也可能排队；两者均须提供且不得抛出异常。接收方可按值保留数据。跨线程时由调用方保证建立期间双方存活、接收线程能处理事件。
+
+订阅起点以已生效的版本为准。例如内部已提交到 `11`，无论在发布前还是在其他订阅处理 `10 → 11` 的同步回调中接入，新订阅都从 `11` 开始，首次变化是 `11 → 12`。不同订阅间没有固定的回调顺序。
 
 保留可移动、不可复制的句柄。调用 `subscription.cancel()`、销毁句柄或任一端销毁后，这份订阅不再启动新回调。取消可在任意线程执行，不等待已进入的回调；这些回调使用的资源仍须保持有效。直接连接的交接与断开仍遵循 Qt 语义。见[辅助订阅验收](docs/validation/build.md#主题辅助订阅验收)。
 

@@ -595,6 +595,49 @@ void advanceToFive(ThemeContext &context, const ThemeState &odd, const ThemeStat
     }
 }
 
+// 只模拟后续独立失败报告，不在核心测试中应用调色板。
+struct FailingConsumer final : QObject
+{
+    void initConnections(ThemeContext &context)
+    {
+        CHECK(connect(
+            &context, &ThemeContext::sig_stateChanged, this, &FailingConsumer::reportFailure, Qt::QueuedConnection));
+    }
+
+    void reportFailure(ThemeStateChangePtr change)
+    {
+        CHECK(change);
+        m_failedRevisions.push_back(change->currentRevision());
+    }
+
+    std::vector<quint64> m_failedRevisions;
+};
+
+void retainsSuccessAfterConsumerFailure()
+{
+    const ThemeState a(ctx::snapshotA(), EffectiveAppearance::Light);
+    const ThemeState b(ctx::snapshotB(), EffectiveAppearance::Light);
+    ThemeContext context(b);
+    advanceToFive(context, a, b);
+    Observer observer;
+    observer.initConnections(context);
+    FailingConsumer consumer;
+    consumer.initConnections(context);
+
+    const ThemeSubmissionResult result = context.submit(b);
+    CHECK(result.status() == Status::Changed && result.confirmedRevision() == 6);
+    CHECK(!result.failure());
+    CHECK(consumer.m_failedRevisions.empty());
+    QCoreApplication::sendPostedEvents(&consumer, QEvent::MetaCall);
+    CHECK(consumer.m_failedRevisions.size() == 1 && consumer.m_failedRevisions.front() == 6);
+    CHECK(result.status() == Status::Changed && result.confirmedRevision() == 6);
+    CHECK(!result.failure());
+    CHECK(context.revision() == 6);
+    checkState(context.state(), b);
+    CHECK(observer.m_records.size() == 1);
+    checkDelivery(observer, b, 6);
+}
+
 void rejectsDuringPublication(bool repeatCurrent)
 {
     const ThemeState a(ctx::snapshotA(), EffectiveAppearance::Light);
@@ -741,4 +784,5 @@ int main(int argc, char **argv)
     rejectsOnlyReturnToBusyContext();
     reportsComparisonFailure();
     retainsConfirmedRevisions();
+    retainsSuccessAfterConsumerFailure();
 }
