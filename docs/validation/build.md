@@ -743,9 +743,11 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 各项实测版本及增量结果见 [SPEC-04 独立施工验证](spec-04-runs.md)。
 
-## 单目标调色板预览验收
+## 调色板预览验收
 
 [PaletteMapping.Preview](../../tests/core/PaletteMappingTest.cpp) 不创建应用对象或主题上下文，对照[单独生成调色板](scenarios.md#单独生成调色板)验证 PAL-01、02、04、06～08、10、11。复用未提交的快照和同一条映射，分别核对 A、B 的完整候选和原始输入。缺值、类型不符及非具体目标均无候选，按诊断标识和参数核对来源、目标与原因。
+
+同一入口验证 PAL-12、13 和[空映射与目标完整性](scenarios.md#空映射与目标完整性)的 PAL-26、27、29～33。交换问题项与合法项的顺序，检查整组拒绝和修正后的紫底白字；另核对异源冲突、非具体目标的诊断和两种快照配空映射的完整候选。构建时检查快照与映射不可省略，单项必须给出一个组和一个角色，不能传空组集合。
 
 ```sh
 cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest

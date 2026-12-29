@@ -7,6 +7,9 @@
 
 #include <QPalette>
 
+#include <type_traits>
+#include <vector>
+
 namespace x76c::style
 {
 class ThemeSnapshot;
@@ -26,14 +29,25 @@ namespace PaletteDiagnostics
 
 /** @brief InvalidTarget：颜色组或角色不具体；诊断中的原始枚举值不能用作画刷索引。 */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId invalidTarget();
+
+/** @brief SourceConflict：同一目标指定不同来源。tokenId 和必含的 otherTokenId（QString）
+ * 按 TokenId 升序给出两个冲突来源的完整标识。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId sourceConflict();
 } // namespace PaletteDiagnostics
 
 /** @brief 从一个颜色 Token 到一个具体画刷的映射，不含写入授权。 */
 struct PaletteMappingEntry final
 {
-    /** @brief 显式指定来源、颜色组和角色。生成候选时检查目标。 */
-    PaletteMappingEntry(const TokenId &source, QPalette::ColorGroup group, QPalette::ColorRole role)
-        : m_source(source), m_group(group), m_role(role)
+    /** @brief 显式指定来源、单个颜色组和角色，不接受空花括号代替组或角色。
+     * 生成候选时检查枚举值是否为具体目标。
+     */
+    template <typename Group,
+              typename Role,
+              std::enable_if_t<std::is_convertible_v<Group, QPalette::ColorGroup> &&
+                                   std::is_convertible_v<Role, QPalette::ColorRole>,
+                               int> = 0>
+    PaletteMappingEntry(const TokenId &source, Group group, Role role) : m_source(source), m_group(group), m_role(role)
     {
     }
 
@@ -47,6 +61,14 @@ struct PaletteMappingEntry final
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT Result<QPalette> generatePalette(const ThemeSnapshot &snapshot,
                                                                      const PaletteMappingEntry &mapping,
+                                                                     const QPalette &input);
+
+/** @brief 逐项列出具体目标，整组成功才交付完整候选。失败返回问题项的诊断。
+ * 同一目标重复指定同一来源等价于一项，指定不同来源则冲突。映射不可省略；
+ * 显式空映射原样返回 input，仍须提供就绪快照（可以为空）。不修改输入或应用外观。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT Result<QPalette> generatePalette(const ThemeSnapshot &snapshot,
+                                                                     const std::vector<PaletteMappingEntry> &mapping,
                                                                      const QPalette &input);
 } // namespace x76c::style
 #endif // X76C_STYLE_PALETTEMAPPING_H
