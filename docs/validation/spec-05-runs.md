@@ -25,3 +25,4 @@
 | [#76](https://github.com/xialichen/x76c-style-core/issues/76) 跨线程延迟交付时仍从正式建立版本逐次接收 | 60 | 59 | 通过 | 18 |
 | [#77](https://github.com/xialichen/x76c-style-core/issues/77) 单独、重复或在回调内取消一份订阅 | 60 | 59 | 通过 | 18 |
 | [#78](https://github.com/xialichen/x76c-style-core/issues/78) 取消或销毁句柄后立即拦截已排队的交付 | 60 | 59 | 通过 | 18 |
+| [#79](https://github.com/xialichen/x76c-style-core/issues/79) 切换上下文或重新订阅时隔离旧队列 | 60 | 59 | 通过 | 18 |

@@ -141,6 +141,78 @@ void destroyHandleThenSubscribeAgain()
     CHECK(original.m_changes.empty());
 }
 
+ThemeSubscription queueChangeAndCancel(Preview &preview, Receiver &receiver, Record &original)
+{
+    receiver.initConnections(preview.m_context);
+    ThemeSubscription subscription = original.subscribe(preview.m_context, receiver);
+    checkStart(original, preview.m_blue, 10);
+
+    // 仅在提交期间交出上下文。主线程等待交还，不处理接收对象的队列。
+    DeliveryThread worker;
+    preview.m_context.moveToThread(&worker);
+    worker.resume();
+    CHECK(QMetaObject::invokeMethod(
+        &worker.receiver(),
+        [&preview, owner = QThread::currentThread()]()
+        {
+            CHECK(preview.m_context.thread() == QThread::currentThread());
+            preview.submit(preview.m_green, 11);
+            preview.m_context.moveToThread(owner);
+        },
+        Qt::BlockingQueuedConnection));
+    CHECK(preview.m_context.thread() == QThread::currentThread());
+    CHECK(receiver.m_direct.empty() && original.m_changes.empty());
+    subscription.cancel();
+    return subscription;
+}
+
+void drainCancelledChange(const Preview &preview, const Receiver &receiver, const Record &original)
+{
+    CHECK(receiver.m_direct.empty());
+    deliverQueuedCalls();
+    CHECK(receiver.m_direct.size() == 1);
+    checkChange(receiver.m_direct.front(), preview.m_green, 11);
+    checkStart(original, preview.m_blue, 10);
+    CHECK(original.m_changes.empty());
+}
+
+void switchContextBeforeOldDelivery()
+{
+    Preview preview;
+    ThemeContext other(preview.m_dark);
+    Receiver receiver;
+    Record original;
+    Record replacement;
+    const ThemeSubscription cancelled = queueChangeAndCancel(preview, receiver, original);
+    const ThemeSubscription next = replacement.subscribe(other, receiver);
+    checkStart(replacement, preview.m_dark, 0);
+    drainCancelledChange(preview, receiver, original);
+    checkStart(replacement, preview.m_dark, 0);
+    CHECK(replacement.m_changes.empty());
+    CHECK(other.revision() == 0);
+    checkState(other.state(), preview.m_dark);
+}
+
+void resubscribeBeforeOldDelivery()
+{
+    Preview preview;
+    Receiver receiver;
+    Record original;
+    Record replacement;
+    const ThemeSubscription cancelled = queueChangeAndCancel(preview, receiver, original);
+    const ThemeSubscription next = replacement.subscribe(preview.m_context, receiver);
+    checkStart(replacement, preview.m_green, 11);
+    drainCancelledChange(preview, receiver, original);
+    CHECK(replacement.m_changes.empty());
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
+    checkStart(original, preview.m_blue, 10);
+    CHECK(original.m_changes.empty());
+    checkStart(replacement, preview.m_green, 11);
+    CHECK(replacement.m_changes.size() == 1);
+    checkChange(replacement.m_changes.front(), preview.m_dark, 12);
+}
+
 void stopFromAnotherThreadBeforeOwnerCleanup(bool destroyHandle)
 {
     Preview preview;
@@ -266,6 +338,8 @@ int main(int argc, char **argv)
     cancelBeforeInitialDelivery();
     cancelOnlyOnePendingRoundTrip();
     destroyHandleThenSubscribeAgain();
+    switchContextBeforeOldDelivery();
+    resubscribeBeforeOldDelivery();
     stopFromAnotherThreadBeforeOwnerCleanup(false);
     stopFromAnotherThreadBeforeOwnerCleanup(true);
     roundTripKeepsEveryTransition(false);
