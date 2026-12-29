@@ -1066,9 +1066,19 @@ void checkFontLimit(QApplication &app, bool strict)
     latest.m_canPreserveFont = true;
     latest.m_evidence = [&buffer]()
     {
+        buffer[0] = QChar(u'F');
         PaletteEvidence evidence;
         evidence.m_fontReadbackLimit = QString::fromRawData(buffer.data(), buffer.size());
         return evidence;
+    };
+    // 宿主在下一次查询时复用同一缓冲区，不能篡改已返回的字体限制原因。
+    latest.m_readbackLimit = [&buffer](PaletteTarget target) -> std::optional<QString>
+    {
+        if (target.m_group == BODY.m_group && target.m_role == BODY.m_role)
+        {
+            buffer[0] = QChar(u'B');
+        }
+        return std::nullopt;
     };
     const PaletteApplicationResult result = applyHostChange(app, latest);
     buffer[0] = QChar(u'X');
