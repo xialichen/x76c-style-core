@@ -414,7 +414,6 @@ void checkImpacts(PaletteApplicationResult &result,
         evidenceFailed = true;
         evidence.m_fontReadbackLimit = QStringLiteral("EvidenceCheckFailed");
     }
-    observeImpacts(result, targets, input, actual, evidence, conditions);
     if (evidence.m_fontReadbackLimit)
     {
         result.m_fontReadbackLimit = recordedReason(*evidence.m_fontReadbackLimit);
@@ -430,6 +429,8 @@ void checkImpacts(PaletteApplicationResult &result,
     {
         result.m_fontChanged = fontChanged;
     }
+    // 映射外画刷的回读可能复用证据回调的文本缓冲区，先独立保存字体限制。
+    observeImpacts(result, targets, input, actual, evidence, conditions);
     bool unconfirmed = evidenceFailed || (conditions.m_preserveFont && result.m_fontReadbackLimit.has_value());
     for (const std::vector<PaletteTarget> *records : {&evidence.m_adapterWrites, &evidence.m_styleChanges})
     {
