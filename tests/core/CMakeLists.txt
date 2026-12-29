@@ -49,7 +49,7 @@ reject_token_id(Conditional [["x" ? NAMED_ARRAY : "accent"]] NON_LITERAL)
 reject_token_id(Unterminated [["x" ? UNTERMINATED : "b"]] NON_LITERAL)
 
 if(X76CStyleCore_QtMajor EQUAL 5)
-    # 仅载体用例需要 moc 和事件循环，不改变核心库及源码宿主的接入要求。
+    # 测试载体的 moc 设置仅作用于本测试目标。
     find_package(Qt5 5.15 CONFIG REQUIRED COMPONENTS Core)
     core_test(X76CTokenIdQueueTest TokenId.Qt5QueuedDelivery TokenIdQueueTest.cpp)
     set_target_properties(X76CTokenIdQueueTest PROPERTIES AUTOMOC ON)
@@ -108,6 +108,7 @@ core_test(X76CBuiltinPreparationTest ThemePreparation.Builtins BuiltinPreparatio
 target_link_libraries(X76CBuiltinPreparationTest PRIVATE Threads::Threads)
 core_test(X76CThemeSnapshotTest ThemeSnapshot.TokenIds ThemeSnapshotTest.cpp)
 core_test(X76CThemeContextTest ThemeContext.InitialState ThemeContextTest.cpp)
+core_test(X76CThemeSubmissionTest ThemeContext.Submission ThemeSubmissionTest.cpp)
 core_test(X76CThemeSnapshotLifetimeTest ThemeSnapshot.Lifetime ThemeSnapshotLifetimeTest.cpp)
 target_link_libraries(X76CThemeSnapshotLifetimeTest PRIVATE Threads::Threads)
 core_test(X76CThemeChangeSetTest ThemeChangeSet.Compare ThemeChangeSetTest.cpp)

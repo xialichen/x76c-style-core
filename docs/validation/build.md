@@ -752,4 +752,20 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 (cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.InitialState$' --output-on-failure)
 ```
 
+## 主题提交与信号验收
+
+[ThemeContext.Submission](../../tests/core/ThemeSubmissionTest.cpp) 对照[完整状态与等值快照](scenarios.md#完整状态与等值快照)及[提交结果与版本](scenarios.md#提交结果与版本)：
+
+-   CTX-14、27、29：重复提交或提交等值快照，确认版本 `0` 或 `5`，状态不变、无通知。
+-   CTX-18、28：首次只更换强调色，确认 `1`，仅收到一次 `0 → 1`，核对 `accent` 修改、直接比较结果和外观标志。
+-   CTX-32：切换后切回，确认 `1`、`2`；用 `Qt::QueuedConnection` 延迟交付，分别读取两份完整状态。
+-   CTX-37、38：从 `5` 切换，核对同步观察到的状态、版本与通知，连续提交后重读结果 `6`、`7`、`8`。
+
+另检查比较器抛异常和同步通知内重复提交时的失败原因及后续恢复。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.Submission$' --output-on-failure)
+```
+
 各项实测版本及增量结果见 [SPEC-05 独立施工验证](spec-05-runs.md)。
