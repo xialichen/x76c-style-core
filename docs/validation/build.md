@@ -753,6 +753,8 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 [调色板颜色精度与透明度](scenarios.md#调色板颜色精度与透明度)（PAL-36～43）也由该入口验证。逐分量核对快照与候选纯色画刷的 16 位 RGBA，区分各分量的相邻等级、归一化与 8 位 Alpha。另验黑白底上半透明红替换不透明蓝，以及全透明红、蓝仍保留各自的 RGB。
 
+[目标画刷替换与未映射项保留](scenarios.md#目标画刷替换与未映射项保留)（PAL-44～53）的候选检查复用 `highlightBrushes()` 和 `texturedPalette()`。核对五种原画刷的整项替换、透明红替换渐变，以及未映射渐变的节点、几何、扩展和坐标模式、纹理像素与画刷变换。另查跨组隔离、低对比度文字、占位文字和整组拒绝后的输入纹理。
+
 ```sh
 cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
 (cd "$BUILD_DIR" && ctest -C Debug -R '^PaletteMapping\.Preview$' --output-on-failure)

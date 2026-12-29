@@ -1,8 +1,11 @@
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/ThemeSnapshot.h>
 
+#include <QBrush>
 #include <QColor>
+#include <QPalette>
 #include <QVector>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <optional>
@@ -120,9 +123,24 @@ std::optional<Diagnostic> mapEntry(const ThemeSnapshot &snapshot,
                       QStringLiteral("Palette source requires a Color value."),
                       std::move(entries));
     }
-    candidate.setColor(mapping.m_group,
-                       mapping.m_role,
-                       QColor::fromRgba64(color->red(), color->green(), color->blue(), color->alpha()));
+    const QColor replacement = QColor::fromRgba64(color->red(), color->green(), color->blue(), color->alpha());
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // Qt 5 设置文字颜色时可能连带修改占位文字。恢复原画刷，不改变其显式设置状态。
+    if (mapping.m_role == QPalette::Text || mapping.m_role == QPalette::WindowText ||
+        mapping.m_role == QPalette::ButtonText)
+    {
+        const QBrush placeholder = candidate.brush(mapping.m_group, QPalette::PlaceholderText);
+        // 由 Qt 给出占位文字新增的标记，不假定 resolve 掩码的位布局。
+        const uint original = candidate.resolve();
+        candidate.setBrush(mapping.m_group, QPalette::PlaceholderText, placeholder);
+        const uint temporary = candidate.resolve() & ~original;
+        candidate.setColor(mapping.m_group, mapping.m_role, replacement);
+        candidate.setBrush(mapping.m_group, QPalette::PlaceholderText, placeholder);
+        candidate.resolve(candidate.resolve() & ~temporary);
+        return std::nullopt;
+    }
+#endif
+    candidate.setColor(mapping.m_group, mapping.m_role, replacement);
     return std::nullopt;
 }
 } // namespace
