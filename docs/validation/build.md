@@ -805,11 +805,11 @@ gdb -nx -batch -ex 'set debuginfod enabled off' -ex 'set auto-load python-script
     -ex 'b verifyNoRequest' -ex run \
     -ex 'catch syscall open openat openat2 read readv pread64 preadv preadv2 creat rename renameat renameat2' \
     -ex 'condition 2 $_thread == 1' \
-    -ex 'rbreak ^Q\(Resource::\|File::open\|Settings::\(setValue\|sync\)\|PixmapCache::clear\|Widget::\(update\|repaint\)\|Layout::\(invalidate\|activate\)\|GuiApplication::set\|Application::set\)' \
+    -ex 'rbreak ^Q\(CoreApplication::postEvent\|Resource::\|File::open\|Settings::\(setValue\|sync\)\|PixmapCache::clear\|Widget::\(update\|repaint\)\|Layout::\(invalidate\|activate\)\|GuiApplication::set\|Application::set\)' \
     -ex finish -ex bt --args "$BUSINESS_HOST"
 ```
 
-确认 GUI 线程为 1、系统调用捕获点为 2 且 Qt 入口已绑定。预期直接返回 `main`。若提前停下，以调用栈区分宿主、主题操作和平台事件，不能仅凭调试器退出码判断。Windows 可在同一范围对相应 Qt 入口设函数断点。
+确认 GUI 线程为 1、系统调用捕获点为 2 且 Qt 入口（含 `QCoreApplication::postEvent`）已绑定。业务窗口自行投递的两类请求在函数入口之前，不影响区间内的主动投递复核。预期直接返回 `main`。若提前停下，以调用栈区分宿主、主题操作和平台事件，不能仅凭调试器退出码判断。Windows 可在同一范围对相应 Qt 入口设函数断点。
 
 ## 主题上下文的初始状态验收
 
