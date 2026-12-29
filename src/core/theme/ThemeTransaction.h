@@ -9,7 +9,7 @@
 
 namespace x76c::style
 {
-// 参与方只能在真实变化生效后、同步发布前完成交接，不能再否决已提交的状态。
+// 成功提交后交接（含无变化），只有真实变化才同步发布。交接不能再否决已确认的状态。
 class ThemeTransaction final
 {
 public:
@@ -22,9 +22,12 @@ public:
         const ThemeState previous = context.state();
         ThemeStateChangePtr change;
         const ThemeSubmissionResult result = context.commit(previous, candidate, change);
-        if (change)
+        if (!result.failure())
         {
             afterCommit();
+        }
+        if (change)
+        {
             Q_EMIT context.sig_stateChanged(change);
         }
         return result;

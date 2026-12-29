@@ -1,11 +1,16 @@
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
+#include <x76c/style/widgets/PaletteSwitch.h>
 
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
+
+#include "ThemeTransaction.h"
 
 #include <QApplication>
 #include <QBrush>
@@ -94,6 +99,11 @@ DiagnosticId targetNotSatisfied()
 DiagnosticId applicationRequired()
 {
     return diagnosticId(QStringLiteral("ApplicationRequired"));
+}
+
+DiagnosticId contextThreadRequired()
+{
+    return diagnosticId(QStringLiteral("ContextThreadRequired"));
 }
 
 DiagnosticId guiThreadRequired()
@@ -860,17 +870,14 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
     return Result<Mapping>::success(targets, impacts);
 }
 
-PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
-                                      Mapping mapping,
+namespace
+{
+PaletteApplicationResult applyChecked(const ThemeSnapshot &snapshot,
+                                      const Mapping &mapping,
                                       const PaletteConditions &conditions,
-                                      std::function<PaletteConditions()> recheck)
+                                      const std::function<PaletteConditions()> &recheck)
 {
     using Status = PaletteApplicationResult::Status;
-    const Result<Mapping> initial = preflightPalette(snapshot, mapping, conditions);
-    if (!initial.hasValue())
-    {
-        return {Status::Rejected, {}, initial.diagnostics()};
-    }
     const std::optional<PaletteConditions> latest = confirmConditions(conditions, recheck);
     if (!latest)
     {
@@ -936,6 +943,59 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     }
     result.m_status = completion(satisfied, unmet, unconfirmed);
     checkImpacts(result, *latest, targets, write.m_before, write.m_actual, write.m_fontChanged);
+    return result;
+}
+} // namespace
+
+PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
+                                      Mapping mapping,
+                                      const PaletteConditions &conditions,
+                                      std::function<PaletteConditions()> recheck)
+{
+    using Status = PaletteApplicationResult::Status;
+    const Result<Mapping> initial = preflightPalette(snapshot, mapping, conditions);
+    if (!initial.hasValue())
+    {
+        return {Status::Rejected, {}, initial.diagnostics()};
+    }
+    return applyChecked(snapshot, mapping, conditions, recheck);
+}
+
+PaletteSwitchResult switchPalette(ThemeContext &context,
+                                  ThemeState candidate,
+                                  Mapping mapping,
+                                  PaletteConditions conditions,
+                                  std::function<PaletteConditions()> recheck,
+                                  std::function<void(const PaletteApplicationResult &)> completed)
+{
+    PaletteSwitchResult result{preflightPalette(candidate.snapshot(), mapping, conditions), std::nullopt, std::nullopt};
+    if (!result.m_preflight.hasValue())
+    {
+        return result;
+    }
+    if (context.thread() != QThread::currentThread())
+    {
+        return {reject(WidgetPaletteDiagnostics::contextThreadRequired(),
+                       QStringLiteral("The theme context must belong to the GUI thread.")),
+                std::nullopt,
+                std::nullopt};
+    }
+    const auto apply = [&result, &candidate, &mapping, &conditions, &recheck, &completed]() noexcept
+    {
+        result.m_application = applyChecked(candidate.snapshot(), mapping, conditions, recheck);
+        if (completed)
+        {
+            try
+            {
+                completed(*result.m_application);
+            }
+            catch (...)
+            {
+                // 观察者不能改变已确定的后端结果或阻止主题发布。
+            }
+        }
+    };
+    result.m_submission = ThemeTransaction::submit(context, candidate, apply);
     return result;
 }
 
