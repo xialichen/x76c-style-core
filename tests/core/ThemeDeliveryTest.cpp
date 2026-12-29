@@ -75,19 +75,19 @@ void slowReceiverDoesNotHoldBackAnotherSubscription()
     Preview preview;
     Record fast;
     Record slow;
-    DeliveryThread first;
-    DeliveryThread second;
-    first.resume();
-    const ThemeSubscription one = fast.subscribe(preview.m_context, first.receiver());
-    const ThemeSubscription two = slow.subscribe(preview.m_context, second.receiver());
+    DeliveryThread fastThread;
+    DeliveryThread slowThread;
+    fastThread.resume();
+    const ThemeSubscription one = fast.subscribe(preview.m_context, fastThread.receiver());
+    const ThemeSubscription two = slow.subscribe(preview.m_context, slowThread.receiver());
     preview.submit(preview.m_green, 11);
     preview.submit(preview.m_dark, 12);
-    first.drain();
+    fastThread.drain();
     CHECK(fast.m_changes.size() == 2);
     checkThroughDark(fast, preview);
     CHECK(slow.m_initial.empty() && slow.m_changes.empty());
-    second.resume();
-    second.drain();
+    slowThread.resume();
+    slowThread.drain();
     CHECK(slow.m_changes.size() == 2);
     checkThroughDark(slow, preview);
 }
@@ -122,9 +122,9 @@ void readDelayedPair(const ThemeStateChangePtr &color, const ThemeStateChangePtr
     CHECK(QThread::currentThread() != QCoreApplication::instance()->thread());
     const ThemeState red(accentSnapshot(QStringLiteral("#ff0000")), EffectiveAppearance::Light);
     const ThemeState dark(red.snapshot(), EffectiveAppearance::Dark);
-    checkAccentChange(color, red, 2, true, false);
-    checkAccentChange(appearance, dark, 3, false, true);
-    checkAccentChange(color, red, 2, true, false);
+    checkAccentChange(color, red, 2, ChangeKind::ColorOnly);
+    checkAccentChange(appearance, dark, 3, ChangeKind::AppearanceOnly);
+    checkAccentChange(color, red, 2, ChangeKind::ColorOnly);
 }
 
 void delayedColorAndAppearanceRemainSeparate()
@@ -134,15 +134,18 @@ void delayedColorAndAppearanceRemainSeparate()
     ThemeContext context(red);
     submitChanged(context, blue, 1);
     Record record;
-    QObject receiver;
-    const ThemeSubscription subscription = record.subscribe(context, receiver);
+    DeliveryThread worker;
+    const ThemeSubscription subscription = record.subscribe(context, worker.receiver());
+    worker.resume();
+    worker.drain();
+    checkStart(record, blue, 1);
+    worker.pause();
     submitChanged(context, red, 2);
     submitChanged(context, ThemeState(red.snapshot(), EffectiveAppearance::Dark), 3);
-    deliverQueuedCalls();
-    checkStart(record, blue, 1);
-    CHECK(record.m_changes.size() == 2);
-    DeliveryThread worker;
+    CHECK(record.m_changes.empty());
     worker.resume();
+    worker.drain();
+    CHECK(record.m_changes.size() == 2);
     CHECK(QMetaObject::invokeMethod(
         &worker.receiver(),
         [color = record.m_changes[0], appearance = record.m_changes[1]]() { readDelayedPair(color, appearance); },
