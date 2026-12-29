@@ -106,6 +106,7 @@ core_test(X76CThemeValidationTest ThemeDefinition.Validation ThemeValidationTest
 core_test(X76CThemePreparationTest ThemePreparation.Native ThemePreparationTest.cpp)
 core_test(X76CThemeSnapshotTest ThemeSnapshot.TokenIds ThemeSnapshotTest.cpp)
 core_test(X76CThemeSnapshotLifetimeTest ThemeSnapshot.Lifetime ThemeSnapshotLifetimeTest.cpp)
+target_link_libraries(X76CThemeSnapshotLifetimeTest PRIVATE Threads::Threads)
 core_test(X76CThemeChangeSetTest ThemeChangeSet.Compare ThemeChangeSetTest.cpp)
 core_test(X76CReferenceTypeTest ThemePreparation.ReferenceType ReferenceTypeTest.cpp)
 core_test(X76CTokenContractTest ThemePreparation.Contract TokenContractTest.cpp)
