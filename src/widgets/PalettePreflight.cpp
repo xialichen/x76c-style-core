@@ -165,6 +165,16 @@ DiagnosticId expectedEffect()
 {
     return diagnosticId(QStringLiteral("ExpectedEffect"));
 }
+
+DiagnosticId fontEffectNotAccepted()
+{
+    return diagnosticId(QStringLiteral("FontEffectNotAccepted"));
+}
+
+DiagnosticId expectedFontEffect()
+{
+    return diagnosticId(QStringLiteral("ExpectedFontEffect"));
+}
 } // namespace WidgetPaletteDiagnostics
 
 namespace
@@ -311,6 +321,11 @@ bool sameBrush(const QBrush &left, const QBrush &right)
     if (leftImage.format() == rightImage.format())
     {
         return leftImage == rightImage;
+    }
+    // 单色位图是可着色蒙版，同样的黑白像素存成彩色纹理后不再使用画刷颜色。
+    if (leftImage.depth() == 1 || rightImage.depth() == 1)
+    {
+        return leftImage.depth() == rightImage.depth() && leftImage.convertToFormat(rightImage.format()) == rightImage;
     }
     // 存储格式本身不是外观差异；不能降到 8 位或先预乘 Alpha。
 #if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
@@ -585,6 +600,22 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
             diagnostic(WidgetPaletteDiagnostics::applicationPalettePropagation(),
                        DiagnosticSeverity::Info,
                        QStringLiteral("Setting the application palette may reset class palettes and notify widgets.")));
+        if (conditions.m_fontEffect != PaletteFontEffect::NotExpected)
+        {
+            if (conditions.m_fontEffect != PaletteFontEffect::Accepted)
+            {
+                return reject(WidgetPaletteDiagnostics::fontEffectNotAccepted(),
+                              QStringLiteral("An unavoidable font change requires acceptance."));
+            }
+            if (conditions.m_preserveFont)
+            {
+                return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
+                              QStringLiteral("An unavoidable font change conflicts with font isolation."));
+            }
+            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedFontEffect(),
+                                      DiagnosticSeverity::Info,
+                                      QStringLiteral("A font change is expected.")));
+        }
         for (const PaletteEffect &effect : conditions.m_effects)
         {
             if (!concrete(effect.m_target))

@@ -1193,6 +1193,15 @@ void checkTextureChanges(QApplication &app)
     QBrush converted(tile.textureImage().convertToFormat(QImage::Format_RGBA64));
     converted.setTransform(tile.transform());
     checkTextureIsolation(app, tile, converted, false);
+    QImage mask(2, 1, QImage::Format_Mono);
+    mask.setColorTable({qRgb(255, 255, 255), qRgb(0, 0, 0)});
+    mask.fill(0);
+    mask.setPixel(1, 0, 1);
+    QBrush tinted(mask);
+    tinted.setColor(Qt::red);
+    QBrush plain(mask.convertToFormat(QImage::Format_RGB32));
+    plain.setColor(Qt::red);
+    checkTextureIsolation(app, tinted, plain, true);
     QBrush shifted = tile;
     shifted.setTransform(QTransform::fromTranslate(4, 5));
     checkTextureIsolation(app, tile, shifted, true);
@@ -1254,6 +1263,41 @@ struct FontChange final : QObject
 
     bool m_changed = false;
 };
+
+void checkExpectedFontChange(QApplication &app)
+{
+    QApplication::setPalette(lightPalette());
+    const QFont before = QApplication::font();
+    FontChange host;
+    app.installEventFilter(&host);
+    PaletteConditions conditions = allowed(app);
+    conditions.m_fontEffect = PaletteFontEffect::NotAccepted;
+    const auto apply = [&conditions](const PaletteConditions &latest)
+    { return applyPalette(selectionSnapshot(), PAIR, conditions, [&latest]() { return latest; }); };
+    const PaletteApplicationResult rejected = apply(allowed(app));
+    checkDenied(rejected, WidgetPaletteDiagnostics::fontEffectNotAccepted());
+    findImpactDiagnostic(
+        rejected, WidgetPaletteDiagnostics::fontEffectNotAccepted(), QStringLiteral("FontEffectNotAccepted"));
+    const PaletteConditions refused = conditions;
+    conditions.m_fontEffect = PaletteFontEffect::Accepted;
+    checkDenied(apply(refused), WidgetPaletteDiagnostics::fontEffectNotAccepted());
+    PaletteConditions protectedFont = conditions;
+    protectedFont.m_preserveFont = true;
+    protectedFont.m_canPreserveFont = true;
+    checkDenied(apply(protectedFont), WidgetPaletteDiagnostics::isolationUnavailable());
+    PaletteConditions activeWrite = conditions;
+    activeWrite.m_requiredAdditionalWrite = QStringLiteral("Font");
+    checkDenied(apply(activeWrite), WidgetPaletteDiagnostics::additionalWriteRequired());
+    CHECK(!host.m_changed && before == QApplication::font());
+    const PaletteApplicationResult result = apply(conditions);
+    CHECK(result.m_status == ApplicationStatus::Applied && result.m_fontChanged == true);
+    CHECK(host.m_changed && before != QApplication::font());
+    const Diagnostic &info = findImpactDiagnostic(
+        result, WidgetPaletteDiagnostics::expectedFontEffect(), QStringLiteral("ExpectedFontEffect"));
+    CHECK(info.severity() == DiagnosticSeverity::Info);
+    app.removeEventFilter(&host);
+    QApplication::setFont(before);
+}
 
 void checkFontChange(QApplication &app, bool auditedWrite)
 {
@@ -1607,6 +1651,7 @@ int main(int argc, char **argv)
     checkTextureChanges(app);
     checkUnauthorizedBrush(app, false);
     checkUnauthorizedBrush(app, true);
+    checkExpectedFontChange(app);
     checkFontChange(app, false);
     checkFontChange(app, true);
 }

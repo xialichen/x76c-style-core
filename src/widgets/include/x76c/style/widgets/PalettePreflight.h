@@ -74,6 +74,12 @@ namespace WidgetPaletteDiagnostics
 
 /** @brief ExpectedEffect：已接受的预期连带影响，不表示已发生。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId expectedEffect();
+
+/** @brief FontEffectNotAccepted：上层未接受必然出现的字体连带变化，无必备参数。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId fontEffectNotAccepted();
+
+/** @brief ExpectedFontEffect：已接受预期字体变化，不表示已发生，无必备参数。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId expectedFontEffect();
 } // namespace WidgetPaletteDiagnostics
 
 /** @brief 一项具体画刷范围。多组须分别列出，不推断默认组或角色。 */
@@ -112,6 +118,14 @@ struct PaletteEffect final
 {
     PaletteTarget m_target;  ///< 受影响的具体画刷。
     bool m_accepted = false; ///< 本次明确接受此影响，不扩大写入授权。
+};
+
+/** @brief 宿主对本次全局换色必然引起的字体连带变化的判断，不授权主动设置字体。 */
+enum class PaletteFontEffect
+{
+    NotExpected, ///< 未预见必然的字体变化，不保证不变。
+    NotAccepted, ///< 已预见且尚未接受。
+    Accepted     ///< 已明确接受。
 };
 
 /** @brief 宿主明确判定的失效原因，对应同名无参数错误诊断。 */
@@ -160,6 +174,7 @@ struct PaletteConditions final
      * 证据目标不具体时报 InvalidConstraintTarget；两者均不宣称成功，仍保留可观测画刷结果。
      */
     std::function<PaletteEvidence()> m_evidence = {};
+    PaletteFontEffect m_fontEffect = PaletteFontEffect::NotExpected; ///< 当前预期的字体影响，与字体隔离要求不能冲突。
 };
 
 /** @brief 在 QApplication 所在线程预检一次明确的应用换色请求。
@@ -181,6 +196,7 @@ struct PaletteConditions final
  *   必含 tokenId（QString 完整标识）、group、role（qint64 枚举值）。
  * - InvalidConstraintTarget、EffectNotAccepted、ExpectedEffect：约束目标不具体、未接受或已接受的
  *   预期连带影响，必含 group、role（qint64 枚举值）。
+ * - FontEffectNotAccepted、ExpectedFontEffect：未接受或已接受必然的字体连带变化，无必备参数。
  * - ApplicationPalettePropagation：全局设置可能重置类调色板并通知控件。
  *   此项和 ExpectedEffect 是预先提示，不表示已发生变化。
  */
