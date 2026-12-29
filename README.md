@@ -413,7 +413,7 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 ## 预览调色板换色
 
-只需链接 `X76C::StyleCore`。给定就绪的 `ThemeSnapshot snapshot` 和输入 `QPalette input`，无需提交快照、创建应用对象或指定明暗模式：
+只需链接 `X76C::StyleCore`，无需安装 Qt Widgets 开发组件。可直接运行[独立预览宿主](docs/validation/build.md#独立调色板预览宿主)。给定就绪的 `ThemeSnapshot snapshot` 和输入 `QPalette input`，无需提交快照、创建应用对象或指定明暗模式：
 
 ```cpp
 #include <x76c/style/PaletteMapping.h>
