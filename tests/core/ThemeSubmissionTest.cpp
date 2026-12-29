@@ -76,7 +76,7 @@ void checkState(const ThemeState &actual, const ThemeState &expected)
     CHECK(ThemeChangeSet::compare(actual.snapshot(), expected.snapshot()).isEmpty());
 }
 
-ThemeStateChangePtr submitChange(ThemeContext &context, const ThemeState &candidate, quint64 previousRevision)
+Observation submitChange(ThemeContext &context, const ThemeState &candidate, quint64 previousRevision)
 {
     const ThemeState before = context.state();
     CHECK(context.revision() == previousRevision);
@@ -98,7 +98,7 @@ ThemeStateChangePtr submitChange(ThemeContext &context, const ThemeState &candid
     checkState(change->state(), candidate);
     CHECK(change->appearanceChanged() == (before.appearance() != candidate.appearance()));
     CHECK(change->changes().entries() == ThemeChangeSet::compare(before.snapshot(), candidate.snapshot()).entries());
-    return change;
+    return record;
 }
 
 void submitEquivalent(ThemeContext &context, const ThemeState &candidate)
@@ -133,7 +133,7 @@ void comparesAllAppearances()
             }
             else
             {
-                CHECK(submitChange(context, candidate, 0)->changes().isEmpty());
+                CHECK(submitChange(context, candidate, 0).m_change->changes().isEmpty());
             }
         }
     }
@@ -169,10 +169,11 @@ void preservesOrAdoptsEquivalentRotation()
     CHECK(read(unchanged.state().snapshot()) == 0);
 
     ThemeContext changed(initial);
-    const ThemeStateChangePtr change = submitChange(changed, ThemeState(fullTurn, EffectiveAppearance::Dark), 0);
-    CHECK(change->changes().isEmpty());
+    const Observation record = submitChange(changed, ThemeState(fullTurn, EffectiveAppearance::Dark), 0);
+    CHECK(record.m_change->changes().isEmpty());
+    CHECK(read(record.m_state.snapshot()) == 360);
     CHECK(read(changed.state().snapshot()) == 360);
-    CHECK(read(change->state().snapshot()) == 360);
+    CHECK(read(record.m_change->state().snapshot()) == 360);
 }
 
 void switchesToDark(quint64 revision)
@@ -188,7 +189,7 @@ void switchesToDark(quint64 revision)
         }
         checkState(context.state(), blue);
         const ThemeState candidate(changeAccent ? purple.snapshot() : blue.snapshot(), EffectiveAppearance::Dark);
-        const ThemeStateChangePtr change = submitChange(context, candidate, revision);
+        const ThemeStateChangePtr change = submitChange(context, candidate, revision).m_change;
         const ThemeChangeSet changes = change->changes();
         if (changeAccent)
         {
@@ -207,7 +208,7 @@ void clearsDarkAppearance()
     const ThemeSnapshot blue = accentState(declarationsA().front()).snapshot();
     ThemeContext context(ThemeState(blue, EffectiveAppearance::Dark));
     const ThemeState candidate(blue, EffectiveAppearance::Unspecified);
-    CHECK(submitChange(context, candidate, 0)->changes().isEmpty());
+    CHECK(submitChange(context, candidate, 0).m_change->changes().isEmpty());
 }
 
 void doesNotInferAppearanceFromBackground()
@@ -219,7 +220,7 @@ void doesNotInferAppearanceFromBackground()
             .snapshot()
             .value();
     const ThemeState candidate(black, EffectiveAppearance::Unspecified);
-    const ThemeStateChangePtr change = submitChange(context, candidate, 0);
+    const ThemeStateChangePtr change = submitChange(context, candidate, 0).m_change;
     const Color background = context.state().snapshot().designValue(BACKGROUND).value().asColor().value();
     CHECK(background.red() == 0 && background.green() == 0 && background.blue() == 0);
     CHECK(change->changes().kind(BACKGROUND) == ThemeChangeSet::Kind::Added);
@@ -232,12 +233,12 @@ void keepsAppearanceTokenIndependent()
     { return ThemePreparation::prepareDeclarations({{token, TokenDefinition::literal(text)}}).snapshot().value(); };
     const ThemeSnapshot light = prepare(QStringLiteral("Light"));
     ThemeContext context(ThemeState(light, EffectiveAppearance::Light));
-    const ThemeStateChangePtr first = submitChange(context, ThemeState(light, EffectiveAppearance::Dark), 0);
+    const ThemeStateChangePtr first = submitChange(context, ThemeState(light, EffectiveAppearance::Dark), 0).m_change;
     CHECK(first->changes().isEmpty());
     CHECK(context.state().snapshot().nativeValue<QString>(token) == QStringLiteral("Light"));
 
     const ThemeState candidate(prepare(QStringLiteral("Unspecified")), EffectiveAppearance::Dark);
-    const ThemeStateChangePtr second = submitChange(context, candidate, 1);
+    const ThemeStateChangePtr second = submitChange(context, candidate, 1).m_change;
     CHECK(second->changes().entries().size() == 1);
     CHECK(second->changes().kind(token) == ThemeChangeSet::Kind::Modified);
     CHECK(context.state().snapshot().nativeValue<QString>(token) == QStringLiteral("Unspecified"));
