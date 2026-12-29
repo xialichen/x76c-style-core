@@ -2,7 +2,10 @@
 #include <x76c/style/ThemePreparation.h>
 
 #include <QApplication>
+#include <QBrush>
+#include <QColor>
 #include <QCommonStyle>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QFont>
 #include <QImage>
@@ -10,10 +13,13 @@
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QPointer>
+#include <QSize>
+#include <QStyle>
 #include <QWidget>
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -56,9 +62,11 @@ struct BusinessWindow final : QWidget
             case QEvent::ApplicationPaletteChange:
             case QEvent::ApplicationFontChange:
             case QEvent::StyleChange:
+                m_appearanceEvents.push_back(event->type());
+                break;
             case QEvent::LayoutRequest:
             case QEvent::UpdateRequest:
-                m_events.push_back(event->type());
+                m_refreshEvents.push_back(event->type());
                 break;
             default:
                 break;
@@ -67,12 +75,16 @@ struct BusinessWindow final : QWidget
     }
 
     std::vector<Write> m_requests;
-    std::vector<QEvent::Type> m_events;
+    std::vector<QEvent::Type> m_appearanceEvents;
+    std::vector<QEvent::Type> m_refreshEvents;
 };
 
 struct Appearance final
 {
-    explicit Appearance(const BusinessWindow &window) : m_requests(window.m_requests), m_events(window.m_events) {}
+    explicit Appearance(const BusinessWindow &window)
+        : m_requests(window.m_requests), m_appearanceEvents(window.m_appearanceEvents)
+    {
+    }
 
     void checkUnchanged(BusinessWindow &window) const
     {
@@ -81,14 +93,14 @@ struct Appearance final
         CHECK(QApplication::font() == m_font);
         CHECK(QApplication::palette() == m_palette);
         CHECK(window.m_requests == m_requests);
-        CHECK(window.m_events == m_events);
+        CHECK(window.m_appearanceEvents == m_appearanceEvents);
     }
 
     QPointer<QStyle> m_style = QApplication::style();
     QFont m_font = QApplication::font();
     QPalette m_palette = QApplication::palette();
     std::vector<Write> m_requests;
-    std::vector<QEvent::Type> m_events;
+    std::vector<QEvent::Type> m_appearanceEvents;
 };
 
 void installBusinessAppearance(BusinessWindow &window)
@@ -279,8 +291,8 @@ void verifyNoRequest(BusinessWindow &window)
     ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
     Subscriber first;
     Subscriber second;
-    const ThemeSubscription one = first.subscribe(context);
-    const ThemeSubscription two = second.subscribe(context);
+    const ThemeSubscription firstSubscription = first.subscribe(context);
+    const ThemeSubscription secondSubscription = second.subscribe(context);
     const auto checkPending = [&context, &first, &second, &blue, &before, &window, &inputs]()
     {
         CHECK(context.revision() == 0 && context.state().appearance() == EffectiveAppearance::Light);
@@ -330,7 +342,12 @@ int main(int argc, char **argv)
     window.deliverRequests();
     const std::vector<Write> expected{Write::Style, Write::Font, Write::Palette};
     CHECK(window.m_requests == expected);
-    CHECK(!window.m_events.empty());
+    CHECK(!window.m_appearanceEvents.empty());
     checkBusinessAppearance();
+    const std::size_t refreshCount = window.m_refreshEvents.size();
+    // 业务自行排队的刷新不能归因于随后发生的主题操作。
+    QCoreApplication::postEvent(&window, new QEvent(QEvent::LayoutRequest));
+    QCoreApplication::postEvent(&window, new QEvent(QEvent::UpdateRequest));
     verifyNoRequest(window);
+    CHECK(window.m_refreshEvents.size() >= refreshCount + 2);
 }
