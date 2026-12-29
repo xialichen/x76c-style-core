@@ -522,6 +522,19 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 - SNAP-34、[SNAP-46](scenarios.md#快照不可变性与独立性)：切换到同名复合阴影后，旧快照的 `panel.elevation` 按阴影读取返回 `TypeMismatch`，按原等级类型仍读到 `3`。
 - SNAP-35、36：两次独立定义的整数等级均接受 `3`，但无法据此确认身份一致。查询只返回 `TypeMismatch`，不交付值，也不据此断言身份不同。
 
+## 快照与取值的独立性验收
+
+[#56](https://github.com/xialichen/x76c-style-core/issues/56) 的 [ThemeSnapshot.Lifetime](../../tests/core/ThemeSnapshotLifetimeTest.cpp) 通过公开准备、枚举和查询接口核对 [SNAP-42～44](scenarios.md#快照不可变性与独立性)。`BUILD_DIR` 指向已启用测试的构建目录。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSnapshotLifetimeTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]Lifetime$' --output-on-failure
+```
+
+- SNAP-42：编辑强调色和圆角，在重新准备前后核对旧快照的三个标识、蓝色强调色与引用背景、尺寸 6；新快照两项均为紫色，尺寸为 12。
+- SNAP-43：修改测试材质的半径、染色、噪声、集合及嵌套元素，重试后核对新值。旧快照保留 20、蓝色、0.1、原集合和类型身份；原值判等，仅改嵌套元素则不等。
+- SNAP-44：修改材质及原生集合的取值副本，按原标识重读快照仍得原值。释放快照后再读取独立持有的设计值和已修改的原生副本。
+
 ## 快照比较的独立验收
 
 [#54](https://github.com/xialichen/x76c-style-core/issues/54) 的 [ThemeChangeSet.Compare](../../tests/core/ThemeChangeSetTest.cpp) 通过公开接口比较[候选快照 A、B](../../tests/core/ChangeSetSamples.h) 和合法空快照。`BUILD_DIR` 指向已启用测试的构建目录。
