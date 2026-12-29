@@ -25,3 +25,9 @@
 - [Widgets.FillStyle](../../tests/widgets/FillStyleTest.cpp)：只带 `FillStyle.cpp`、`FillStyle.h` 和 `Adoption.h`。宿主先设橙色选区、灰色按钮和黑色按钮文字。只向普通按钮提供填充样式，不提供宽度或描边实现。主题的白字不变，版本 `0` 和 `1` 的按钮左侧主体实测分别为 `#0000ff` 和 `#00ff00`，中央字形均有不透明白色像素，不要求抗锯齿边缘为纯白。
 - 独立反例：提交空快照与 `Dark` 到版本 `2`。同一实例报告已尝试 `2`、缺值、保留 `1`，实际仍为绿色、白字和 `Light`。应用样式实例及调色板保持原样。这不是两个样式共享主题时的紫色缺宽序列。
 - 完整预设：Qt 5 每配置 68/68，Qt 6 每配置 67/67，共 540 次通过。独立迁移包 16/16 通过。
+
+### #110 · 仅代理描边（ADOPT-01、79）
+
+- [Widgets.OutlineStyle](../../tests/widgets/OutlineStyleTest.cpp)：只带 `OutlineStyle.cpp`、`OutlineStyle.h`、`Adoption.h` 和三个夹具 `ButtonPreview.h`、`PreviewTheme.h`、`ButtonPixels.h`，不编译填充样式。宿主显式移交独占的 `QCommonStyle`；空输入被拒绝，预览结束后基础实例随代理销毁，应用原样式未被接管。此处只验可交付实例，供应和失败专项归 SPEC-08。
+- 宽度 2、白字和蓝色的 `Light` 初态确实采用版本 `0`。另一个实例在缺宽度时接入，不具备首绘依据，不能借用前者的状态。按公开的 `PM_ButtonMargin` 读取示例的单侧度量，宽度 `2 → 4` 对应 `8 → 10`。抓取四边、内沿及白色字形；在 WSLg Qt 5 另设 `QT_SCALE_FACTOR=1.5`，边宽实测 `3 → 6` 个物理像素。单独用半透明按钮画刷在透明背景上绘制，内部仍是原画刷而非叠在蓝色上。
+- 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。
