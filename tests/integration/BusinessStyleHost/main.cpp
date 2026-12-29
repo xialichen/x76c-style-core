@@ -20,22 +20,33 @@
 #include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFont>
 #include <QImage>
+#include <QListWidget>
+#include <QListWidgetItem>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QPointer>
 #include <QProxyStyle>
+#include <QRect>
 #include <QSize>
 #include <QString>
 #include <QStyle>
+#include <QStyleOption>
+#include <QTimer>
 #include <QTransform>
 #include <QWidget>
+#include <QWindow>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -64,7 +75,26 @@ struct BusinessStyle final : QCommonStyle
         QCommonStyle::polish(palette);
     }
 
+    void drawControl(ControlElement element,
+                     const QStyleOption *option,
+                     QPainter *painter,
+                     const QWidget *widget) const override
+    {
+        if (element == CE_ItemViewItem && option->state.testFlag(State_Selected))
+        {
+            // 业务选区固定用绿色，不依赖窗口是否获得焦点，也不修改控件调色板。
+            const QColor fill(Qt::green);
+            painter->fillRect(option->rect, fill);
+            m_highlight = option->palette.brush(QPalette::Active, QPalette::Highlight);
+            m_selectionFill = fill;
+            return;
+        }
+        QCommonStyle::drawControl(element, option, painter, widget);
+    }
+
     int m_polishes = 0;
+    mutable QBrush m_highlight;
+    mutable QColor m_selectionFill;
 };
 
 enum class Write
@@ -354,6 +384,67 @@ void verifyPreflight(QApplication &app, BusinessWindow &window)
     subscriber.checkInitialOnly();
 }
 
+struct SelectionList final : QListWidget
+{
+    void paintEvent(QPaintEvent *event) override
+    {
+        QListWidget::paintEvent(event);
+        m_painted = windowHandle() && windowHandle()->isExposed();
+    }
+
+    bool m_painted = false;
+};
+
+void verifySelectionPainting(const QPalette &candidate, const BusinessStyle &style)
+{
+    const QString platform = QApplication::platformName();
+    CHECK(platform == QStringLiteral("xcb") || platform == QStringLiteral("windows") ||
+          platform.startsWith(QStringLiteral("wayland")));
+    SelectionList list;
+    list.setAttribute(Qt::WA_ShowWithoutActivating);
+    list.setFocusPolicy(Qt::NoFocus);
+    list.resize(240, 100);
+    QListWidgetItem *item = new QListWidgetItem(&list);
+    item->setSizeHint(QSize(160, 48));
+    item->setSelected(true);
+    list.show();
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    timeout.start(5000);
+    while (!list.windowHandle()->isExposed() && timeout.isActive())
+    {
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
+    list.viewport()->update();
+    while (!list.m_painted && timeout.isActive())
+    {
+        QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+    }
+    CHECK(list.m_painted && list.windowHandle()->isExposed());
+    CHECK(list.style() == &style);
+    const QBrush preview = candidate.brush(QPalette::Active, QPalette::Highlight);
+    const QBrush readback = QApplication::palette().brush(QPalette::Active, QPalette::Highlight);
+    CHECK(preview == QBrush(QColor(PURPLE)) && readback == preview);
+    CHECK(list.viewport()->palette().brush(QPalette::Active, QPalette::Highlight) == preview);
+    // grab 会触发另一次绘制，先核对显示窗口时样式实际收到的画刷与采用的颜色。
+    const QColor painted = style.m_selectionFill;
+    CHECK(style.m_highlight == preview && painted == QColor(Qt::green));
+    const QRect selection = list.visualItemRect(item);
+    CHECK(!selection.isEmpty() && list.viewport()->rect().contains(selection));
+    const QImage pixels = list.viewport()->grab(selection).toImage();
+    CHECK(!pixels.isNull());
+    const QColor pixel = pixels.pixelColor(pixels.rect().center());
+    CHECK(pixel == QColor(Qt::green));
+    std::printf("PAL-56 Qt=%s platform=%s exposed=%d candidate=solid:%s readback=solid:%s style=%s pixel=%s\n",
+                qVersion(),
+                qPrintable(platform),
+                list.windowHandle()->isExposed(),
+                qPrintable(preview.color().name()),
+                qPrintable(readback.color().name()),
+                qPrintable(painted.name()),
+                qPrintable(pixel.name()));
+}
+
 void verifyApplication(QApplication &app, BusinessWindow &window)
 {
     using namespace x76c::style::widgets;
@@ -404,7 +495,8 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
     const QBrush target(QColor(128, 0, 128));
     QPalette expected = before.m_palette;
     expected.setBrush(QPalette::Active, QPalette::Highlight, target);
-    CHECK(expected != before.m_palette && checked(generatePalette(purple, mapping, before.m_palette)) == expected);
+    const QPalette candidate = checked(generatePalette(purple, mapping, before.m_palette));
+    CHECK(expected != before.m_palette && candidate == expected);
     const PaletteApplicationResult applied = applyPalette(purple, mapping, authorize(), authorize);
     CHECK(applied.m_status == PaletteApplicationResult::Status::Applied && applied.wrotePalette());
     CHECK(applied.m_targets.size() == 1);
@@ -419,6 +511,9 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
         CHECK(window.m_appearanceEvents[index] == QEvent::ApplicationPaletteChange);
     }
     CHECK(matchesSubmission(applied.m_submitted, expected));
+    CHECK(QApplication::palette() == expected);
+    verifySelectionPainting(candidate, style);
+    CHECK(QApplication::style() == before.m_style.data() && QApplication::font() == before.m_font);
     CHECK(QApplication::palette() == expected);
     CHECK(context.revision() == 0);
     subscriber.checkInitialOnly();

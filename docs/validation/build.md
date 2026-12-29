@@ -811,6 +811,8 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 
 [#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 是路径 B 的无换色请求对照。源码宿主显式启用适配层，仅链接 `X76C::StyleWidgets`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
 
+两种宿主均包含真实窗口绘制检查，请在 Windows 桌面（`windows`）或 WSLg 图形会话（`QT_QPA_PLATFORM=xcb`）运行。缺少图形会话时将 PAL-56 记为未完成，不用无头插件替代。保留下方 `ctest -V` 输出的 `PAL-56` 行，逐环境记录 Qt 版本、平台插件、窗口暴露状态和四项颜色证据。
+
 ```sh
 cmake -S tests/integration/BusinessStyleHost -B build/business -DCMAKE_CXX_STANDARD=17 \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_PREFIX"
@@ -836,6 +838,7 @@ cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
 
 - PAL-98、PREP-21、DIFF-41：先核对宿主主动设置样式、字体和调色板的记录，另记业务窗口事件和完整外观。蓝色生效期间，缺失引用的草稿准备失败，紫色用户层准备成功。查询、枚举和比较只得到 `accent` 修改；输入、类型身份、状态、版本、通知及外观不变。检查自定义解析计数和缓存项，宿主另行投递更新、布局请求并确认已接收。这类窗口事件只记录，不用来归因；主题是否主动请求刷新按下方调用栈复核。
 - PAL-28、34、80、88：`verifyApplication` 依次检查显式空映射、未重新授权、单独更改活动组选区背景和重新授权后目标已满足。对照业务样式润色、整份提交参数、实际回读、字体、样式、版本和订阅。Qt 可能润色基础配色或多次润色，不能用润色参数或次数代替提交内容和设置次数。将下方断点换为 `verifyApplication`，仅对 `QApplication::setPalette`、`setStyle`、`setFont` 设函数断点，每次命中检查调用栈后继续；适配层仅在需写分支直接调用一次 `setPalette`。
+- [#101](https://github.com/xialichen/x76c-style-core/issues/101) PAL-56：`verifyApplication` 确认 `Applied` 和提交内容后，`verifySelectionPainting` 显示有选中项的列表，等待窗口暴露和绘制事件。核对候选、应用回读及样式收到的 `Active / Highlight` 均为紫色纯色（`#800080`）。先检查 `BusinessStyle::drawControl` 的选区填充记录，再用视口 `grab` 独立重绘选区，按返回图像的物理尺寸取中心像素；两者均为绿色（`#00ff00`）。不读取桌面截图，不要求窗口获得焦点。绘制后复核样式实例、字体及整份应用调色板。
 - PAL-81、85、68、69：`verifySelectionPair` 在业务样式下先更新活动组和非活动组选区，再以相同终态验证无须写入。业务自行修改禁用组选区文字后仍不写；再改变非活动组选区背景则按完整映射写入。逐项对照来源、组、角色和画刷，检查整份候选、提交内容与应用配色，包括按钮纹理。用 `checkPair` 作断点范围，排除宿主自行设置配色的调用。
 - PAL-05、09、15：`verifyPreview` 在浅色应用中显式预览深色配色，检查并放弃候选，再检查未授权应用被拒绝及缺值映射生成失败。对照输入、业务样式润色、窗口外观事件、字体、配色、主题状态与订阅。按下方方法在该函数内检查 `setPalette`、`setStyle`、`setFont` 调用栈，排除宿主安装基线，预览期间应无调用。
 - PAL-14、55：同一函数再从浅色预览。`applyAfterHostChange` 先由宿主改用白字深灰底，第二次仅换按钮纹理；每次重新授权换选区，分别对照 `m_submitted`、目标回读、实际配色、纹理像素与变换、窗口事件和旧结果。区分宿主设置与适配层设置，不从事件次数推断写入次数或归因。

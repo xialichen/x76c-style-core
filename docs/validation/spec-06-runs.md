@@ -34,6 +34,8 @@
 
 - **#100 · 单次授权恢复**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。逐项目核对独立授权、目标失效、部分恢复、未知范围和原写入事实。
 
+- **#101 · 业务绘制**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。验证真实窗口使用业务样式绘制的颜色独立于调色板的候选和实际回读。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -54,3 +56,4 @@
 | [#98](https://github.com/xialichen/x76c-style-core/issues/98) 完整写入后分清失败、部分完成与无法确认 | 61 | 60 | 通过 | 19 |
 | [#99](https://github.com/xialichen/x76c-style-core/issues/99) 在换色前说明不可避免的影响，事后区分归因和观测限制 | 61 | 60 | 通过 | 19 |
 | [#100](https://github.com/xialichen/x76c-style-core/issues/100) 另行授权后按项恢复画刷，保留原写入事实 | 61 | 60 | 通过 | 19 |
+| [#101](https://github.com/xialichen/x76c-style-core/issues/101) 用真实业务样式区分调色板回读与控件绘制 | 61 | 60 | 通过 | 19 |
