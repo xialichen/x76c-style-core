@@ -4,11 +4,16 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
+#include <thread>
+#include <typeindex>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "ChangeSetSamples.h"
+#include "ConcurrentOperations.h"
 
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
@@ -179,6 +184,105 @@ void independentNativeCopyKeepsItsEdits()
     const std::vector<int> edited{0, 75, 100};
     CHECK(copy == edited);
 }
+
+void concurrentReadsMatchSerialChecks()
+{
+    const DesignType material = materialType();
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(material).hasValue());
+    const TypeRegistry registry = builder.build();
+    const Result<DesignType> color = registry.find(builtIn(QStringLiteral("Color")));
+    const Result<DesignType> dimension = registry.find(builtIn(QStringLiteral("Dimension")));
+    const Result<DesignType> duration = registry.find(builtIn(QStringLiteral("Duration")));
+    const LayeredMaterial expected = blueMaterial();
+    const ThemeSnapshot snapshot =
+        prepare({{BORDER, TokenDefinition::literal(2)},
+                 {ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), color.value().id())},
+                 {RADIUS, TokenDefinition::literal(20, dimension.value().id())},
+                 {ANIMATION, TokenDefinition::literal(150, duration.value().id())},
+                 {MATERIAL, TokenDefinition::literal(expected, material.id())}},
+                registry);
+    const std::vector<TokenId> expectedIds{BORDER, ACCENT, RADIUS, ANIMATION, MATERIAL};
+    const Result<Duration> time = Duration::fromMilliseconds(150);
+    const auto check = [&snapshot, &expectedIds, &expected, &time, &color, &dimension, &duration, &material]()
+    {
+        const std::vector<TokenId> ids = snapshot.tokenIds();
+        CHECK(std::is_permutation(ids.begin(), ids.end(), expectedIds.begin(), expectedIds.end()));
+        CHECK(snapshot.actualType(BORDER) == ThemeSnapshot::ActualType{std::type_index(typeid(int))});
+        CHECK(snapshot.actualType(ACCENT) == ThemeSnapshot::ActualType{color.value().id()});
+        CHECK(snapshot.actualType(RADIUS) == ThemeSnapshot::ActualType{dimension.value().id()});
+        CHECK(snapshot.actualType(ANIMATION) == ThemeSnapshot::ActualType{duration.value().id()});
+        CHECK(snapshot.actualType(MATERIAL) == ThemeSnapshot::ActualType{material.id()});
+        CHECK(std::get<int>(snapshot.lookupNative<int>(BORDER)) == 2);
+        CHECK(read(snapshot, ACCENT, color.value()).asColor() == expected.m_tint);
+        CHECK(read(snapshot, RADIUS, dimension.value()).asDimension() == expected.m_radius);
+        CHECK(read(snapshot, ANIMATION, duration.value()).asDuration() == time.value());
+        const std::optional<LayeredMaterial> value =
+            read(snapshot, MATERIAL, material).asCustom<LayeredMaterial>(material);
+        CHECK(value && equalMaterial(*value, expected));
+        CHECK(!snapshot.actualType(BACKGROUND));
+        CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupNative<int>(BACKGROUND)));
+        CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(BACKGROUND, material)));
+        CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<double>(BORDER)));
+        CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupDesign(ACCENT, material)));
+    };
+    check();
+    tests::runTogether(check);
+}
+
+struct CleanupObservation
+{
+    std::weak_ptr<int> m_implementation;
+    std::weak_ptr<const LayeredMaterial> m_delivered;
+    std::thread::id m_released;
+};
+
+ThemeSnapshot trackedSnapshot(CleanupObservation &observation)
+{
+    using Material = std::shared_ptr<const LayeredMaterial>;
+    const Result<TypeId> id = TypeId::create(QStringLiteral("example"), QStringLiteral("TrackedMaterial"));
+    // 交付后只有类型的解析回调持有实现，材质清理时只通过弱引用观察。
+    const std::shared_ptr<int> implementation = std::make_shared<int>(1);
+    observation.m_implementation = implementation;
+    const auto parse = [implementation, &observation](const LayeredMaterial &input)
+    {
+        CHECK(*implementation == 1);
+        const auto cleanup = [&observation](const LayeredMaterial *value)
+        {
+            delete value;
+            CHECK(!observation.m_implementation.expired());
+            observation.m_released = std::this_thread::get_id();
+        };
+        return Result<Material>::success(Material(new LayeredMaterial(input), cleanup));
+    };
+    const auto equal = [](const Material &left, const Material &right) { return equalMaterial(*left, *right); };
+    const Result<DesignType> type = DesignType::custom<LayeredMaterial, Material>(id.value(), parse, equal);
+    const ThemeSnapshot snapshot = prepareMaterial(blueMaterial(), type.value());
+    const std::optional<Material> value = read(snapshot, MATERIAL, type.value()).asCustom<Material>(type.value());
+    CHECK(value && *value && equalMaterial(**value, blueMaterial()));
+    // 局部校验也可能解析并销毁临时材质。仅跟踪从就绪快照读出的这一份。
+    observation.m_delivered = *value;
+    observation.m_released = {};
+    return snapshot;
+}
+
+void lastSnapshotReleasesMaterialOnWorker()
+{
+    CleanupObservation observation;
+    std::unique_ptr<ThemeSnapshot> last = std::make_unique<ThemeSnapshot>(trackedSnapshot(observation));
+    CHECK(!observation.m_implementation.expired());
+    CHECK(!observation.m_delivered.expired());
+    CHECK(observation.m_released == std::thread::id{});
+    std::thread worker(
+        [owner = std::move(last), &observation]() mutable
+        {
+            owner.reset();
+            CHECK(observation.m_delivered.expired());
+            CHECK(observation.m_released == std::this_thread::get_id());
+            CHECK(observation.m_implementation.expired());
+        });
+    worker.join();
+}
 } // namespace
 
 int main()
@@ -187,4 +291,6 @@ int main()
     editingMaterialKeepsNestedValues();
     independentDesignValueKeepsItsMaterial();
     independentNativeCopyKeepsItsEdits();
+    concurrentReadsMatchSerialChecks();
+    lastSnapshotReleasesMaterialOnWorker();
 }

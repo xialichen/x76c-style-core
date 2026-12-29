@@ -276,7 +276,7 @@ if (result.succeeded())
 
 `prepare()` 和 `prepareDeclarations()` 的最后一个参数可省略。`options.m_requiredTokens` 只要求本次必须取得哪些值，不筛选快照。上例只要求 `accent`，仍可取得独立解析成功的 `button.radius`。调用者显式要求的项缺失时，`ThemeDiagnostics::missingRequiredTokenDetails()` 指出缺项；空主题在无要求时产生空快照，缺少必需项时仅交付空定义。
 
-扁平主题无需分层。快照可独立保留。只拿到一份 `ThemeSnapshot` 时，用 `snapshot.tokenIds()` 取得全部可用项的完整标识（`std::vector<TokenId>` 副本），再逐项查询。每个标识只出现一次，顺序不保证；引用方和目标分别列出。合法空快照返回空列表，准备失败则没有快照。见[枚举验收](docs/validation/build.md#快照标识枚举的独立验收)。
+扁平主题无需分层。快照可独立保留，安全交接后可由多个线程并发枚举和查询。全部访问结束后，最后一份持有可在任意线程释放。只拿到一份 `ThemeSnapshot` 时，用 `snapshot.tokenIds()` 取得全部可用项的完整标识（`std::vector<TokenId>` 副本），再逐项查询。每个标识只出现一次，顺序不保证；引用方和目标分别列出。合法空快照返回空列表，准备失败则没有快照。见[枚举验收](docs/validation/build.md#快照标识枚举的独立验收)。
 
 无需预设类型或提供强类型键，直接调用 `snapshot.actualType(id)`。返回 `std::optional<ThemeSnapshot::ActualType>`，其中 `ActualType` 是 `std::variant<std::type_index, TypeId>`：原生值报告存储类型，设计值报告含命名空间的完整类型标识。标识相同不保证设计类型身份相同。引用沿用目标的实际类型。未提供的可选项和不可用项都返回空，快照不区分缺值原因。见[实际值类型验收](docs/validation/build.md#快照中实际值类型的独立验收)。
 

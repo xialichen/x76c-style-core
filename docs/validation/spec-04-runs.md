@@ -16,3 +16,4 @@
 | [#54](https://github.com/xialichen/x76c-style-core/issues/54) 直接比较两份就绪快照并交付可查询的只读变更集 | 49 | 48 | 通过 | 14 |
 | [#55](https://github.com/xialichen/x76c-style-core/issues/55) 跨注册表按设计类型身份读取自定义值 | 49 | 48 | 通过 | 14 |
 | [#56](https://github.com/xialichen/x76c-style-core/issues/56) 修改输入或取值副本不改变已交付快照 | 50 | 49 | 通过 | 14 |
+| [#57](https://github.com/xialichen/x76c-style-core/issues/57) 跨线程共享读取快照并释放最后一份持有 | 50 | 49 | 通过 | 14 |

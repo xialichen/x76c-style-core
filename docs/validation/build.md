@@ -260,7 +260,7 @@ ctest --test-dir build/core -C Debug -R '^TypeRegistry[.]Custom$' --output-on-fa
 
 安装包消费时用同一份源文件和两个辅助头，按 C++17 构建可执行程序，链接 `X76C::StyleCore` 和 `Threads::Threads`，无需应用对象、图形上下文或插件。
 
-按 [TYPE-02～03、08～09、15](scenarios.md#类型注册与自定义类型) 检查注册、共享与独立建表、材质三个字段、仅染色变化、负半径和缺字段的诊断、独立与共享只读输入的并发操作、旧值的使用和异线程最后清理。冲突与跨表身份见下节，专用合并见[合并验收](#自定义类型合并的独立验收)；原始数据和实际依赖、按预期类型读取快照与快照跨线程使用随 SPEC-03、04 联验。
+按 [TYPE-02～03、08～09、15](scenarios.md#类型注册与自定义类型) 检查注册、共享与独立建表、材质三个字段、仅染色变化、负半径和缺字段的诊断、独立与共享只读输入的并发操作、旧值的使用和异线程最后清理。冲突与跨表身份见下节，专用合并见[合并验收](#自定义类型合并的独立验收)；原始数据和实际依赖随 SPEC-03、04 联验。另见[按预期类型读取快照](#快照按预期类型读取的独立验收)与[快照跨线程使用](#快照与取值的独立性验收)。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 38 项、Qt 6 每配置 37 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -524,7 +524,7 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 
 ## 快照与取值的独立性验收
 
-[#56](https://github.com/xialichen/x76c-style-core/issues/56) 的 [ThemeSnapshot.Lifetime](../../tests/core/ThemeSnapshotLifetimeTest.cpp) 通过公开准备、枚举和查询接口核对 [SNAP-42～44](scenarios.md#快照不可变性与独立性)。`BUILD_DIR` 指向已启用测试的构建目录。
+[#56](https://github.com/xialichen/x76c-style-core/issues/56) 和 [#57](https://github.com/xialichen/x76c-style-core/issues/57) 的 [ThemeSnapshot.Lifetime](../../tests/core/ThemeSnapshotLifetimeTest.cpp) 通过公开准备、枚举和查询接口核对 [SNAP-42～44、47～48](scenarios.md#快照不可变性与独立性)。测试宿主链接 `Threads::Threads`，无需应用对象或事件循环。`BUILD_DIR` 指向已启用测试的构建目录。
 
 ```sh
 cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSnapshotLifetimeTest
@@ -534,6 +534,8 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]Lifetime$' --output-
 - SNAP-42：编辑强调色和圆角，在重新准备前后核对旧快照的三个标识、蓝色强调色与引用背景、尺寸 6；新快照两项均为紫色，尺寸为 12。
 - SNAP-43：修改测试材质的半径、染色、噪声、集合及嵌套元素，重试后核对新值。旧快照保留 20、蓝色、0.1、原集合和类型身份；原值判等，仅改嵌套元素则不等。
 - SNAP-44：修改材质及原生集合的取值副本，按原标识重读快照仍得原值。释放快照后再读取独立持有的设计值和已修改的原生副本。
+- SNAP-47：先串行核对，再同步放行四个线程读取同一份快照，按同一基准核对无序标识集合、实际类型、原生整数、颜色、尺寸、时长、嵌套材质及缺值和类型不匹配结果。
+- SNAP-48：读取结束后由工作线程释放最后一份快照。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 核对材质的实际清理线程，确认清理完成时类型实现仍存活，随后释放。
 
 ## 快照比较的独立验收
 
