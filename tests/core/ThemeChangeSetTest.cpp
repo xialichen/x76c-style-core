@@ -31,6 +31,102 @@ void checkEntries(const ThemeChangeSet &changes, const Entries &expected)
     CHECK(std::is_permutation(actual.begin(), actual.end(), expected.begin(), expected.end()));
 }
 
+template <typename T> ThemeSnapshot builtInSnapshot(const TokenId &id, const TypeId &type, const T &input)
+{
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{id, TokenDefinition::literal(input, type)}});
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    CHECK(snapshot.actualType(id) == ThemeSnapshot::ActualType{type});
+    return snapshot;
+}
+
+void comparesBuiltInTypes()
+{
+    const TypeId dimension = builtIn(QStringLiteral("Dimension"));
+    checkEntries(
+        ThemeChangeSet::compare(builtInSnapshot(RADIUS, dimension, 6), builtInSnapshot(RADIUS, dimension, 6.0)), {});
+    const ThemeSnapshot pixels = builtInSnapshot(ANIMATION, dimension, 150);
+    const TypeId duration = builtIn(QStringLiteral("Duration"));
+    const ThemeSnapshot milliseconds = builtInSnapshot(ANIMATION, duration, 150);
+    checkEntries(ThemeChangeSet::compare(milliseconds, builtInSnapshot(ANIMATION, duration, 150.0)), {});
+    checkEntries(ThemeChangeSet::compare(pixels, milliseconds), {{ANIMATION, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(milliseconds, pixels), {{ANIMATION, Kind::Modified}});
+    const ThemeSnapshot native =
+        ThemePreparation::prepareDeclarations({{ANIMATION, TokenDefinition::literal(150)}}).snapshot().value();
+    checkEntries(ThemeChangeSet::compare(native, milliseconds), {{ANIMATION, Kind::Modified}});
+}
+
+void comparesResolvedNumbers(const TokenId &id, const TypeId &type, double first, double second)
+{
+    const auto snapshot = [&](double value) { return builtInSnapshot(id, type, value); };
+    checkEntries(ThemeChangeSet::compare(snapshot(0.0), snapshot(-0.0)), {});
+    checkEntries(ThemeChangeSet::compare(snapshot(1.0), snapshot(1.0 + 0x1p-52)), {{id, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(snapshot(first), snapshot(second)), {{id, Kind::Modified}});
+}
+
+template <typename T> ThemeSnapshot background(const T &input)
+{
+    return builtInSnapshot(BACKGROUND, builtIn(QStringLiteral("Color")), input);
+}
+
+Color backgroundColor(const ThemeSnapshot &snapshot)
+{
+    return snapshot.designValue(BACKGROUND).value().asColor().value();
+}
+
+ThemeSnapshot background16(const ColorInput<ColorInteger> &levels)
+{
+    const Result<Color> color = Color::from16Bit(levels);
+    CHECK(color.hasValue());
+    return background(color.value());
+}
+
+void comparesTransparency(const ThemeSnapshot &empty)
+{
+    const ThemeSnapshot red = background(ColorInput<ColorInteger>{255, 0, 0, 0});
+    CHECK(!empty.designValue(BACKGROUND));
+    const Color actual = backgroundColor(red);
+    CHECK(actual.red() == 65535 && actual.green() == 0 && actual.blue() == 0 && actual.alpha() == 0);
+    checkEntries(ThemeChangeSet::compare(empty, red), {{BACKGROUND, Kind::Added}});
+
+    const ThemeSnapshot opaque = background(ColorInput<ColorInteger>{255, 0, 0, 255});
+    const ThemeSnapshot half = background(ColorInput<long double>{1, 0, 0, 0.5});
+    checkEntries(ThemeChangeSet::compare(opaque, half), {{BACKGROUND, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(half, red), {{BACKGROUND, Kind::Modified}});
+
+    const ColorInput<ColorInteger> transparentBlue{0, 0, 255, 0};
+    const ThemeSnapshot blue = background(transparentBlue);
+    checkEntries(ThemeChangeSet::compare(red, blue), {{BACKGROUND, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(blue, background(transparentBlue)), {});
+
+    const ThemeSnapshot midpoint = background16({65535, 0, 0, 32768});
+    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{255, 0, 0, 128});
+    CHECK(backgroundColor(bytes).alpha() == 32896);
+    checkEntries(ThemeChangeSet::compare(half, midpoint), {});
+    checkEntries(ThemeChangeSet::compare(half, bytes), {{BACKGROUND, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(midpoint, bytes), {{BACKGROUND, Kind::Modified}});
+
+    const ThemeSnapshot tiny = background(ColorInput<long double>{1, 0, 0, 0x1p-18});
+    CHECK(backgroundColor(tiny) == actual);
+    checkEntries(ThemeChangeSet::compare(tiny, red), {});
+}
+
+void comparesColorLevels()
+{
+    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{128, 128, 128, 128});
+    const ThemeSnapshot base = background16({32896, 32896, 32896, 32896});
+    checkEntries(ThemeChangeSet::compare(bytes, base), {});
+    const ColorInput<ColorInteger> adjacent[] = {{32897, 32896, 32896, 32896},
+                                                 {32896, 32897, 32896, 32896},
+                                                 {32896, 32896, 32897, 32896},
+                                                 {32896, 32896, 32896, 32897}};
+    for (const ColorInput<ColorInteger> &levels : adjacent)
+    {
+        checkEntries(ThemeChangeSet::compare(base, background16(levels)), {{BACKGROUND, Kind::Modified}});
+    }
+}
+
 void comparesActualNativeTypes()
 {
     const ThemeSnapshot before = ThemePreparation::prepareDeclarations(
@@ -148,6 +244,11 @@ int main()
                  {{ANIMATION, Kind::Added}, {ACCENT, Kind::Added}, {BACKGROUND, Kind::Added}, {RADIUS, Kind::Added}});
     const ThemeSnapshot anotherEmpty = ThemePreparation::prepareDeclarations({}).snapshot().value();
     checkEntries(ThemeChangeSet::compare(empty, anotherEmpty), {});
+    comparesTransparency(empty);
+    comparesColorLevels();
+    comparesBuiltInTypes();
+    comparesResolvedNumbers(RADIUS, builtIn(QStringLiteral("Dimension")), 1.25, 1.375);
+    comparesResolvedNumbers(ANIMATION, builtIn(QStringLiteral("Duration")), 150.1, 150.2);
     comparesActualNativeTypes();
     comparesNativeInteger();
     comparesNativeDataWithoutEqualityRule();

@@ -206,7 +206,7 @@ cmake --build build/core --config Debug --target X76CColorTest
 ctest --test-dir build/core -C Debug -R '^Color[.]Value$' --output-on-failure
 ```
 
-覆盖 [C-01～22](scenarios.md#颜色与-alpha) 的内存颜色行为、整值赋值及部分输入拒绝。四个分量分别遍历全部 16 位等级和 8 位映射，另验浮点中点邻域与精确分数。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 并发检查独立输入、共享只读输入和已交接的值，读取结束后由工作线程释放最后一份持有。线程依赖仅链接到测试宿主。主题层组合、契约、快照和差异留待对应能力联验。
+覆盖 [C-01～22](scenarios.md#颜色与-alpha) 的内存颜色行为、整值赋值及部分输入拒绝。四个分量分别遍历全部 16 位等级和 8 位映射，另验浮点中点邻域与精确分数。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 并发检查独立输入、共享只读输入和已交接的值，读取结束后由工作线程释放最后一份持有。线程依赖仅链接到测试宿主。主题层组合和契约另验，颜色差异见[快照比较](#快照比较的独立验收)。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 34 项、Qt 6 每配置 33 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -219,7 +219,7 @@ cmake --build build/core --config Debug --target X76CDimensionTest
 ctest --test-dir build/core -C Debug -R '^Dimension[.]Value$' --output-on-failure
 ```
 
-覆盖 [DIM-01～22](scenarios.md#尺寸的值语义与设备缩放) 的独立设计值行为、消费者局部缩放与取整、整值赋值及[精确二进制输入边界](../../tests/core/Binary64Cases.h)。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 对独立输入、共享只读输入和已交接的值并发验证，读取结束后在非创建线程释放最后一份持有。实际层覆盖、原生值、跨类型比较、快照差异和设备变化时的版本与通知留待对应能力联验。
+覆盖 [DIM-01～22](scenarios.md#尺寸的值语义与设备缩放) 的独立设计值行为、消费者局部缩放与取整、整值赋值及[精确二进制输入边界](../../tests/core/Binary64Cases.h)。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 对独立输入、共享只读输入和已交接的值并发验证，读取结束后在非创建线程释放最后一份持有。原生值与跨类型差异见[快照比较](#快照比较的独立验收)。实际层覆盖和设备变化时的版本与通知另验。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 35 项、Qt 6 每配置 34 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -232,7 +232,7 @@ cmake --build build/core --config Debug --target X76CDurationTest
 ctest --test-dir build/core -C Debug -R '^Duration[.]Value$' --output-on-failure
 ```
 
-覆盖[有符号毫秒与整体赋值](scenarios.md#时长的值语义与运行策略)、[数值边界与精确比较](scenarios.md#时长的数值范围与相等性)，在首次转换前用[精确二进制输入](../../tests/core/Binary64Cases.h)验证舍入与拒绝条件。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 验证独立输入和共享只读输入的并发操作、安全交接后的并发读取及非创建线程最后释放。DUR-01～22 与 MERGE-04 中的实际层覆盖、快照与消费者差异、原生值和跨类型对照随 SPEC-02～04 联验。
+覆盖[有符号毫秒与整体赋值](scenarios.md#时长的值语义与运行策略)、[数值边界与精确比较](scenarios.md#时长的数值范围与相等性)，在首次转换前用[精确二进制输入](../../tests/core/Binary64Cases.h)验证舍入与拒绝条件。按 [TYPE-15](scenarios.md#类型注册与自定义类型) 验证独立输入和共享只读输入的并发操作、安全交接后的并发读取及非创建线程最后释放。实际层覆盖与消费者行为另验，原生值与跨类型差异见[快照比较](#快照比较的独立验收)。
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 36 项、Qt 6 每配置 35 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
@@ -548,6 +548,9 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
 
 - [DIFF-01～04](scenarios.md#比较方向与差异归类)：正反向比较，核对增删互换、引用随目标修改、等值圆角不变；与空快照双向比较，另验两份独立空快照。
 - [#58](https://github.com/xialichen/x76c-style-core/issues/58) · [DIFF-05、11～13、18～19](scenarios.md#比较方向与差异归类)：原生整数 `6` 与 `6`、`7`、`6.0` 和 `Dimension(6)` 分别比较。用 `custom.data` 保存并读回没有原生判等规则的 `std::vector<int>`，核对自比较和与快照副本比较均为空，同一输入独立准备两次则报告修改。将该项加入 A、B 后核对全部五条变化。
+- [#59](https://github.com/xialichen/x76c-style-core/issues/59) · [DIFF-14](scenarios.md#比较方向与差异归类)、[DIFF-28](scenarios.md#变更集的内容)：同一标识的 `Dimension(150)` 与 `Duration(150)` 双向比较都恰有一条 `Modified`。用同一测试目标联验：
+  - [DIM-17～22](scenarios.md#尺寸的数值范围与相等性)、[DUR-17～22](scenarios.md#时长的数值范围与相等性)：整数与浮点解析等值、正负零均无变化；相邻值、取整后相同的不同值、原生整数改为设计值均记为修改。
+  - [C-04～05、08](scenarios.md#颜色与-alpha)、[C-12～13](scenarios.md#颜色范围与相等性)、[C-20～21](scenarios.md#归一化颜色分量的量化)：只改变 `button.background`，核对透明色的新增、改色与重复准备，比较不同 Alpha 输入、等价的 8 位与 16 位表示及 RGBA 各分量单独相差一级的结果。
 - [DIFF-22～27、30、35](scenarios.md#变更集的内容)：未提交的 A → B 恰有四条记录；逐项查询并检查圆角及缺失材质均无记录，再次枚举核对标识、类别及出现次数，不约束顺序。
 
 ## 独立主题编辑器宿主
