@@ -11,3 +11,4 @@
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#51](https://github.com/xialichen/x76c-style-core/issues/51) 无需预设名单枚举快照中的可用标识 | 48 | 47 | 通过 | 13 |
+| [#52](https://github.com/xialichen/x76c-style-core/issues/52) 按完整标识识别已解析值的实际类型 | 48 | 47 | 通过 | 13 |

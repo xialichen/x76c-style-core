@@ -494,6 +494,17 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 - SNAP-07～09：多级引用和大小写不同的同色标识分别列出，点号前缀不生成父项。
 - SNAP-11：逐项取值，查询缺失颜色与不可用材质后再次核对列表。
 
+## 快照中实际值类型的独立验收
+
+[#52](https://github.com/xialichen/x76c-style-core/issues/52) 复用[快照标识枚举的独立验收](#快照标识枚举的独立验收)中的 `X76CThemeSnapshotTest` 构建命令和 `ThemeSnapshot.TokenIds` 测试入口。按完整标识调用 `actualType()`，对照[快照中值的实际类型](scenarios.md#快照中值的实际类型)：
+
+- SNAP-13、14、21：颜色不受声明来源影响；同数值的尺寸和时长可区分，整数和浮点数解析为尺寸后类型相同。
+- SNAP-15～18：半径名称不改变原生整数或字符串类型；引用保留目标的尺寸或原生整数类型。
+- SNAP-19、20：不读材质字段即可取得完整标识；同名 `Elevation` 的命名空间不同，标识也不同。
+- SNAP-22、23：未提供的可选颜色、未注册的材质及两级引用均无实际类型。
+
+另验证原生载荷复制抛出异常时仍能查询实际类型。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。
