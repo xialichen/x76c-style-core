@@ -742,3 +742,14 @@ cmake --build "$consumer/build" --target ThemePatchHost
 各项实测版本及增量结果见 [SPEC-03 独立施工验证](spec-03-runs.md)。
 
 各项实测版本及增量结果见 [SPEC-04 独立施工验证](spec-04-runs.md)。
+
+## 主题上下文的初始状态验收
+
+[ThemeContext.InitialState](../../tests/core/ThemeContextTest.cpp) 对照[就绪快照的接纳边界](scenarios.md#就绪快照的接纳边界)：CTX-01 核对契约快照 A 的三项值、浅色外观及版本零；CTX-02 核对空快照 E、未指定外观及版本零；CTX-03 用编译期构造约束排除缺少快照的输入。另用同一快照同时创建明暗外观不同的上下文。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.InitialState$' --output-on-failure)
+```
+
+各项实测版本及增量结果见 [SPEC-05 独立施工验证](spec-05-runs.md)。

@@ -107,6 +107,7 @@ core_test(X76CThemePreparationTest ThemePreparation.Native ThemePreparationTest.
 core_test(X76CBuiltinPreparationTest ThemePreparation.Builtins BuiltinPreparationTest.cpp)
 target_link_libraries(X76CBuiltinPreparationTest PRIVATE Threads::Threads)
 core_test(X76CThemeSnapshotTest ThemeSnapshot.TokenIds ThemeSnapshotTest.cpp)
+core_test(X76CThemeContextTest ThemeContext.InitialState ThemeContextTest.cpp)
 core_test(X76CThemeSnapshotLifetimeTest ThemeSnapshot.Lifetime ThemeSnapshotLifetimeTest.cpp)
 target_link_libraries(X76CThemeSnapshotLifetimeTest PRIVATE Threads::Threads)
 core_test(X76CThemeChangeSetTest ThemeChangeSet.Compare ThemeChangeSetTest.cpp)
