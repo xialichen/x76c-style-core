@@ -32,7 +32,8 @@ namespace WidgetPaletteDiagnostics
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetUnconfirmed();
 
-/** @brief BrushUnconfirmed：映射外画刷无法可靠回读，必含 group、role（qint64 枚举值）及 reason（QString 原因标识）。 */
+/** @brief BrushUnconfirmed：映射外画刷或恢复目标无法可靠回读，必含 group、role（qint64 枚举值）及 reason（QString
+ * 原因标识）。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId brushUnconfirmed();
 
 /** @brief FontUnconfirmed：无法复核应用字体，必含 reason（QString 原因标识）。 */
@@ -49,6 +50,13 @@ namespace WidgetPaletteDiagnostics
 
 /** @brief UnauthorizedFontWrite：确认适配层越权设置字体，无必备参数。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId unauthorizedFontWrite();
+/** @brief RestorationUnavailable：整组未尝试。必含 group、role（qint64 枚举值）、reason（QString）。
+ * reason 为 TargetNotAuthorized（未授权）、ImpactUnconfirmed（原影响无法确认）、BrushChanged（当前画刷不符）
+ * 或 DuplicateTarget（重复目标）。
+ */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId restorationUnavailable();
+/** @brief BrushNotRestored：恢复后实际画刷与原画刷不同，必含 group、role（qint64 枚举值）。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId brushNotRestored();
 } // namespace WidgetPaletteDiagnostics
 
 /** @brief 本次请求中一个具体目标的期望与实际画刷。 */
@@ -140,5 +148,55 @@ applyPalette(ThemeSnapshot snapshot,
              std::vector<PaletteMappingEntry> mapping,
              const PaletteConditions &conditions,
              std::function<PaletteConditions()> recheck);
+
+/** @brief 一项已提交的恢复操作。 */
+struct PaletteRestoration final
+{
+    /** @brief 写后复核结论，不代表回滚事件。 */
+    enum class Outcome
+    {
+        Restored,    ///< 完整画刷与原值相同。
+        NotRestored, ///< 可靠回读与原值不同。
+        Unconfirmed  ///< 无法可靠确认。
+    };
+    Outcome m_outcome;                                     ///< 本项结论。
+    PaletteTarget m_target;                                ///< 实际尝试的具体目标。
+    QBrush m_expected;                                     ///< 要恢复的原画刷。
+    QBrush m_actual;                                       ///< 写后回读；存在限制时不能据此判定成败。
+    std::optional<QString> m_readbackLimit = std::nullopt; ///< 无法可靠观测时的原因标识。
+};
+
+/** @brief 独立的单次恢复结果，不改写原应用结果。 */
+struct PaletteRestorationResult final
+{
+    /** @brief 是否实际调用 QApplication::setPalette() 尝试整组恢复。 */
+    [[nodiscard]] bool wrotePalette() const
+    {
+        return m_submitted.has_value();
+    }
+
+    PaletteApplicationResult::Status m_status = PaletteApplicationResult::Status::Rejected; ///< 本次执行结论。
+    std::vector<PaletteRestoration> m_targets;                 ///< 按请求顺序记录每项尝试，未提交时为空。
+    QVector<Diagnostic> m_diagnostics;                         ///< 拒绝原因、恢复和影响诊断。
+    std::optional<QPalette> m_submitted = std::nullopt;        ///< 本次实际提交内容。
+    std::vector<PaletteImpact> m_impacts = {};                 ///< 恢复范围外的实际影响、越权或观测限制。
+    std::optional<bool> m_fontChanged = std::nullopt;          ///< 可确认时的字体变化。
+    std::optional<QString> m_fontReadbackLimit = std::nullopt; ///< 无法比较字体时的原因。
+};
+
+/** @brief 在 GUI 线程按另一次授权恢复选定画刷，不提交主题或设置样式、字体。
+ * @param selected 宿主从原结果中选出的影响，每个具体组和角色至多一次。固定原画刷及受影响后的画刷，
+ * 两次检查均要求原影响可确认且当前画刷仍与 m_after 一致；否则整组拒绝，不覆盖后续选择。
+ * @param conditions 本次恢复的预检条件，须授权全部选定目标。保留渐变的目标不可同时要求整项恢复。
+ * @param recheck 预检通过后由宿主同步重新确认选择、实际目标和全部权限。同色也不能代替有效性确认。
+ * 空回调或异常按 RequestNotCurrent 拒绝。隔离、必然影响、证据、观测限制及应用生命周期同 applyPalette()。
+ * @return 空请求为 NoTargets，全部原值未变为 AlreadySatisfied。否则以最新配色为底一次提交选定项的
+ * m_before，逐项记录尝试和结局。BrushNotRestored 表示实际画刷不同，BrushUnconfirmed 表示无法确认。
+ * 整体状态优先级同 applyPalette()。不延续授权，不承诺撤回原生事件、原子回滚或恢复旧主题。
+ */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT PaletteRestorationResult
+restorePalette(const std::vector<PaletteImpact> &selected,
+               const PaletteConditions &conditions,
+               std::function<PaletteConditions()> recheck);
 } // namespace x76c::style::widgets
 #endif // X76C_STYLE_WIDGETS_PALETTEAPPLICATION_H

@@ -501,6 +501,10 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 写后查看 `m_impacts` 的前后画刷和来源。`PaletteImpact::m_readbackLimit` 有值时仅记录观测限制 `BrushUnconfirmed`，不推断该画刷是否改变；要求隔离时不能确认成功，否则给出警告。`m_submitted` 和写后记录独立保留纹理像素，与应用画刷比较时应检查像素和变换，不能依赖缓存标识或直接比较整份 `QPalette`。复核返回的 `m_evidence` 可同步提供本次 `PaletteEvidence`：只有样式处理记录能确认最终差异时才填 `m_styleChanges`；仅有事件、预期或色差时保留 `Unknown`。`m_adapterWrites`、`m_adapterWroteFont` 仅用于审计确认的适配层主动操作，不含业务自行设置。每项的 `m_unauthorizedWrite` 与 `m_origin` 分别记录主动越权和终态差异来源。两者可同时有证据，即使终态没有色差也保留越权记录。越权或隔离失败为 `ConstraintViolated`，优先于 `Unconfirmed`，仍可查 `m_targets`。字体无法可靠比较时填 `m_fontReadbackLimit` 原因，结果 `m_fontChanged` 为空；未要求字体隔离时仅警告，要求隔离时无法确认。证据回调抛异常不会抹去目标回读，也不报完整成功。
 
+**按项恢复**：发现额外变化后不自动写回。宿主从 `result.m_impacts` 选出仍适用的项，用新的 `PaletteConditions` 单独授权，在 GUI 线程调用 `widgets::restorePalette(selected, conditions, recheck)`。预检及写前复核均要求授权覆盖全部目标、原影响可确认且当前画刷仍与 `m_after` 相同。即使颜色相同，宿主已改选也须在复核时报告失效。通过后只在最新配色上恢复所选 `m_before`，包括渐变和纹理。
+
+原设置与恢复是两份独立记录。`PaletteRestorationResult::wrotePalette()` 为假时没有尝试；否则 `m_targets` 逐项报告 `Restored`、`NotRestored` 或 `Unconfirmed`，对照原画刷、实际回读和限制原因。整体状态另计隔离与越权。恢复不撤回 Qt 事件，不保证原子回滚，也不恢复旧主题。见[恢复验收](docs/validation/build.md#widgets-换色预检)。
+
 宿主在预检后更换样式或配色，不等于撤销或授予权限。复核仍通过时，以新环境中的实际画刷判断是否需要写入。若上次映射了 `Highlight` 和 `Text`，这次只想改选区，应发起仅映射 `Highlight` 的新请求并重新授权；正文保留当前画刷，不恢复历史颜色。只缩小授权而保留原映射会导致整组拒绝。
 
 写入前由宿主确认原请求仍是当前选择，不比较不同上下文的版本，也不按到达顺序决定。已知失效时，在复核返回的 `PaletteConditions::m_invalidation` 中指定 `PaletteInvalidation` 的 `RequestReplaced`（例如同版本改选映射）、`RequestExpired`、`WriteTargetInvalid` 或 `AuthorizationRevoked`。这些原因优先于 `m_current` 和授权，整组拒绝并报告同名诊断。无法确认时不要沿用旧条件；空回调或回调抛出异常会得到 `RequestNotCurrent`。见业务宿主 `verifyRequestChoice`。
