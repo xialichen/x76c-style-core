@@ -28,7 +28,8 @@ public:
     using Entry = std::pair<TokenId, Kind>;
 
     /** @brief 直接比较两份就绪快照的解析值，无需提交。自比较始终为空。
-     *  设计类型身份一致时才按该类型判等；自定义比较器的异常原样传播。
+     *  按快照保留的定义判等。无法确认设计类型身份一致时记为修改，不调用双方比较器。
+     *  安全交接后可并发比较同一对快照。自定义比较器须支持并发调用，其异常原样传播。
      */
     [[nodiscard]] static X76C_STYLECORE_EXPORT ThemeChangeSet compare(const ThemeSnapshot &from,
                                                                       const ThemeSnapshot &to);

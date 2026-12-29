@@ -108,6 +108,8 @@ core_test(X76CThemeSnapshotTest ThemeSnapshot.TokenIds ThemeSnapshotTest.cpp)
 core_test(X76CThemeSnapshotLifetimeTest ThemeSnapshot.Lifetime ThemeSnapshotLifetimeTest.cpp)
 target_link_libraries(X76CThemeSnapshotLifetimeTest PRIVATE Threads::Threads)
 core_test(X76CThemeChangeSetTest ThemeChangeSet.Compare ThemeChangeSetTest.cpp)
+core_test(X76CMaterialChangeSetTest ThemeChangeSet.Material MaterialChangeSetTest.cpp)
+target_link_libraries(X76CMaterialChangeSetTest PRIVATE Threads::Threads)
 core_test(X76CReferenceTypeTest ThemePreparation.ReferenceType ReferenceTypeTest.cpp)
 core_test(X76CTokenContractTest ThemePreparation.Contract TokenContractTest.cpp)
 

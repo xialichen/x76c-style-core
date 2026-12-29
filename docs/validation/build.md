@@ -553,6 +553,16 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
   - [C-04～05、08](scenarios.md#颜色与-alpha)、[C-12～13](scenarios.md#颜色范围与相等性)、[C-20～21](scenarios.md#归一化颜色分量的量化)：只改变 `button.background`，核对透明色的新增、改色与重复准备，比较不同 Alpha 输入、等价的 8 位与 16 位表示及 RGBA 各分量单独相差一级的结果。
 - [DIFF-22～27、30、35](scenarios.md#变更集的内容)：未提交的 A → B 恰有四条记录；逐项查询并检查圆角及缺失材质均无记录，再次枚举核对标识、类别及出现次数，不约束顺序。
 
+[#60](https://github.com/xialichen/x76c-style-core/issues/60) 的 [ThemeChangeSet.Material](../../tests/core/MaterialChangeSetTest.cpp) 用独立注册表准备含示例材质和内置颜色的快照，联验 [TYPE-10、14、15](scenarios.md#类型注册与自定义类型) 的比较行为。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CMaterialChangeSetTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Material$' --output-on-failure
+```
+
+- [DIFF-36](scenarios.md#差异比较与变更集独立性)：换表前后重比旧快照，等值无变化，仅染色不同则只有材质为 `Modified`。用原子计数和同定义正对照核实：同名独立定义无论表示相同还是不同，均不调用双方比较器。
+- [DIFF-38](scenarios.md#差异比较与变更集独立性)：以单侧圆角区分正反方向，并发比较结果分别对照串行基准，比较前后核对两端可用项及原值。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。

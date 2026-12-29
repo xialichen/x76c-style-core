@@ -393,6 +393,10 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 同一标识从 `Dimension(150)` 改为 `Duration(150)` 只记一条 `Modified`。同类型比较看解析值：颜色按 16 位 RGBA 分量逐一比较，完全透明的红色和蓝色也不同；尺寸和时长按解析后的数值精确比较，正负零相等，`150.1` 与 `150.2` 毫秒即使显示为同一整数也不同。
 
+跨注册表比较自定义材质时，只有两端复用同一份 `DesignType` 定义才调用它的比较器。无法确认身份一致时，即使名称和字段内容相同，也记为 `Modified`，不调用任一方的比较器。应用换用新注册表不会改变旧快照的比较规则。
+
+安全交接后，多个线程可以同时正向或反向比较同一对快照。扩展作者须保证比较器支持[并发只读调用](docs/architecture/token-system.md#设计类型的线程安全契约)。
+
 变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
 ## 提交一条诊断的参数
