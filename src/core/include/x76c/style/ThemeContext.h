@@ -14,7 +14,9 @@
 
 namespace x76c::style
 {
-/** @brief 只管理一次主题订阅，不拥有上下文或接收者。 */
+/** @brief 只管理一次主题订阅，不拥有上下文或接收者。
+ *  可在任意线程取消订阅或销毁句柄，均立即生效，无须等待上下文所属线程处理清理任务。
+ */
 class X76C_STYLECORE_EXPORT ThemeSubscription final
 {
 public:
@@ -24,7 +26,7 @@ public:
     ThemeSubscription(ThemeSubscription &&) noexcept = default;
     /** @brief 先取消本句柄管理的订阅，再接管另一份订阅。 */
     ThemeSubscription &operator=(ThemeSubscription &&other) noexcept;
-    /** @brief 销毁时自动取消。 */
+    /** @brief 销毁时自动取消，效果与调用 cancel() 相同。 */
     ~ThemeSubscription();
     /** @brief 任意线程均可重复取消本订阅，不影响其他订阅。
      *  立即拦截尚未开始的回调，包括排队交付。回调可取消自身，取消不打断也不等待已开始的回调。

@@ -2,6 +2,7 @@
 #include "ThemeSubscriptionSamples.h"
 
 #include <optional>
+#include <thread>
 
 namespace
 {
@@ -33,6 +34,21 @@ void startsAtEstablishmentNotRequestOrDelivery()
     checkChange(early.m_changes.front(), preview.m_green, 11);
     checkStart(late, preview.m_green, 11);
     CHECK(late.m_changes.empty());
+}
+
+void cancelBeforeInitialDelivery()
+{
+    Preview preview;
+    Record record;
+    DeliveryThread worker;
+    ThemeSubscription subscription = record.subscribe(preview.m_context, worker.receiver());
+    CHECK(record.m_initial.empty());
+    subscription.cancel();
+    worker.resumeAndDrain();
+    CHECK(record.m_initial.empty() && record.m_changes.empty());
+    preview.submit(preview.m_green, 11);
+    worker.drain();
+    CHECK(record.m_initial.empty() && record.m_changes.empty());
 }
 
 void checkThroughDark(const Record &record, const Preview &preview)
@@ -68,6 +84,96 @@ void roundTripKeepsEveryTransition(bool deliverInitialFirst)
     checkThroughDark(record, preview);
     checkChange(record.m_changes[2], preview.m_blue, 13);
     checkState(record.m_changes[2]->state(), record.m_initial.front().m_state);
+}
+
+void cancelOnlyOnePendingRoundTrip()
+{
+    Preview preview;
+    Record stopped;
+    Record active;
+    DeliveryThread worker;
+    ThemeSubscription subscription = stopped.subscribe(preview.m_context, worker.receiver());
+    const ThemeSubscription continuing = active.subscribe(preview.m_context, worker.receiver());
+    worker.resumeAndDrain();
+    checkStart(stopped, preview.m_blue, 10);
+    checkStart(active, preview.m_blue, 10);
+    worker.pause();
+    preview.submit(preview.m_green, 11);
+    preview.submit(preview.m_dark, 12);
+    preview.submit(preview.m_blue, 13);
+    CHECK(stopped.m_changes.empty() && active.m_changes.empty());
+    subscription.cancel();
+    worker.resumeAndDrain();
+    checkStart(stopped, preview.m_blue, 10);
+    CHECK(stopped.m_changes.empty());
+    CHECK(active.m_changes.size() == 3);
+    checkThroughDark(active, preview);
+    checkChange(active.m_changes[2], preview.m_blue, 13);
+    CHECK(preview.m_context.revision() == 13);
+    checkState(preview.m_context.state(), preview.m_blue);
+}
+
+void destroyHandleThenSubscribeAgain()
+{
+    Preview preview;
+    Record original;
+    Record replacement;
+    DeliveryThread worker;
+    {
+        const ThemeSubscription subscription = original.subscribe(preview.m_context, worker.receiver());
+        worker.resumeAndDrain();
+        checkStart(original, preview.m_blue, 10);
+        worker.pause();
+        preview.submit(preview.m_green, 11);
+        CHECK(original.m_changes.empty());
+    }
+    worker.resumeAndDrain();
+    CHECK(original.m_changes.empty());
+    const ThemeSubscription next = replacement.subscribe(preview.m_context, worker.receiver());
+    worker.drain();
+    checkStart(replacement, preview.m_green, 11);
+    CHECK(replacement.m_changes.empty());
+    preview.submit(preview.m_dark, 12);
+    worker.drain();
+    CHECK(replacement.m_changes.size() == 1);
+    checkChange(replacement.m_changes.front(), preview.m_dark, 12);
+    checkStart(original, preview.m_blue, 10);
+    CHECK(original.m_changes.empty());
+}
+
+void stopFromAnotherThreadBeforeOwnerCleanup(bool destroyHandle)
+{
+    Preview preview;
+    Record stopped;
+    Record active;
+    DeliveryThread worker;
+    std::optional<ThemeSubscription> subscription = stopped.subscribe(preview.m_context, worker.receiver());
+    const ThemeSubscription continuing = active.subscribe(preview.m_context, worker.receiver());
+    preview.submit(preview.m_green, 11);
+    CHECK(stopped.m_initial.empty() && stopped.m_changes.empty());
+
+    // 主线程持有上下文，直到接收端排空并核对记录后才处理清理任务。
+    std::thread caller(
+        [&subscription, destroyHandle]()
+        {
+            if (destroyHandle)
+            {
+                subscription.reset();
+            }
+            else
+            {
+                subscription.value().cancel();
+            }
+        });
+    caller.join();
+    worker.resumeAndDrain();
+    CHECK(stopped.m_initial.empty() && stopped.m_changes.empty());
+    checkStart(active, preview.m_blue, 10);
+    CHECK(active.m_changes.size() == 1);
+    checkChange(active.m_changes.front(), preview.m_green, 11);
+    deliverQueuedCalls();
+    worker.drain();
+    CHECK(stopped.m_initial.empty() && stopped.m_changes.empty());
 }
 
 void slowReceiverDoesNotHoldBackAnotherSubscription()
@@ -157,6 +263,11 @@ int main(int argc, char **argv)
 {
     QCoreApplication application(argc, argv);
     startsAtEstablishmentNotRequestOrDelivery();
+    cancelBeforeInitialDelivery();
+    cancelOnlyOnePendingRoundTrip();
+    destroyHandleThenSubscribeAgain();
+    stopFromAnotherThreadBeforeOwnerCleanup(false);
+    stopFromAnotherThreadBeforeOwnerCleanup(true);
     roundTripKeepsEveryTransition(false);
     roundTripKeepsEveryTransition(true);
     slowReceiverDoesNotHoldBackAnotherSubscription();
