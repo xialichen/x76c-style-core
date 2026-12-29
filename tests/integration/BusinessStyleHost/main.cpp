@@ -207,11 +207,19 @@ struct Inputs final
 
 ThemeSnapshot ready(const ThemePreparationResult &result, const Color &accent)
 {
+    const int prepared = parseCalls.load();
+    CHECK(prepared > 0);
     CHECK(result.succeeded() && result.compatibility() == ContractCompatibility::Compatible);
     CHECK(result.diagnostics().empty() && result.snapshot());
     const ThemeSnapshot snapshot = result.snapshot().value();
     CHECK(snapshot.designValue(ACCENT).value().asColor() == accent);
+    CHECK(parseCalls.load() == prepared);
     return snapshot;
+}
+
+void checkAccentChanged(const ThemeChangeSet &changes)
+{
+    CHECK(changes.entries().size() == 1 && changes.kind(ACCENT) == ThemeChangeSet::Kind::Modified);
 }
 
 struct Subscriber final : QObject
@@ -232,6 +240,11 @@ struct Subscriber final : QObject
         ++m_initials;
     }
 
+    void checkInitialOnly() const
+    {
+        CHECK(m_initials == 1 && m_changes.empty());
+    }
+
     void checkPublished(const ThemeSnapshot &purple) const
     {
         CHECK(m_initials == 1 && m_changes.size() == 1);
@@ -239,8 +252,7 @@ struct Subscriber final : QObject
         CHECK(change && change->previousRevision() == 0 && change->currentRevision() == 1);
         CHECK(!change->appearanceChanged() && change->state().appearance() == EffectiveAppearance::Light);
         CHECK(ThemeChangeSet::compare(change->state().snapshot(), purple).isEmpty());
-        CHECK(change->changes().entries().size() == 1 &&
-              change->changes().kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+        checkAccentChanged(change->changes());
     }
 
     int m_initials = 0;
@@ -266,15 +278,17 @@ void checkRejectedDraft(const Inputs &inputs)
 
 void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const DesignType &elevation)
 {
+    const int prepared = parseCalls.load();
     for (const ThemeSnapshot *snapshot : {&blue, &purple})
     {
         const std::vector<TokenId> ids = snapshot->tokenIds();
         CHECK(ids.size() == 2 && std::count(ids.begin(), ids.end(), ACCENT) == 1 &&
               std::count(ids.begin(), ids.end(), DEPTH) == 1);
         CHECK(snapshot->designValue(DEPTH).value().asCustom<int>(elevation) == 3);
+        CHECK(parseCalls.load() == prepared);
     }
-    const ThemeChangeSet changes = ThemeChangeSet::compare(blue, purple);
-    CHECK(changes.entries().size() == 1 && changes.kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+    checkAccentChanged(ThemeChangeSet::compare(blue, purple));
+    CHECK(parseCalls.load() == prepared);
     CHECK(blue.designValue(ACCENT).value().asColor() == EXPECTED_BLUE);
     CHECK(purple.designValue(ACCENT).value().asColor() == EXPECTED_PURPLE);
 }
@@ -283,12 +297,15 @@ void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
     // PREP-21、PAL-98：在已有业务外观上准备，随后在蓝色生效期间检查两种草稿。
+    const QPixmapCache::Key cached = QPixmapCache::insert(QPixmap::fromImage(before.m_palette.button().textureImage()));
+    CHECK(cached.isValid());
     const Inputs inputs;
     inputs.checkUnchanged();
     const ThemeSnapshot blue =
         ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
     inputs.checkUnchanged();
     before.checkUnchanged(window);
+    const int initialParses = parseCalls.load();
     ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
     Subscriber first;
     Subscriber second;
@@ -296,14 +313,17 @@ void verifyNoRequest(BusinessWindow &window)
     const ThemeSubscription secondSubscription = second.subscribe(context);
     const auto checkPending = [&context, &first, &second, &blue, &before, &window, &inputs]()
     {
+        const int prepared = parseCalls.load();
         CHECK(context.revision() == 0 && context.state().appearance() == EffectiveAppearance::Light);
         CHECK(ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
-        CHECK(first.m_initials == 1 && second.m_initials == 1);
-        CHECK(first.m_changes.empty() && second.m_changes.empty());
+        CHECK(parseCalls.load() == prepared);
+        first.checkInitialOnly();
+        second.checkInitialOnly();
         inputs.checkUnchanged();
         before.checkUnchanged(window);
     };
     checkPending();
+    CHECK(parseCalls.load() == initialParses);
     checkRejectedDraft(inputs);
     checkPending();
     const ThemeSnapshot purple =
@@ -313,8 +333,6 @@ void verifyNoRequest(BusinessWindow &window)
 
     // DIFF-41：只检查已就绪的两份快照，解析计数不含准备阶段。
     const int prepared = parseCalls.load();
-    CHECK(prepared > 0);
-    const QPixmapCache::Key cached = QPixmapCache::insert(QPixmap::fromImage(before.m_palette.button().textureImage()));
     CHECK(cached.isValid());
     inspect(context.state().snapshot(), purple, inputs.m_elevation);
     checkPending();
