@@ -743,6 +743,15 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 各项实测版本及增量结果见 [SPEC-04 独立施工验证](spec-04-runs.md)。
 
+## 单目标调色板预览验收
+
+[PaletteMapping.Preview](../../tests/core/PaletteMappingTest.cpp) 不创建应用对象或主题上下文，对照[单独生成调色板](scenarios.md#单独生成调色板)验证 PAL-01、02、04、06～08、10、11。复用未提交的快照和同一条映射，分别核对 A、B 的完整候选和原始输入。缺值、类型不符及非具体目标均无候选，按诊断标识和参数核对来源、目标与原因。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^PaletteMapping\.Preview$' --output-on-failure)
+```
+
 ## 主题上下文的初始状态验收
 
 [ThemeContext.InitialState](../../tests/core/ThemeContextTest.cpp) 对照[就绪快照的接纳边界](scenarios.md#就绪快照的接纳边界)：CTX-01 核对契约快照 A 的三项值、浅色外观及版本零；CTX-02 核对空快照 E、未指定外观及版本零；CTX-03 用编译期构造约束排除缺少快照的输入。另用同一快照同时创建明暗外观不同的上下文。
@@ -867,3 +876,5 @@ cmake --build "$consumer/build" --target ThemeRuntimeHost
 -   SUB-21：另用单个 `accent` 的蓝、绿快照，从蓝色 `Light` 的 `0` 交替提交到 `10`，两份订阅分别完成初始同步。确认慢端已保留绿色 `Light` 的 `10 → 11`，再等值提交，仍确认 `11` 且两端均无新通知。
     -   仅切换为 `Dark`。慢端进入 `11 → 12` 并启动业务任务后，以信号量交接。上下文所属线程恢复蓝色 `Light`，确认 `13`，取消慢端，返回后才放行回调。分别在等待前后用仍有效的依赖核对通知。
     -   在接收线程执行排队屏障后，核对慢端完成 `11 → 12` 且从未进入 `12 → 13`，再由消费者放行业务任务并取得结果。复读保留的 `11`，逐份核对快端三次变化的版本、状态、差异和外观标志，确认预览为 `13`，主界面仍为 `0`，均为蓝色 `Light`。CTest 超时仅用于防止死锁挂起。
+
+各项实测版本及增量结果见 [SPEC-06 逐票验证](spec-06-runs.md)。
