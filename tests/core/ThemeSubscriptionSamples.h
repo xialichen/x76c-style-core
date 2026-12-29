@@ -130,19 +130,25 @@ struct Preview final
     ThemeContext m_context{m_blue};
 };
 
+enum class ChangeKind
+{
+    ColorOnly,
+    AppearanceOnly,
+    ColorAndAppearance
+};
+
 inline void checkAccentChange(const ThemeStateChangePtr &change,
                               const ThemeState &state,
                               quint64 revision,
-                              bool colorChanged,
-                              bool appearanceChanged)
+                              ChangeKind kind)
 {
     CHECK(change);
     CHECK(change->previousRevision() == revision - 1);
     CHECK(change->currentRevision() == revision);
     checkState(change->state(), state);
-    CHECK(change->appearanceChanged() == appearanceChanged);
+    CHECK(change->appearanceChanged() == (kind != ChangeKind::ColorOnly));
     const ThemeChangeSet changes = change->changes();
-    if (colorChanged)
+    if (kind != ChangeKind::AppearanceOnly)
     {
         CHECK(changes.entries().size() == 1);
         CHECK(changes.kind(X76C_TOKEN_ID("accent")) == ThemeChangeSet::Kind::Modified);
@@ -156,7 +162,9 @@ inline void checkAccentChange(const ThemeStateChangePtr &change,
 inline void checkChange(const ThemeStateChangePtr &change, const ThemeState &state, quint64 revision)
 {
     CHECK(revision >= 11 && revision <= 13);
-    checkAccentChange(change, state, revision, revision != 12, revision != 11);
+    constexpr ChangeKind EXPECTED[] = {
+        ChangeKind::ColorOnly, ChangeKind::AppearanceOnly, ChangeKind::ColorAndAppearance};
+    checkAccentChange(change, state, revision, EXPECTED[revision - 11]);
 }
 
 struct Handover final
