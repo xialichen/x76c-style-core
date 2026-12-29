@@ -621,7 +621,7 @@ cmake --build "$consumer/build" --target ThemeSnapshotHost
 - SNAP-39：准备环境释放后，`inspector::verifyLookups(snapshot)` 枚举出唯一标识，用本地默认 `TypeRegistry` 取得预期内置类型。先按尺寸读取，得到类型不匹配，再识别为时长并读到 12 毫秒。
 - SNAP-41：检查方自行选择 `optional.color` 反复查询，只确认缺值，不推断原因。核对可用标识和原时长不变、Qt 消息计数为零。
 - SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
-- DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本、通知、应用外观和业务副作用留给路径 B 与 #5、#6 联验。
+- DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本和通知见[主题提交与信号验收](#主题提交与信号验收)，应用外观和业务副作用留给路径 B 与 #6 联验。
 
 **DIFF-41 的资源访问复核**：材质回调计数只说明没有重新解析，不能证明没有文件或资源访问。另在 Linux x64 上把 `SNAPSHOT_HOST` 指向带符号的 Debug 版 `ThemeSnapshotHost`，以宿主 `main` 为起点，排除启动时动态链接器加载库的工作。以下检查不要求向库加入探针：
 
@@ -659,7 +659,7 @@ cmake --build "$consumer/build" --target ThemePreparationHost
 
 - PREP-19：A 保留背景到 `missing.color` 的直接引用和错误，无快照，兼容性未定。仅修正引用得到兼容的 B，两项均为蓝色，无缺失错误。
 - PREP-20：A、B 均报告 `preview.note` 警告。C 改紫并移除额外项后兼容且无诊断。输入释放后重读三次结果，包括 B 快照中的蓝色和原生额外项。
-- PREP-21：每次准备前后核对基础定义、草稿层、契约和类型查找结果。可选的 `panel.material` 不补值，其自定义类型不自动注册。宿主不选择设计系统。运行时及应用外观另在[路径 B](../roadmap/first-milestone.md#b--保留应用自己的样式)联验。
+- PREP-21：每次准备前后核对基础定义、草稿层、契约和类型查找结果。可选的 `panel.material` 不补值，其自定义类型不自动注册。宿主不选择设计系统。运行时见[主题提交与信号验收](#主题提交与信号验收)，应用外观另在[路径 B](../roadmap/first-milestone.md#b--保留应用自己的样式)联验。
 
 ## 主题层专用合并的独立验收
 
@@ -769,9 +769,16 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 
 另检查比较器抛异常和同步通知内重复提交时的失败原因及后续恢复。
 
+[ThemeContext.Outcomes](../../tests/core/ThemeOutcomeTest.cpp) 分开核对提交者的结果与观察者的状态、版本及信号：
+
+-   CTX-10、41：同一空定义先生成 E，再分别因契约和调用者要求 `accent` 而准备失败。核对缺项诊断，无候选、不提交，A 保持版本 `0`。
+-   CTX-26、33：在版本 `0` 和 `5` 从蓝色 `Light` 提交紫色 `Dark`。让[自定义颜色比较器](../../tests/core/FailingAccent.h)仅抛出一次异常，核对 `InternalError`、无确认版本、完整旧状态不变且无通知，再重试同一候选确认可生效。
+-   CTX-40：只凭连续三次结果区分已变更、无变化和内部失败，确认版本分别为 `1`、`1`、无。
+-   PREP-21、DIFF-41：单独准备成功或失败，以及枚举、查询和比较已生效的 A 与候选 B，均不改变上下文状态和版本，也不通知。
+
 ```sh
-cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest
-(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.Submission$' --output-on-failure)
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CThemeOutcomeTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Submission|Outcomes)$' --output-on-failure)
 ```
 
 各项实测版本及增量结果见 [SPEC-05 独立施工验证](spec-05-runs.md)。

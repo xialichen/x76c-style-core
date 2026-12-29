@@ -14,3 +14,4 @@
 | [#67](https://github.com/xialichen/x76c-style-core/issues/67) 提交配色并从结果和 Qt 信号核对真实变化 | 55 | 54 | 通过 | 18 |
 | [#68](https://github.com/xialichen/x76c-style-core/issues/68) 仅变更外观时采用完整候选，等值且同外观时保留原状态 | 55 | 54 | 通过 | 18 |
 | [#69](https://github.com/xialichen/x76c-style-core/issues/69) 跨契约和注册环境提交，区分合法清空与没有快照 | 55 | 54 | 通过 | 18 |
+| [#70](https://github.com/xialichen/x76c-style-core/issues/70) 分清准备失败、内部提交失败和成功无变化 | 56 | 55 | 通过 | 18 |
