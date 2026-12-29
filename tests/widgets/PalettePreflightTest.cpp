@@ -2,12 +2,18 @@
 #include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeSubmissionResult.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
+#include <x76c/style/widgets/PaletteSwitch.h>
 
 #include "../core/PaletteMappingSamples.h"
 
@@ -1890,6 +1896,167 @@ void checkMappingError(const Diagnostic &reason, const ExpectedMappingError &exp
     }
 }
 
+struct OceanContext final
+{
+    explicit OceanContext(int revision = 5)
+    {
+        for (int next = 1; next <= revision; ++next)
+        {
+            CHECK(m_context.submit(next % 2 ? m_ocean : m_dark).confirmedRevision() == static_cast<quint64>(next));
+        }
+    }
+
+    void checkOcean() const
+    {
+        CHECK(m_context.revision() == 5 && m_context.state().appearance() == EffectiveAppearance::Light);
+        CHECK(ThemeChangeSet::compare(m_context.state().snapshot(), m_ocean.snapshot()).isEmpty());
+    }
+
+    const ThemeState m_ocean{accentSnapshot(QStringLiteral("#0000ff")), EffectiveAppearance::Light};
+    const ThemeState m_dark{m_ocean.snapshot(), EffectiveAppearance::Dark};
+    ThemeContext m_context{m_dark};
+};
+
+void checkSwitchCallbacks(QApplication &app, bool throws)
+{
+    OceanContext ocean;
+    const ThemeState forest(selectionSnapshot(), EffectiveAppearance::Light);
+    QApplication::setPalette(lightPalette());
+    const QPalette before = QApplication::palette();
+    int checks = 0;
+    int reports = 0;
+    int publications = 0;
+    const ThemeSubscription subscription = ocean.m_context.subscribe(
+        ocean.m_context,
+        [](ThemeState, quint64 revision) { CHECK(revision == 5); },
+        [&reports, &publications](ThemeStateChangePtr change)
+        {
+            CHECK(reports == 1 && change->previousRevision() == 5 && change->currentRevision() == 6);
+            ++publications;
+        });
+    PaletteConditions initial = allowed(app);
+    const auto recheck = [&checks, &initial, &ocean, throws]()
+    {
+        CHECK(++checks == 1 && ocean.m_context.revision() == 6);
+        if (throws)
+        {
+            throw std::runtime_error("Authorization unavailable");
+        }
+        initial.m_authorization->m_targets.pop_back();
+        return initial;
+    };
+    const DiagnosticId reason =
+        throws ? WidgetPaletteDiagnostics::requestNotCurrent() : WidgetPaletteDiagnostics::targetNotAuthorized();
+    const auto completed = [&reports, &reason, &ocean](const PaletteApplicationResult &backend)
+    {
+        checkDenied(backend, reason);
+        CHECK(ocean.m_context.submit(ocean.m_ocean).failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
+        ++reports;
+        throw std::runtime_error("Observer failed");
+    };
+    const PaletteSwitchResult result = switchPalette(ocean.m_context, forest, PAIR, initial, recheck, completed);
+    CHECK(result.m_submission && result.m_submission->confirmedRevision() == 6 && result.m_application);
+    checkDenied(*result.m_application, reason);
+    if (!throws)
+    {
+        checkTarget(result.m_application->m_diagnostics.front(), PAIR.back());
+    }
+    CHECK(publications == 1 && reports == 1 && checks == 1 && QApplication::palette() == before);
+    CHECK(ocean.m_context.revision() == 6 &&
+          ThemeChangeSet::compare(ocean.m_context.state().snapshot(), forest.snapshot()).isEmpty());
+}
+
+void checkUnchangedHandoff(QApplication &app)
+{
+    OceanContext ocean;
+    const ThemeSubscription subscription = ocean.m_context.subscribe(
+        ocean.m_context,
+        [](ThemeState, quint64 revision) { CHECK(revision == 5); },
+        [](ThemeStateChangePtr) { CHECK(false); });
+    QPalette input = lightPalette();
+    input.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+    QApplication::setPalette(input);
+    const auto recheck = [&app, &ocean]()
+    {
+        CHECK(ocean.m_context.submit(ocean.m_dark).failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
+        return allowed(app);
+    };
+    const PaletteSwitchResult result =
+        switchPalette(ocean.m_context, ocean.m_ocean, {PAIR.front()}, allowed(app), recheck);
+    CHECK(result.m_submission && result.m_submission->status() == ThemeSubmissionResult::Status::Unchanged);
+    CHECK(result.m_submission->confirmedRevision() == 5 && result.m_application);
+    CHECK(result.m_application->m_status == ApplicationStatus::Applied && result.m_application->wrotePalette());
+    CHECK(QApplication::palette().color(QPalette::Active, QPalette::Highlight) == QColor(Qt::blue));
+    ocean.checkOcean();
+}
+
+void checkSwitchAffinity(QApplication &app)
+{
+    OceanContext ocean;
+    const ThemeState forest(selectionSnapshot(), EffectiveAppearance::Light);
+    const auto attempt = [&app, &forest, &ocean]()
+    {
+        return switchPalette(ocean.m_context,
+                             forest,
+                             PAIR,
+                             allowed(app),
+                             []()
+                             {
+                                 CHECK(false);
+                                 return PaletteConditions{};
+                             });
+    };
+    const PaletteSwitchResult worker = std::async(std::launch::async, attempt).get();
+    CHECK(!worker.m_submission && !worker.m_application);
+    rejected(worker.m_preflight, WidgetPaletteDiagnostics::guiThreadRequired());
+    ocean.m_context.moveToThread(nullptr);
+    const PaletteSwitchResult detached = attempt();
+    ocean.m_context.moveToThread(app.thread());
+    CHECK(!detached.m_submission && !detached.m_application);
+    const Diagnostic reason = rejected(detached.m_preflight, WidgetPaletteDiagnostics::contextThreadRequired());
+    CHECK(reason.id() ==
+          DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), QStringLiteral("ContextThreadRequired"))
+              .value());
+    ocean.checkOcean();
+}
+
+void checkRejectedSubmission(QApplication &app, const Observer &observer)
+{
+    OceanContext ocean(4);
+    ThemeContext &context = ocean.m_context;
+    const ThemeState forest(selectionSnapshot(), EffectiveAppearance::Light);
+    QApplication::setPalette(lightPalette());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const QPalette before = QApplication::palette();
+    const int events = observer.m_changes;
+    int publications = 0;
+    const auto duringPublication = [&ocean, &app, &publications, &forest](ThemeStateChangePtr change)
+    {
+        CHECK(++publications == 1 && change->previousRevision() == 4 && change->currentRevision() == 5);
+        ocean.checkOcean();
+        const PaletteSwitchResult attempt = switchPalette(ocean.m_context,
+                                                          forest,
+                                                          PAIR,
+                                                          allowed(app),
+                                                          []()
+                                                          {
+                                                              CHECK(false);
+                                                              return PaletteConditions{};
+                                                          });
+        CHECK(attempt.m_preflight.hasValue() && attempt.m_preflight.value().size() == 2);
+        CHECK(attempt.m_submission && attempt.m_submission->status() == ThemeSubmissionResult::Status::Failed);
+        CHECK(attempt.m_submission->failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
+        CHECK(!attempt.m_submission->confirmedRevision() && !attempt.m_application);
+        ocean.checkOcean();
+    };
+    const ThemeSubscription subscription =
+        context.subscribe(context, [](ThemeState, quint64 revision) { CHECK(revision == 4); }, duringPublication);
+    CHECK(context.submit(ocean.m_ocean).confirmedRevision() == 5);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(publications == 1 && observer.m_changes == events && QApplication::palette() == before);
+    ocean.checkOcean();
+}
+
 void checkRefused(const Observer &observer,
                   const ThemeSnapshot &snapshot,
                   const Mapping &mapping,
@@ -1923,6 +2090,25 @@ void checkRefused(const Observer &observer,
     CHECK(!rechecked);
     checkDenied(result, error.m_id);
     checkMappingError(result.m_diagnostics.front(), error);
+
+    OceanContext ocean;
+    ocean.checkOcean();
+    const ThemeSubscription subscription = ocean.m_context.subscribe(
+        ocean.m_context,
+        [](ThemeState, quint64 revision) { CHECK(revision == 5); },
+        [](ThemeStateChangePtr) { CHECK(false); });
+    const PaletteSwitchResult attempt = switchPalette(ocean.m_context,
+                                                      ThemeState(snapshot, EffectiveAppearance::Light),
+                                                      mapping,
+                                                      conditions,
+                                                      [&rechecked]()
+                                                      {
+                                                          rechecked = true;
+                                                          return PaletteConditions{};
+                                                      });
+    checkMappingError(rejected(attempt.m_preflight, error.m_id), error);
+    CHECK(!rechecked && !attempt.m_submission && !attempt.m_application);
+    ocean.checkOcean();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
     CHECK(observer.m_changes == changes && QApplication::palette() == input);
 }
@@ -2102,6 +2288,11 @@ int main(int argc, char **argv)
     checkReadback(app);
     checkHighlightRanges(app, observer);
     checkWholeSelection(app, observer);
+    checkRejectedSubmission(app, observer);
+    checkSwitchAffinity(app);
+    checkUnchangedHandoff(app);
+    checkSwitchCallbacks(app, false);
+    checkSwitchCallbacks(app, true);
     QApplication::setStyle(new PaletteProbe);
     checkPrecision(app);
     checkAlpha(app);

@@ -6,6 +6,8 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 **当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)、[预览调色板换色](#预览调色板换色)，或[创建独立主题上下文](#创建独立主题上下文)并[提交配色与外观并接收变更](#提交配色和接收变更)。
 
+启用可选的 Widgets 组件后，应用可[单次应用调色板](#单次应用调色板)，也可[协调主题提交与换色](#协调主题提交与换色)。
+
 ## 创建第一个 Token 标识
 
 宿主提供 Qt 5.15 或 Qt 6.5 及以上的 Core、Gui 开发组件。假设项目位于宿主的 `third_party/x76c-style-core` 目录，已有可执行目标 `MyApp`：
@@ -516,6 +518,27 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 多组、多角色直接传入与预览相同的映射列表，初始授权和写前复核都须覆盖全部具体目标，包括已满足项。扩大授权不会增加映射目标。任一项不合法就整组拒绝；只要一项仍需换色，就按完整映射执行并逐项复核。若全部已满足，即使未映射画刷已变化，也会保留现状并返回 `AlreadySatisfied`。参见[双目标对照](docs/validation/build.md#独立业务样式宿主) `verifySelectionPair`。
 
 目标已满足要求画刷为 `Qt::SolidPattern`，且 RGBA 四个分量的 16 位等级逐一相同。即使 Alpha 为零也比较 RGB；同色渐变、纹理、图案或无填充都不能替代纯色。判断本次结果可用 `PaletteObservation::satisfied()`，不必折算成 8 位颜色或从控件显示效果推断。
+
+## 协调主题提交与换色
+
+若同步主题订阅者需要在通知时读到本次换色结果，不要先调用 `context.submit()` 再换色。让目标 `ThemeContext` 与 `QApplication` 同属 GUI 线程，由应用在该线程调用 [`widgets::switchPalette()`](src/widgets/include/x76c/style/widgets/PaletteSwitch.h)。无需管理器，也不改变独立上下文的线程要求。
+
+```cpp
+#include <x76c/style/widgets/PaletteSwitch.h>
+
+// forest 是准备成功的快照。沿用单次换色的授权与复核方式。
+std::optional<widgets::PaletteApplicationResult> backend;
+const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
+    context, ThemeState(forest, EffectiveAppearance::Light),
+    {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight}},
+    conditions, currentConditions,
+    [&backend](const widgets::PaletteApplicationResult &result) { backend = result; });
+```
+
+- `m_preflight` 失败时查 `failureReason()`，没有 `m_submission`。预检通过但提交被拒绝时，`m_submission->failure()` 给出原因。两者都没有 `m_application`，不换色、不发布。
+- 提交成功后才复核授权并按最新配色执行。可选的末尾回调在 `m_application` 确定后同步收到本次结果，随后仅对真实变更发布一次主题通知。原生事件可读到已提交的状态，但不代表后端已完成。无变化提交仍复核换色，不增版、不发布。
+
+见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
 
 ## 创建独立主题上下文
 

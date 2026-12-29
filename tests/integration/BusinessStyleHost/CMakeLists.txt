@@ -24,7 +24,7 @@ if(NOT coreType STREQUAL widgetsType)
 endif()
 
 add_executable(BusinessStyleHost main.cpp)
-foreach(header IN ITEMS StyleWidgetsExport PalettePreflight PaletteApplication)
+foreach(header IN ITEMS StyleWidgetsExport PalettePreflight PaletteApplication PaletteSwitch)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/Check${header}.cpp")
     file(GENERATE OUTPUT "${source}" CONTENT "#include <x76c/style/widgets/${header}.h>\n")
     target_sources(BusinessStyleHost PRIVATE "${source}")

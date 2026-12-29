@@ -8,9 +8,12 @@
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeSubmissionResult.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
+#include <x76c/style/widgets/PaletteSwitch.h>
 
 #include "PaletteChecks.h"
 
@@ -25,6 +28,7 @@
 #include <QImage>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QObject>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
@@ -577,6 +581,135 @@ void checkPair(QApplication &app,
     }
 }
 
+struct SwitchObserver final : QObject
+{
+    SwitchObserver(ThemeContext &context, const ThemeState &forest, const QPalette &expected)
+        : m_context(context), m_forest(forest), m_expected(expected)
+    {
+    }
+
+    void checkForest(const ThemeState &state) const
+    {
+        CHECK(m_context.revision() == 6 && state.appearance() == m_forest.appearance());
+        CHECK(ThemeChangeSet::compare(state.snapshot(), m_forest.snapshot()).isEmpty());
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_joined && event->type() == QEvent::ApplicationPaletteChange && QApplication::palette() == m_expected)
+        {
+            CHECK(m_rechecks == 1 && !m_backend && !m_published);
+            checkForest(m_context.state());
+            CHECK(m_context.submit(m_forest).failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
+            m_joined = m_context.subscribe(
+                *this,
+                [this](ThemeState state, quint64 revision)
+                {
+                    CHECK(revision == 6);
+                    checkForest(state);
+                    ++m_initials;
+                },
+                [](ThemeStateChangePtr) { CHECK(false); });
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+    void checkBackend(const widgets::PaletteApplicationResult &result) const
+    {
+        CHECK(result.m_status == widgets::PaletteApplicationResult::Status::Applied);
+        CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
+        CHECK(result.m_targets.size() == 2 && result.m_targets[0].satisfied() && result.m_targets[1].satisfied());
+    }
+
+    void completed(const widgets::PaletteApplicationResult &result)
+    {
+        CHECK(m_joined && !m_backend && !m_published);
+        checkBackend(result);
+        m_backend = result;
+    }
+
+    void published(const ThemeStateChangePtr &change)
+    {
+        CHECK(!m_published && m_backend && m_initials == 1);
+        CHECK(change->previousRevision() == 5 && change->currentRevision() == 6);
+        checkBackend(*m_backend);
+        checkForest(change->state());
+        checkForest(m_context.state());
+        CHECK(QApplication::palette() == m_expected);
+        m_published = true;
+    }
+
+    ThemeContext &m_context;
+    ThemeState m_forest;
+    QPalette m_expected;
+    int m_rechecks = 0;
+    int m_initials = 0;
+    std::optional<ThemeSubscription> m_joined;
+    std::optional<widgets::PaletteApplicationResult> m_backend;
+    bool m_published = false;
+};
+
+void verifySwitch(QApplication &app,
+                  BusinessWindow &window,
+                  const ThemeSnapshot &forest,
+                  std::vector<PaletteMappingEntry> mapping)
+{
+    using namespace x76c::style::widgets;
+    installBusinessAppearance(window);
+    checkBusinessAppearance();
+    const Appearance before(window);
+    const ThemeSnapshot ocean =
+        ThemePreparation::prepareDeclarations(
+            {{ACCENT, TokenDefinition::literal(BLUE, COLOR)},
+             {mapping.back().m_source, TokenDefinition::literal(QStringLiteral("#5a6e8c"), COLOR)}})
+            .snapshot()
+            .value();
+    ThemeContext context(ThemeState(ocean, EffectiveAppearance::Dark));
+    for (quint64 next = 1; next <= 5; ++next)
+    {
+        const ThemeState state(ocean, next % 2 ? EffectiveAppearance::Light : EffectiveAppearance::Dark);
+        CHECK(context.submit(state).confirmedRevision() == next);
+    }
+    QPalette expected = before.m_palette;
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
+    ThemeState candidate(forest, EffectiveAppearance::Light);
+    SwitchObserver observer(context, candidate, expected);
+    app.installEventFilter(&observer);
+    const ThemeSubscription subscription = context.subscribe(
+        observer,
+        [&ocean](ThemeState state, quint64 revision)
+        { CHECK(revision == 5 && ThemeChangeSet::compare(state.snapshot(), ocean).isEmpty()); },
+        [&observer](ThemeStateChangePtr change) { observer.published(change); });
+    PaletteConditions conditions;
+    conditions.m_current = true;
+    conditions.m_authorization = PaletteAuthorization{
+        &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+    const auto recheck = [&observer, &context, &before, &candidate, &mapping, &conditions]()
+    {
+        CHECK(++observer.m_rechecks == 1 && !observer.m_published && QApplication::palette() == before.m_palette);
+        observer.checkForest(context.state());
+        candidate = ThemeState(candidate.snapshot(), EffectiveAppearance::Dark);
+        mapping.clear();
+        return conditions;
+    };
+    const PaletteSwitchResult result =
+        switchPalette(context,
+                      candidate,
+                      mapping,
+                      conditions,
+                      recheck,
+                      [&observer](const PaletteApplicationResult &backend) { observer.completed(backend); });
+    CHECK(observer.m_published && observer.m_rechecks == 1 && observer.m_initials == 1);
+    CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == 2);
+    CHECK(result.m_submission && result.m_submission->status() == ThemeSubmissionResult::Status::Changed);
+    CHECK(result.m_submission->confirmedRevision() == 6 && result.m_application);
+    observer.checkBackend(*result.m_application);
+    observer.checkForest(context.state());
+    CHECK(QApplication::palette() == expected && QApplication::style() == before.m_style.data() &&
+          QApplication::font() == before.m_font);
+}
+
 void verifySelectionPair(QApplication &app, BusinessWindow &window)
 {
     using Status = widgets::PaletteApplicationResult::Status;
@@ -603,6 +736,7 @@ void verifySelectionPair(QApplication &app, BusinessWindow &window)
     QApplication::setPalette(changed);
     CHECK(QApplication::palette() == changed);
     checkPair(app, window, forest, mapping, Status::Applied);
+    verifySwitch(app, window, forest, mapping);
 }
 
 widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,

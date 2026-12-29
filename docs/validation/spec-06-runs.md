@@ -49,6 +49,8 @@
 | WSL2 / WSLg | Debug | `PAL-56 Qt=6.5.3 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
 | WSL2 / WSLg | Release | `PAL-56 Qt=6.5.3 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
 
+- **#102 · 协调切换**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复验映射拒绝、内部提交拒绝及成功时实际调色板操作与通知的先后关系。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -70,3 +72,4 @@
 | [#99](https://github.com/xialichen/x76c-style-core/issues/99) 在换色前说明不可避免的影响，事后区分归因和观测限制 | 61 | 60 | 通过 | 19 |
 | [#100](https://github.com/xialichen/x76c-style-core/issues/100) 另行授权后按项恢复画刷，保留原写入事实 | 61 | 60 | 通过 | 19 |
 | [#101](https://github.com/xialichen/x76c-style-core/issues/101) 用真实业务样式区分调色板回读与控件绘制 | 61 | 60 | 通过 | 19 |
+| [#102](https://github.com/xialichen/x76c-style-core/issues/102) 按预检、提交、应用、发布顺序完成一次协调换色 | 61 | 60 | 通过 | 19 |

@@ -15,6 +15,7 @@ set_target_properties(X76CStyleWidgets PROPERTIES
 target_sources(X76CStyleWidgets PRIVATE PalettePreflight.cpp)
 target_compile_features(X76CStyleWidgets PUBLIC cxx_std_17)
 target_include_directories(X76CStyleWidgets PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+target_include_directories(X76CStyleWidgets PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../core/theme")
 target_link_libraries(X76CStyleWidgets PUBLIC X76C::StyleCore Qt${X76CStyleCore_QtMajor}::Widgets)
 
 include(GNUInstallDirs)
