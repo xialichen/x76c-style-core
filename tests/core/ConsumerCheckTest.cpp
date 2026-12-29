@@ -13,7 +13,9 @@
 #include <QtGlobal>
 
 #include <functional>
+#include <optional>
 #include <typeindex>
+#include <variant>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -64,6 +66,9 @@ void sharedColorsDoNotRequireWidth()
     for (const Diagnostic &problem : problems)
     {
         CHECK(problem.id() == ConsumerDiagnostics::missingValue());
+        const std::optional<ConsumerDiagnostics::MissingValueDetails> details =
+            ConsumerDiagnostics::missingValueDetails(problem);
+        CHECK(details && details->m_token == WIDTH && details->m_expected == DIMENSION.id());
         CHECK(problem.id().domain() == QStringLiteral("x76c.style.consumer"));
         CHECK(problem.id().code() == QStringLiteral("MissingValue"));
         CHECK(argument(problem, QStringLiteral("tokenId")) == QStringLiteral("border.width"));
@@ -99,6 +104,11 @@ void checkBothProblems(const ConsumerCheck &check)
             CHECK(argument(problem, QStringLiteral("expectedLocalName")) == QStringLiteral("Dimension"));
             CHECK(argument(problem, QStringLiteral("actualNamespace")) == QStringLiteral("x76c.style"));
             CHECK(argument(problem, QStringLiteral("actualLocalName")) == QStringLiteral("Duration"));
+            const std::optional<ConsumerDiagnostics::TypeMismatchDetails> details =
+                ConsumerDiagnostics::typeMismatchDetails(problem);
+            CHECK(details && details->m_token == WIDTH && details->m_expected == DIMENSION.id());
+            CHECK(std::get<TypeId>(details->m_actual) == builtIn(QStringLiteral("Duration")).id());
+            CHECK(!ConsumerDiagnostics::missingValueDetails(problem));
             wrongWidth = true;
         }
     }
@@ -160,6 +170,9 @@ void equalNamesDoNotProveIdentity()
     CHECK(ConsumerCheck::evaluate(snapshot, {{stroke, original}}).satisfied());
     const ConsumerCheck check = ConsumerCheck::evaluate(snapshot, {{stroke, newDefinition(id.value())}});
     const Diagnostic problem = requireTypeMismatch(check);
+    const std::optional<ConsumerDiagnostics::TypeMismatchDetails> details =
+        ConsumerDiagnostics::typeMismatchDetails(problem);
+    CHECK(details && std::get<TypeId>(details->m_actual) == details->m_expected);
     CHECK(argument(problem, QStringLiteral("actualNamespace")) == QStringLiteral("vendor"));
     CHECK(argument(problem, QStringLiteral("actualLocalName")) == QStringLiteral("Stroke"));
 }
@@ -170,6 +183,10 @@ void nativeIntegerIsNotADimension()
         ThemePreparation::prepareDeclarations({{WIDTH, TokenDefinition::literal(4)}}).snapshot().value();
     const ConsumerCheck check = ConsumerCheck::evaluate(snapshot, {{WIDTH, DIMENSION}});
     const Diagnostic problem = requireTypeMismatch(check);
+    const std::optional<ConsumerDiagnostics::TypeMismatchDetails> details =
+        ConsumerDiagnostics::typeMismatchDetails(problem);
+    CHECK(details &&
+          std::get<ConsumerDiagnostics::NativeType>(details->m_actual) == ConsumerDiagnostics::NativeType::Int);
     CHECK(argument(problem, QStringLiteral("actualNativeType")) == QStringLiteral("int"));
     CHECK(!problem.arguments().find(QStringLiteral("actualNamespace")));
     CHECK(!problem.arguments().find(QStringLiteral("actualLocalName")));
@@ -208,6 +225,36 @@ void nativeIdentityOutlivesSnapshot()
     CHECK(!check.actualNativeType(ACCENT));
     CHECK(!check.actualNativeType(X76C_TOKEN_ID("unrelated")));
 }
+
+Diagnostic externalReport(const DiagnosticId &id, const QVector<DiagnosticArgumentEntry> &fields)
+{
+    const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(fields);
+    return Diagnostic::create(
+               id, DiagnosticSeverity::Error, QStringLiteral("External diagnostic."), *arguments.valueOrNull())
+        .value();
+}
+
+void malformedDetailsAreRejected()
+{
+    const DiagnosticId missing = ConsumerDiagnostics::missingValue();
+    const DiagnosticId mismatch = ConsumerDiagnostics::typeMismatch();
+    QVector<DiagnosticArgumentEntry> fields{{QStringLiteral("tokenId"), WIDTH.toString()},
+                                            {QStringLiteral("expectedNamespace"), QStringLiteral("x76c.style")},
+                                            {QStringLiteral("expectedLocalName"), QStringLiteral("Dimension")}};
+    CHECK(!ConsumerDiagnostics::missingValueDetails(externalReport(missing, {})));
+    CHECK(!ConsumerDiagnostics::typeMismatchDetails(externalReport(mismatch, fields)));
+    fields.append({QStringLiteral("actualNativeType"), QStringLiteral("unknown")});
+    CHECK(!ConsumerDiagnostics::missingValueDetails(externalReport(missing, fields)));
+    CHECK(!ConsumerDiagnostics::typeMismatchDetails(externalReport(mismatch, fields)));
+    fields.last() = {QStringLiteral("actualNativeType"), QStringLiteral("int")};
+    const DiagnosticId foreign = DiagnosticId::create(QStringLiteral("foreign"), mismatch.code()).value();
+    CHECK(!ConsumerDiagnostics::typeMismatchDetails(externalReport(foreign, fields)));
+    fields.append({QStringLiteral("actualNamespace"), QStringLiteral("x76c.style")});
+    CHECK(!ConsumerDiagnostics::typeMismatchDetails(externalReport(mismatch, fields)));
+    fields.append({QStringLiteral("actualLocalName"), QStringLiteral("Duration")});
+    fields[3] = {QStringLiteral("actualNativeType"), true};
+    CHECK(!ConsumerDiagnostics::typeMismatchDetails(externalReport(mismatch, fields)));
+}
 } // namespace
 
 int main()
@@ -217,5 +264,6 @@ int main()
     equalNamesDoNotProveIdentity();
     nativeIntegerIsNotADimension();
     nativeIdentityOutlivesSnapshot();
+    malformedDetailsAreRejected();
     return 0;
 }
