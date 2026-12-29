@@ -1110,6 +1110,41 @@ void checkEvidenceFailure(QApplication &app)
     CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::WindowText);
 }
 
+void checkUnobservableBody(QApplication &app, bool strict)
+{
+    SelectionHost host(app);
+    host.m_after = host.m_requested;
+    const QString reason = QStringLiteral("BodyPending");
+    QString buffer = reason;
+    PaletteConditions latest = allowed(app);
+    if (strict)
+    {
+        latest.m_preserveBrushes = {BODY};
+        latest.m_canPreserveBrushes = {BODY};
+    }
+    latest.m_readbackLimit = [&buffer](PaletteTarget target) -> std::optional<QString>
+    {
+        if (target.m_group == BODY.m_group && target.m_role == BODY.m_role)
+        {
+            return QString::fromRawData(buffer.data(), buffer.size());
+        }
+        return std::nullopt;
+    };
+    const PaletteApplicationResult result = applyPalette(host.m_snapshot, PAIR, latest, [&latest]() { return latest; });
+    buffer[0] = QChar(u'X');
+    CHECK(host.m_seen && result.m_targets.size() == 2 && result.m_targets[0].satisfied() &&
+          result.m_targets[1].satisfied());
+    CHECK(result.m_status == (strict ? ApplicationStatus::Unconfirmed : ApplicationStatus::Applied));
+    CHECK(result.m_impacts.size() == 1 && result.m_impacts.front().m_origin == PaletteImpact::Origin::Unknown);
+    CHECK(result.m_impacts.front().m_readbackLimit == reason);
+    const Diagnostic &report =
+        findImpactDiagnostic(result, WidgetPaletteDiagnostics::brushUnconfirmed(), QStringLiteral("BrushUnconfirmed"));
+    CHECK(report.severity() == (strict ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == BODY.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
+    CHECK(argument<QString>(report, QStringLiteral("reason")) == reason);
+}
+
 void checkBodyIsolation(QApplication &app)
 {
     PaletteConditions initial = allowed(app);
@@ -1645,6 +1680,8 @@ int main(int argc, char **argv)
     checkFontLimit(app, false);
     checkFontLimit(app, true);
     checkEvidenceFailure(app);
+    checkUnobservableBody(app, true);
+    checkUnobservableBody(app, false);
     checkBodyIsolation(app);
     checkGradientIsolation(app);
     checkExternalPixels(app);

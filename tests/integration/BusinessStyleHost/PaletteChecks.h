@@ -23,8 +23,8 @@ inline bool matchesSubmission(const std::optional<QPalette> &submitted, const QP
     {
         for (int role = QPalette::WindowText; role < QPalette::NColorRoles; ++role)
         {
-            const auto colorGroup = static_cast<QPalette::ColorGroup>(group);
-            const auto colorRole = static_cast<QPalette::ColorRole>(role);
+            const QPalette::ColorGroup colorGroup = static_cast<QPalette::ColorGroup>(group);
+            const QPalette::ColorRole colorRole = static_cast<QPalette::ColorRole>(role);
             const QBrush &record = submitted->brush(colorGroup, colorRole);
             const QBrush &original = expected.brush(colorGroup, colorRole);
             if (original.style() != Qt::TexturePattern)
