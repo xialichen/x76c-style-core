@@ -445,6 +445,19 @@ const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, Eff
 
 观察者可连接 `ThemeContext::sig_stateChanged`。仅真实变化在生效后发出一次 `ThemeStateChangePtr`，可直接或排队接收，无初始同步。用 `previousRevision()`、`currentRevision()` 核对版本，`state()`、`changes()` 和 `appearanceChanged()` 分别给出该次完整新状态、Token 变更集和外观变化标志。跨线程接收时只读通知，不回查上下文。见[提交与信号验收](docs/validation/build.md#主题提交与信号验收)。
 
+若需要从一致的起点持续接收变化，在上下文所属线程调用 `subscribe()`。例如，`preview` 是一个 `QObject` 派生对象，`showState` 接收完整状态和版本，`applyChange` 接收不可变通知：
+
+```cpp
+ThemeSubscription subscription = context.subscribe(
+    preview,
+    [&preview](ThemeState state, quint64 revision) { preview.showState(state, revision); },
+    [&preview](ThemeStateChangePtr change) { preview.applyChange(change); });
+```
+
+每份订阅先独立取得建立时的状态和版本，不增版、不广播，然后逐次接收真实变化。回调在 `preview` 所属线程执行，可能在 `subscribe()` 返回前进入，也可能排队；两者均须提供且不得抛出异常。接收方可按值保留数据。跨线程时由调用方保证建立期间双方存活、接收线程能处理事件。
+
+保留可移动、不可复制的句柄。调用 `subscription.cancel()`、销毁句柄或任一端销毁后，这份订阅不再启动新回调。取消可在任意线程执行，不等待已进入的回调；这些回调使用的资源仍须保持有效。直接连接的交接与断开仍遵循 Qt 语义。见[辅助订阅验收](docs/validation/build.md#主题辅助订阅验收)。
+
 [ThemeRuntimeHost](tests/integration/ThemeRuntimeHost/) 演示应用如何自行调度：主线程准备蓝、绿两份快照，工作线程独立切换主界面与预览上下文。预览切回蓝色时已到版本 `2`，主界面仍为绿色、版本 `1`。主线程通过排队连接读取预览通知。示例只用 `QCoreApplication`，不需要 Widgets 或主题管理器。见[源码与迁移包运行步骤](docs/validation/build.md#独立主题运行时宿主)。
 
 ## 提交一条诊断的参数

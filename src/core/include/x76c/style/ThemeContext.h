@@ -9,8 +9,33 @@
 #include <QObject>
 #include <QtGlobal>
 
+#include <functional>
+#include <memory>
+
 namespace x76c::style
 {
+/** @brief 只管理一次主题订阅，不拥有上下文或接收者。 */
+class X76C_STYLECORE_EXPORT ThemeSubscription final
+{
+public:
+    ThemeSubscription(const ThemeSubscription &) = delete;
+    ThemeSubscription &operator=(const ThemeSubscription &) = delete;
+    /** @brief 转移订阅，原句柄不再管理该订阅。 */
+    ThemeSubscription(ThemeSubscription &&) noexcept = default;
+    /** @brief 先取消本句柄管理的订阅，再接管另一份订阅。 */
+    ThemeSubscription &operator=(ThemeSubscription &&other) noexcept;
+    /** @brief 销毁时自动取消。 */
+    ~ThemeSubscription();
+    /** @brief 任意线程均可重复取消；不等待已进入的回调，拦截尚未进入的排队交付。 */
+    void cancel() noexcept;
+
+private:
+    friend class ThemeContext;
+    struct Delivery;
+    explicit ThemeSubscription(const std::shared_ptr<Delivery> &delivery);
+    std::shared_ptr<Delivery> m_delivery;
+};
+
 /** @brief 由调用方独立持有的主题上下文。仅在所属线程访问；跨线程请交接已取得的状态值。 */
 class X76C_STYLECORE_EXPORT ThemeContext final : public QObject
 {
@@ -49,10 +74,25 @@ public:
      */
     [[nodiscard]] ThemeSubmissionResult submit(ThemeState candidate);
 
+    /** @brief 在上下文所属线程建立独立订阅，回调在 receiver 所属线程执行。
+     *  initial 取得建立时的完整状态和版本，不产生变更；changed 接收此后逐次真实变化。
+     *  两个回调都须有效且不抛出异常。建立期间须保证双方存活，跨线程接收须能处理排队调用。
+     *  保留返回句柄以维持订阅。任一端销毁即失效；已进入的回调所需资源须保持至其退出。
+     *  @throws std::invalid_argument 任一回调为空，建立前拒绝，不交付初始状态。
+     */
+    [[nodiscard]] ThemeSubscription subscribe(QObject &receiver,
+                                              std::function<void(ThemeState, quint64)> initial,
+                                              std::function<void(ThemeStateChangePtr)> changed);
+
 private:
+    struct Lifetime
+    {
+    };
+
     ThemeState m_state;
     quint64 m_revision = 0;
     bool m_submitting = false;
+    const std::shared_ptr<Lifetime> m_lifetime = std::make_shared<Lifetime>();
 };
 } // namespace x76c::style
 #endif // X76C_STYLE_THEMECONTEXT_H

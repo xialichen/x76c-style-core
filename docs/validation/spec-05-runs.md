@@ -19,3 +19,4 @@
 | [#70](https://github.com/xialichen/x76c-style-core/issues/70) 分清准备失败、内部提交失败和成功无变化 | 56 | 55 | 通过 | 18 |
 | [#71](https://github.com/xialichen/x76c-style-core/issues/71) 从比较开始拒绝同一上下文的重入，允许其他上下文提交 | 56 | 55 | 通过 | 18 |
 | [#72](https://github.com/xialichen/x76c-style-core/issues/72) 在非 GUI 所属线程独立运行主界面与预览上下文 | 56 | 55 | 通过 | 18 |
+| [#73](https://github.com/xialichen/x76c-style-core/issues/73) 为每份辅助订阅单独同步起点，并与直接 Qt 连接对照 | 57 | 56 | 通过 | 18 |

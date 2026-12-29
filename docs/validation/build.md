@@ -785,6 +785,22 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 
 各项实测版本及增量结果见 [SPEC-05 独立施工验证](spec-05-runs.md)。
 
+## 主题辅助订阅验收
+
+[ThemeContext.Subscription](../../tests/core/ThemeSubscriptionTest.cpp) 对照[初始同步与通知交接](scenarios.md#初始同步与通知交接)，从版本零开始实际提交到所需版本，分别核对提交结果、上下文及每份交付记录：
+
+-   SUB-01、04：新建上下文只同步一次完整状态与版本零，没有变更通知，当前状态和版本不变。
+-   SUB-03：版本 `10` 新增第三份订阅只同步新订阅，三份各接收一次 `10 → 11`。
+-   SUB-12：同一接收方分别从 `10`、`11` 开始，在 `12` 核对各自的完整序列。
+-   SUB-13：直接连接不取得初始状态，核对两种方式的版本、完整新状态、变更集和外观变化标志。取消辅助订阅不影响直接连接。
+
+另验缺少任一回调时在交付前拒绝建立订阅。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.Subscription$' --output-on-failure)
+```
+
 ## 独立主题运行时宿主
 
 [#72](https://github.com/xialichen/x76c-style-core/issues/72) 的 [ThemeRuntimeHost](../../tests/integration/ThemeRuntimeHost/) 是独立 C++17 工程，只链接 `X76C::StyleCore`。使用 `QCoreApplication`，不需要 Widgets、显示服务或主题管理器。它与路径 A 的主题检查工具分开运行。
