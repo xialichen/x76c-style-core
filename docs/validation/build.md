@@ -751,6 +751,8 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 同一入口覆盖[单次换色的映射范围](scenarios.md#单次换色的映射范围)和 [PAL-16～25](scenarios.md#映射重叠与来源冲突) 的候选生成部分。[共享样例](../../tests/core/PaletteMappingSamples.h)提供三组不同的初始选区色、映射、预期颜色及冲突定位，供后续实际应用对照。交换重叠范围顺序，核对完整候选或冲突双方；另验重复来源缺值、类型不符，以及缺值不掩盖异源冲突。
 
+[调色板颜色精度与透明度](scenarios.md#调色板颜色精度与透明度)（PAL-36～43）也由该入口验证。逐分量核对快照与候选纯色画刷的 16 位 RGBA，区分各分量的相邻等级、归一化与 8 位 Alpha。另验黑白底上半透明红替换不透明蓝，以及全透明红、蓝仍保留各自的 RGB。
+
 ```sh
 cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
 (cd "$BUILD_DIR" && ctest -C Debug -R '^PaletteMapping\.Preview$' --output-on-failure)

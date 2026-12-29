@@ -13,3 +13,4 @@
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
 | [#84](https://github.com/xialichen/x76c-style-core/issues/84) 整组生成选区配色，区分空映射与不完整输入 | 61 | 60 | 通过 | 19 |
 | [#85](https://github.com/xialichen/x76c-style-core/issues/85) 按颜色组和角色合并同源映射，拒绝异源冲突 | 61 | 60 | 通过 | 19 |
+| [#86](https://github.com/xialichen/x76c-style-core/issues/86) 把完整 16 位 sRGB 及透明色带入候选画刷 | 61 | 60 | 通过 | 19 |

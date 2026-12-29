@@ -57,6 +57,7 @@ struct PaletteMappingEntry final
 };
 
 /** @brief 以 input 为底，只将指定画刷替换为快照颜色的纯色画刷。
+ * 逐分量保留 sRGB 的 16 位 RGBA，不与背景合成。完全透明时仍保留 RGB 和纯色填充。
  * 快照无需生效，不要求应用对象，不修改输入或应用外观。失败不交付候选。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT Result<QPalette> generatePalette(const ThemeSnapshot &snapshot,
@@ -64,6 +65,7 @@ struct PaletteMappingEntry final
                                                                      const QPalette &input);
 
 /** @brief 逐项列出具体目标，整组成功才交付完整候选。失败返回问题项的诊断。
+ * 每项与单项映射一样，以保留完整 16 位 RGBA 的纯色画刷替换目标。
  * 多组或全部组分别列出各组，不接受 QPalette::All 作为单组。
  * 同一目标按完整 TokenId 合并重复来源。不同标识即使同色或存在引用关系也冲突，
  * 在读取快照颜色前拒绝；同一目标有多个冲突来源时报告标识升序的前两个。映射不可省略；

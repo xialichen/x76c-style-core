@@ -425,6 +425,8 @@ const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
 
 `preview.hasValue()` 为真时，`preview.value()` 是完整候选：仅活动组选区背景使用 `accent` 的纯色画刷。预览不修改输入或应用外观，也不授予写入权限。
 
+用 `preview.value().brush(QPalette::Active, QPalette::Highlight).color().rgba64()` 读取完整的 16 位 sRGB 分量和 Alpha。候选颜色不与背景预合成，也不调整对比度。即使 Alpha 为零，画刷仍为 `Qt::SolidPattern`，并保留原始 RGB。
+
 要同时修改选区背景与文字，逐项列出具体颜色组和角色：
 
 ```cpp
