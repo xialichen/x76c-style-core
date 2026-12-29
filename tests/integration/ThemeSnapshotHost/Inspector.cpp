@@ -1,8 +1,14 @@
 #include "Inspector.h"
+#include <x76c/style/TypeRegistry.h>
+
+#include <QtCore/qscopeguard.h>
+#include <QtGlobal>
+#include <atomic>
 #include <cstdio>
 #include <optional>
 #include <typeindex>
 #include <variant>
+#include <vector>
 
 namespace inspector
 {
@@ -88,5 +94,59 @@ Report inspect(const ThemeSnapshot &before, const ThemeSnapshot &after)
                     label(report.m_changes.kind(id)));
     }
     return report;
+}
+
+// SNAP-39、SNAP-41：检查方自行选择预期类型和要探测的缺值标识。
+bool verifyLookups(const ThemeSnapshot &snapshot)
+{
+    const std::vector<TokenId> ids = snapshot.tokenIds();
+    if (ids.size() != 1)
+    {
+        return false;
+    }
+    const TokenId &id = ids.front();
+    const TypeRegistry builtins;
+    const auto builtin = [&builtins](const QString &name) -> DesignType
+    {
+        const Result<TypeId> type = TypeId::create(QStringLiteral("x76c.style"), name);
+        const Result<DesignType> found = builtins.find(type.value());
+        return found.value();
+    };
+    if (!std::holds_alternative<ThemeSnapshot::TypeMismatch>(
+            snapshot.lookupDesign(id, builtin(QStringLiteral("Dimension")))))
+    {
+        return false;
+    }
+    const DesignType duration = builtin(QStringLiteral("Duration"));
+    const auto readsTwelveMilliseconds = [&snapshot, &id, &duration]()
+    {
+        const ThemeSnapshot::LookupResult<DesignValue> result = snapshot.lookupDesign(id, duration);
+        const DesignValue *value = std::get_if<DesignValue>(&result);
+        const std::optional<Duration> time = value ? value->asDuration() : std::nullopt;
+        return time && time->milliseconds() == 12;
+    };
+    if (snapshot.actualType(id) != ThemeSnapshot::ActualType{duration.id()} || !readsTwelveMilliseconds())
+    {
+        return false;
+    }
+
+    const TokenId probe = X76C_TOKEN_ID("optional.color");
+    const DesignType color = builtin(QStringLiteral("Color"));
+    static std::atomic<int> messages{0};
+    messages.store(0);
+    {
+        const QtMessageHandler previous =
+            qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) { ++messages; });
+        const auto restore = qScopeGuard([previous]() { qInstallMessageHandler(previous); });
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            if (!std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(probe, color)) ||
+                snapshot.actualType(probe) || snapshot.designValue(probe) || snapshot.tokenIds() != ids)
+            {
+                return false;
+            }
+        }
+    }
+    return messages.load() == 0 && readsTwelveMilliseconds();
 }
 } // namespace inspector

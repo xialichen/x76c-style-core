@@ -28,5 +28,8 @@ struct Report
 
 /** 仅从两份就绪快照发现可用项并生成前后对照。 */
 Report inspect(const x76c::style::ThemeSnapshot &before, const x76c::style::ThemeSnapshot &after);
+
+/** 仅凭一份只含时长的快照验证误读后的恢复和缺值查询的静默性。 */
+bool verifyLookups(const x76c::style::ThemeSnapshot &snapshot);
 } // namespace inspector
 #endif

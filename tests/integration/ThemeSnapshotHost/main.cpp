@@ -154,10 +154,7 @@ void checkMixed()
     CHECK(checked(registry.find(COLOR)).sameIdentity(checked(TypeRegistry().find(COLOR))));
 }
 
-std::atomic<int> messages{0};
-
-// SNAP-39、SNAP-41：只在缺值查询期间捕获 Qt 消息。
-void checkLookups()
+ThemeSnapshot prepareLookupSnapshot()
 {
     const TokenId optionalColor = X76C_TOKEN_ID("optional.color");
     TokenContract contract;
@@ -165,25 +162,8 @@ void checkLookups()
     ThemePreparationOptions options;
     options.m_contract = contract;
     const TypeRegistry registry;
-    const ThemeSnapshot snapshot = ready(ThemePreparation::prepareDeclarations(
+    return ready(ThemePreparation::prepareDeclarations(
         {{ANIMATION, TokenDefinition::literal(12, DURATION)}}, {}, registry, options));
-    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(
-        snapshot.lookupDesign(ANIMATION, checked(registry.find(DIMENSION)))));
-    CHECK(snapshot.actualType(ANIMATION) == ThemeSnapshot::ActualType{DURATION});
-    const DesignType duration = checked(registry.find(DURATION));
-    CHECK(std::get<DesignValue>(snapshot.lookupDesign(ANIMATION, duration)).asDuration().value().milliseconds() == 12);
-    const DesignType color = checked(registry.find(COLOR));
-    const QtMessageHandler previous =
-        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) { ++messages; });
-    for (int attempt = 0; attempt < 3; ++attempt)
-    {
-        CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(optionalColor, color)));
-        CHECK(!snapshot.actualType(optionalColor) && !snapshot.designValue(optionalColor));
-        CHECK(snapshot.tokenIds() == std::vector<TokenId>{ANIMATION});
-    }
-    qInstallMessageHandler(previous);
-    CHECK(messages.load() == 0);
-    CHECK(snapshot.designValue(ANIMATION).value().asDuration().value().milliseconds() == 12);
 }
 
 void checkColors(const ThemeSnapshot &snapshot, const Color &expected)
@@ -265,14 +245,15 @@ bool reported(const ThemePreparationResult &result, const DiagnosticId &id)
 void rejected(const ThemePreparationResult &result, const DiagnosticId &reason)
 {
     CHECK(!result.succeeded() && !result.snapshot());
-    if (!reported(result, reason))
+    const bool found = reported(result, reason);
+    if (!found)
     {
         for (const Diagnostic &report : result.diagnostics())
         {
             std::fprintf(stderr, "Expected %s; got %s\n", qPrintable(reason.code()), qPrintable(report.id().code()));
         }
     }
-    CHECK(reported(result, reason));
+    CHECK(found);
 }
 
 // 路径 A 5～6
@@ -352,7 +333,7 @@ int main()
     CHECK(changes.kind(ACCENT) == Kind::Modified && changes.kind(BACKGROUND) == Kind::Modified);
     CHECK(changes.kind(ANIMATION) == Kind::Removed && changes.kind(BORDER) == Kind::Added && !changes.kind(RADIUS));
     checkMixed();
-    checkLookups();
+    CHECK(inspector::verifyLookups(prepareLookupSnapshot()));
     checkDetached();
     checkContract();
     return 0;
