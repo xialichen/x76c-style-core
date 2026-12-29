@@ -20,3 +20,4 @@
 | [#58](https://github.com/xialichen/x76c-style-core/issues/58) 按原生存储类型比较并保守处理无法判等的值 | 50 | 49 | 通过 | 14 |
 | [#59](https://github.com/xialichen/x76c-style-core/issues/59) 按内置设计类型和实际精度识别修改 | 50 | 49 | 通过 | 14 |
 | [#60](https://github.com/xialichen/x76c-style-core/issues/60) 跨注册表稳定比较自定义设计值并验证并发比较 | 51 | 50 | 通过 | 14 |
+| [#61](https://github.com/xialichen/x76c-style-core/issues/61) 按指定端点比较，排除中间历史与排列影响 | 51 | 50 | 通过 | 14 |

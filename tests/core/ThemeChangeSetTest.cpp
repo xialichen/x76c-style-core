@@ -56,6 +56,72 @@ template <typename T> ThemeSnapshot numericSnapshot(const TokenId &id, const Typ
     return snapshot;
 }
 
+void checkForward(const ThemeChangeSet &forward)
+{
+    checkEntries(
+        forward,
+        {{BORDER, Kind::Added}, {ANIMATION, Kind::Removed}, {ACCENT, Kind::Modified}, {BACKGROUND, Kind::Modified}});
+}
+
+void comparesReorderedDeclarations()
+{
+    std::vector<ThemeDefinition::Entry> first = declarationsA();
+    std::vector<ThemeDefinition::Entry> second = declarationsB();
+    std::reverse(first.begin(), first.end());
+    std::rotate(second.begin(), second.begin() + 1, second.end());
+    const ThemeSnapshot a = ThemePreparation::prepareDeclarations(first).snapshot().value();
+    const ThemeSnapshot b = ThemePreparation::prepareDeclarations(second).snapshot().value();
+    checkForward(ThemeChangeSet::compare(a, b));
+}
+
+void comparesOnlyEndpoints()
+{
+    const TypeId color = builtIn(QStringLiteral("Color"));
+    const TypeId dimension = builtIn(QStringLiteral("Dimension"));
+    const TokenDefinition blue = TokenDefinition::literal(QStringLiteral("#0000ff"), color);
+    const TokenDefinition red = TokenDefinition::literal(QStringLiteral("#ff0000"), color);
+    const ThemeSnapshot a =
+        ThemePreparation::prepareDeclarations({{ACCENT, blue}, {RADIUS, TokenDefinition::literal(6, dimension)}})
+            .snapshot()
+            .value();
+    const ThemeSnapshot b = ThemePreparation::prepareDeclarations({{ACCENT, red},
+                                                                   {RADIUS, TokenDefinition::literal(8, dimension)},
+                                                                   {BORDER, TokenDefinition::literal(2, dimension)}})
+                                .snapshot()
+                                .value();
+    const ThemeSnapshot c =
+        ThemePreparation::prepareDeclarations({{ACCENT, blue}, {RADIUS, TokenDefinition::literal(10, dimension)}})
+            .snapshot()
+            .value();
+
+    const Result<Color> expectedBlue = Color::from8Bit({0, 0, 255});
+    const Result<Color> expectedRed = Color::from8Bit({255, 0, 0});
+    CHECK(a.designValue(ACCENT).value().asColor().value() == expectedBlue.value());
+    CHECK(b.designValue(ACCENT).value().asColor().value() == expectedRed.value());
+    CHECK(c.designValue(ACCENT).value().asColor().value() == expectedBlue.value());
+    CHECK(a.designValue(RADIUS).value().asDimension().value().pixels() == 6);
+    CHECK(b.designValue(RADIUS).value().asDimension().value().pixels() == 8);
+    CHECK(c.designValue(RADIUS).value().asDimension().value().pixels() == 10);
+    CHECK(!a.contains(BORDER) && !c.contains(BORDER));
+    CHECK(b.designValue(BORDER).value().asDimension().value().pixels() == 2);
+
+    const ThemeChangeSet changes = ThemeChangeSet::compare(a, c);
+    checkEntries(changes, {{RADIUS, Kind::Modified}});
+    CHECK(!changes.kind(ACCENT) && !changes.kind(BORDER));
+}
+
+void changedIdRemovesAndAdds(const TokenId &oldId, const TokenId &newId)
+{
+    const TypeId color = builtIn(QStringLiteral("Color"));
+    const QString blue = QStringLiteral("#0000ff");
+    const ThemeSnapshot before = builtInSnapshot(oldId, color, blue);
+    const ThemeSnapshot after = builtInSnapshot(newId, color, blue);
+    const ThemeChangeSet changes = ThemeChangeSet::compare(before, after);
+    checkEntries(changes, {{oldId, Kind::Removed}, {newId, Kind::Added}});
+    CHECK(changes.kind(oldId) == Kind::Removed);
+    CHECK(changes.kind(newId) == Kind::Added);
+}
+
 void comparesBuiltInTypes()
 {
     const TypeId dimension = builtIn(QStringLiteral("Dimension"));
@@ -254,12 +320,14 @@ int main()
     CHECK(!forward.kind(X76C_TOKEN_ID("button")));
     CHECK(!forward.kind(X76C_TOKEN_ID("Accent")));
     checkEntries(forward, original);
-    checkEntries(
-        forward,
-        {{BORDER, Kind::Added}, {ANIMATION, Kind::Removed}, {ACCENT, Kind::Modified}, {BACKGROUND, Kind::Modified}});
+    checkForward(forward);
     checkEntries(
         ThemeChangeSet::compare(b, a),
         {{BORDER, Kind::Removed}, {ANIMATION, Kind::Added}, {ACCENT, Kind::Modified}, {BACKGROUND, Kind::Modified}});
+    checkForward(forward);
+    checkForward(ThemeChangeSet::compare(a, b));
+    checkForward(forward);
+    comparesReorderedDeclarations();
     const ThemeSnapshot empty = ThemePreparation::prepareDeclarations({}).snapshot().value();
     checkEntries(
         ThemeChangeSet::compare(a, empty),
@@ -268,6 +336,9 @@ int main()
                  {{ANIMATION, Kind::Added}, {ACCENT, Kind::Added}, {BACKGROUND, Kind::Added}, {RADIUS, Kind::Added}});
     const ThemeSnapshot anotherEmpty = ThemePreparation::prepareDeclarations({}).snapshot().value();
     checkEntries(ThemeChangeSet::compare(empty, anotherEmpty), {});
+    comparesOnlyEndpoints();
+    changedIdRemovesAndAdds(X76C_TOKEN_ID("color.primary"), X76C_TOKEN_ID("color.accent"));
+    changedIdRemovesAndAdds(ACCENT, X76C_TOKEN_ID("Accent"));
     comparesTransparency(empty);
     comparesColorLevels();
     comparesBuiltInTypes();

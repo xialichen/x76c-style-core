@@ -19,29 +19,31 @@ inline TypeId builtIn(const QString &name)
     return type.value();
 }
 
+inline std::vector<ThemeDefinition::Entry> declarationsA()
+{
+    return {{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), builtIn(QStringLiteral("Color")))},
+            {BACKGROUND, TokenDefinition::reference(ACCENT)},
+            {RADIUS, TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension")))},
+            {ANIMATION, TokenDefinition::literal(150, builtIn(QStringLiteral("Duration")))}};
+}
+
 inline ThemeSnapshot snapshotA(const std::vector<std::vector<ThemeLayer::Entry>> &layers = {})
 {
-    return ThemePreparation::prepareDeclarations(
-               {{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), builtIn(QStringLiteral("Color")))},
-                {BACKGROUND, TokenDefinition::reference(ACCENT)},
-                {RADIUS, TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension")))},
-                {ANIMATION, TokenDefinition::literal(150, builtIn(QStringLiteral("Duration")))}},
-               layers)
-        .snapshot()
-        .value();
+    return ThemePreparation::prepareDeclarations(declarationsA(), layers).snapshot().value();
+}
+
+inline std::vector<ThemeDefinition::Entry> declarationsB()
+{
+    const TypeId dimension = builtIn(QStringLiteral("Dimension"));
+    return {{ACCENT, TokenDefinition::literal(QStringLiteral("#800080"), builtIn(QStringLiteral("Color")))},
+            {BACKGROUND, TokenDefinition::reference(ACCENT)},
+            {RADIUS, TokenDefinition::literal(6.0, dimension)},
+            {BORDER, TokenDefinition::literal(2, dimension)}};
 }
 
 inline ThemeSnapshot snapshotB(const std::vector<std::vector<ThemeLayer::Entry>> &layers = {})
 {
-    const TypeId dimension = builtIn(QStringLiteral("Dimension"));
-    return ThemePreparation::prepareDeclarations(
-               {{ACCENT, TokenDefinition::literal(QStringLiteral("#800080"), builtIn(QStringLiteral("Color")))},
-                {BACKGROUND, TokenDefinition::reference(ACCENT)},
-                {RADIUS, TokenDefinition::literal(6.0, dimension)},
-                {BORDER, TokenDefinition::literal(2, dimension)}},
-               layers)
-        .snapshot()
-        .value();
+    return ThemePreparation::prepareDeclarations(declarationsB(), layers).snapshot().value();
 }
 } // namespace x76c::style::tests::samples
 #endif // X76C_TESTS_CHANGESETSAMPLES_H

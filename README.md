@@ -375,6 +375,8 @@ button.m_allowedTargetLayers = std::set<QString>{roles};
 
 已有两份 `ThemeSnapshot` 时，直接指定起点和终点。候选快照无需提交或重新准备，比较不需要应用对象、Widgets 或主题运行时。
 
+比较只看指定的两个端点，按区分大小写的完整标识匹配，不按声明或枚举位置匹配。中途改色又恢复、仅在中间出现的项都不计入差异。更名（包括 `accent` 改为 `Accent`）记为旧标识移除、新标识新增。反向或重复比较不会改写已取得的变更集。
+
 ```cpp
 #include <x76c/style/ThemeChangeSet.h>
 
