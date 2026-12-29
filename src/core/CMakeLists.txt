@@ -24,6 +24,7 @@ target_sources(X76CStyleCore PRIVATE
     include/x76c/style/ThemeContext.h
     diagnostics/Diagnostic.cpp
     diagnostics/DiagnosticArguments.cpp
+    palette/PaletteMapping.cpp
     theme/NativeEquality.cpp
     theme/ThemeChangeSet.cpp
     theme/ThemeContext.cpp
