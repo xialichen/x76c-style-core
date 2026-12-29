@@ -67,7 +67,9 @@ inline QPalette texturedPalette()
     input.setBrush(QPalette::Active, QPalette::Window, blueGradient());
     input.setBrush(QPalette::Active, QPalette::Button, tileBrush(Qt::green));
     input.setBrush(QPalette::Inactive, QPalette::Highlight, tileBrush(Qt::red));
-    input.setBrush(QPalette::Disabled, QPalette::Highlight, QBrush(Qt::blue, Qt::DiagCrossPattern));
+    QBrush disabled(Qt::blue, Qt::DiagCrossPattern);
+    disabled.setTransform(QTransform::fromScale(4, 2));
+    input.setBrush(QPalette::Disabled, QPalette::Highlight, disabled);
     input.setColor(QPalette::Active, QPalette::HighlightedText, QColor(129, 0, 128));
     return input;
 }
