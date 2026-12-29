@@ -491,6 +491,8 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 `m_status` 区分拒绝、空映射、目标已满足、写入后满足或仍有目标未满足。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
 
+多组、多角色直接传入与预览相同的映射列表，初始授权和写前复核都须覆盖全部具体目标。任一项不合法就整组拒绝；只要一项仍需换色，就按完整映射执行并逐项复核。若全部已满足，即使未映射画刷已变化，也会保留现状并返回 `AlreadySatisfied`。参见[双目标对照](docs/validation/build.md#独立业务样式宿主) `verifySelectionPair`。
+
 ## 创建独立主题上下文
 
 在函数内用已就绪的 `ThemeSnapshot snapshot` 和明确的有效外观创建上下文（包含 `<x76c/style/ThemeContext.h>`，下例使用 `x76c::style` 命名空间）：
