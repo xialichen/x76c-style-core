@@ -29,6 +29,19 @@ inline void checkText(const QImage &pixels, const QColor &expected)
     CHECK(foreground > 0);
 }
 
+/** @brief 在字形之外采样主体，再独立核对文字。 */
+inline void checkFill(ButtonPreview &button, const QColor &expected, const QColor &text)
+{
+    const QImage pixels = button.capture();
+    const QColor body = pixels.pixelColor(pixels.width() / 4, pixels.height() / 2);
+    qInfo("Qt=%s platform=%s exposed=1 body=%s",
+          qVersion(),
+          qPrintable(QApplication::platformName()),
+          qPrintable(body.name()));
+    CHECK(body == expected);
+    checkText(pixels, text);
+}
+
 /** @brief 以物理像素核对四边和内沿，不能用样式自报的度量作为预期值。 */
 inline void checkOutline(ButtonPreview &button, const QColor &accent, int logicalWidth, const QColor &text)
 {

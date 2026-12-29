@@ -65,8 +65,20 @@ void OutlineStyle::bind(ThemeContext &context, const QUuid &source)
     m_subscription.reset();
     m_subscription = context.subscribe(
         *this,
-        [this, source](ThemeState state, quint64 revision) { consider(state, source, revision); },
-        [this, source](ThemeStateChangePtr change) { consider(change->state(), source, change->currentRevision()); });
+        [this, source](ThemeState state, quint64 revision)
+        {
+            if (!m_adoption)
+            {
+                m_adoption.emplace();
+            }
+            ++m_adoption->m_initialCount;
+            consider(state, source, revision);
+        },
+        [this, source](ThemeStateChangePtr change)
+        {
+            ++m_adoption->m_changeCount;
+            consider(change->state(), source, change->currentRevision());
+        });
 }
 
 void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
@@ -75,10 +87,6 @@ void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint6
     static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
     const ConsumerCheck check =
         ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
-    if (!m_adoption)
-    {
-        m_adoption.emplace();
-    }
     Adoption &result = *m_adoption;
     result.m_attempt = {source, revision};
     result.m_diagnostics = check.diagnostics();
