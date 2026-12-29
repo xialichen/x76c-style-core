@@ -3,9 +3,17 @@
 
 #include "ChangeSetSamples.h"
 
+#include <x76c/style/Color.h>
 #include <x76c/style/PaletteMapping.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/TokenId.h>
 
 #include <QColor>
+#include <QPalette>
+#include <QRgba64>
 
 #include <vector>
 

@@ -1,3 +1,4 @@
+#include <x76c/style/Color.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/ThemeChangeSet.h>
 
