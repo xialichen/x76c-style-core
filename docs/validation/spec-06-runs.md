@@ -8,6 +8,8 @@
 
 见[环境与构建验收](build.md)和[分阶段行为场景](scenarios.md)。核心回归与 Widgets 宿主分开验证。下表仅统计不依赖 Widgets 的核心用例，额外的专项验证见对应的工单记录。
 
+- **#88 · PAL-03**：[独立预览宿主](build.md#独立调色板预览宿主)在上述四套不含 Widgets 头文件、库和 CMake 模块的 Qt 环境中，分别通过源码和迁移后的仅核心安装包运行。动态、静态各测 Debug 和 Release，共 32 次，合法候选与缺值诊断均通过。检查安装头、导出目标、编译与链接命令，以及 Windows `dumpbin /dependents`、Linux `ldd` 的依赖，均未引入 Widgets。完整包默认消费另在 #91 复验。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
