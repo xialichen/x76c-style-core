@@ -495,6 +495,11 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 - SNAP-11：逐项取值，查询缺失颜色与不可用材质后再次核对列表。
 - [#61](https://github.com/xialichen/x76c-style-core/issues/61) · SNAP-12：反转基准声明，分别核对五个可用标识各一次，比较结果为空。
 
+[#62](https://github.com/xialichen/x76c-style-core/issues/62) 复用上述 `ThemeSnapshot.TokenIds` 入口，联验[比较方向与差异归类](scenarios.md#比较方向与差异归类)：
+
+- SNAP-05、06、10，DIFF-15～17：未注册时仅列基准五项，修改原始半径无差异。注册后只读取颜色也能列全八项，双向比较仅三项材质新增或移除。复查旧定义、快照和诊断。
+- DIFF-20：按[必需项与快照内容](scenarios.md#必需项与快照内容)前三行分别改变必需项或契约，五项保留且差异为空。要求不可用材质则不交付快照。联跑 `ThemePreparation.Native` 的 TYPE-13、REF-17～21，核对必需引用链及注册后拒绝负半径。
+
 ## 快照中实际值类型的独立验收
 
 [#52](https://github.com/xialichen/x76c-style-core/issues/52) 复用[快照标识枚举的独立验收](#快照标识枚举的独立验收)中的 `X76CThemeSnapshotTest` 构建命令和 `ThemeSnapshot.TokenIds` 测试入口。按完整标识调用 `actualType()`，对照[快照中值的实际类型](scenarios.md#快照中值的实际类型)：

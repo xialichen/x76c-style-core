@@ -377,6 +377,8 @@ button.m_allowedTargetLayers = std::set<QString>{roles};
 
 比较只看指定的两个端点，按区分大小写的完整标识匹配，不按声明或枚举位置匹配。中途改色又恢复、仅在中间出现的项都不计入差异。更名（包括 `accent` 改为 `Accent`）记为旧标识移除、新标识新增。反向或重复比较不会改写已取得的变更集。
 
+例如，补齐材质实现后，`window.material`、`surface.material` 和 `panel.material` 从不可用变为可用，三项各记一次 `Added`，反向各记一次 `Removed`。两端都缺少实现时，仅改原始模糊半径不产生差异。仅改必需项或契约也一样，前提是两次准备都成功且可用项、类型和值不变。准备失败没有快照，不能当作空快照比较。
+
 ```cpp
 #include <x76c/style/ThemeChangeSet.h>
 

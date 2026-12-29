@@ -300,18 +300,137 @@ void checkRadiusReference(const TokenDefinition &target, const ThemeSnapshot::Ac
     CHECK(snapshot.actualType(RADIUS) == expected);
 }
 
+tests::AcrylicInput rawMaterial(const ThemePreparationResult &result)
+{
+    const TokenDefinition literal = result.definition().value().find(MATERIAL).value();
+    CHECK(literal.declaredType() == tests::acrylicId());
+    return literal.literalValue<tests::AcrylicInput>().value();
+}
+
+void changingUnavailableRadiusKeepsSnapshot(const ThemeDefinition &theme,
+                                            const ThemeLayer &chain,
+                                            const ThemePreparationResult &original)
+{
+    tests::AcrylicInput input = rawMaterial(original);
+    const Result<Dimension> blur = Dimension::fromPixels(12);
+    input.m_radius = blur.value();
+    const Result<ThemeLayer> edit =
+        ThemeLayer::create({{MATERIAL, TokenDefinition::literal(input, tests::acrylicId())}});
+    const ThemePreparationResult edited = ThemePreparation::prepare(theme, {chain, edit.value()});
+    CHECK(edited.succeeded() && edited.snapshot());
+    CHECK(rawMaterial(original).m_radius.value().pixels() == 8);
+    CHECK(rawMaterial(edited).m_radius == blur.value());
+    listsEveryAvailableToken(edited.snapshot().value());
+    CHECK(ThemeChangeSet::compare(original.snapshot().value(), edited.snapshot().value()).isEmpty());
+}
+
+void checkMaterialDiagnostic(const ThemePreparationResult &result, bool required)
+{
+    bool found = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<ThemeDiagnostics::UnavailableTypeDetails> details =
+            ThemeDiagnostics::unavailableTypeDetails(report);
+        if (details && details->m_tokenId == MATERIAL)
+        {
+            CHECK(report.severity() == (required ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+            CHECK(details->m_required == required);
+            CHECK(details->m_type == tests::acrylicId() && details->m_cause == TypeDiagnostics::unknownType());
+            found = true;
+        }
+    }
+    CHECK(found);
+}
+
+void requirementsPreserveAvailableValues(const ThemeDefinition &theme, const ThemeSnapshot &baseline)
+{
+    const ThemePreparationResult colorsAndRadius =
+        ThemePreparation::prepare(theme, {}, {}, {{ACCENT, PRIMARY_TEXT, BACKGROUND, RADIUS}});
+    const ThemePreparationResult colors =
+        ThemePreparation::prepare(theme, {}, {}, {{ACCENT, PRIMARY_TEXT, BACKGROUND}});
+    TokenContract contract;
+    contract.m_items = {{ACCENT, {COLOR, true}}, {PRIMARY_TEXT, {COLOR, true}}, {BACKGROUND, {COLOR, true}}};
+    const ThemePreparationResult contracted = ThemePreparation::prepare(theme, {}, {}, {{}, contract});
+    CHECK(colorsAndRadius.compatibility() == ContractCompatibility::NotProvided);
+    CHECK(colors.compatibility() == ContractCompatibility::NotProvided);
+    CHECK(contracted.compatibility() == ContractCompatibility::Compatible);
+    checkMaterialDiagnostic(contracted, false);
+    for (const ThemePreparationResult *result : {&colorsAndRadius, &colors, &contracted})
+    {
+        CHECK(result->succeeded() && result->snapshot());
+        const ThemeSnapshot snapshot = result->snapshot().value();
+        listsEveryAvailableToken(snapshot);
+        CHECK(snapshot.designValue(RADIUS).value().asDimension().value().pixels() == 8);
+        CHECK(snapshot.designValue(ANIMATION).value().asDuration().value().milliseconds() == 100);
+        CHECK(ThemeChangeSet::compare(baseline, snapshot).isEmpty());
+    }
+    CHECK(ThemeChangeSet::compare(colorsAndRadius.snapshot().value(), colors.snapshot().value()).isEmpty());
+}
+
+void requiringUnavailableMaterialRejectsWholeSnapshot(const ThemeDefinition &theme)
+{
+    TokenContract contract;
+    contract.m_items = {{MATERIAL, {tests::acrylicId(), true}}};
+    const ThemePreparationResult caller = ThemePreparation::prepare(theme, {}, {}, {{MATERIAL}});
+    const ThemePreparationResult contracted = ThemePreparation::prepare(theme, {}, {}, {{}, contract});
+    for (const ThemePreparationResult *result : {&caller, &contracted})
+    {
+        CHECK(!result->succeeded() && !result->snapshot());
+        checkMaterialDiagnostic(*result, true);
+        CHECK(rawMaterial(*result).m_radius.value().pixels() == 8);
+    }
+}
+
+std::vector<TokenId> listAsColorConsumer(const ThemeSnapshot &snapshot)
+{
+    for (const TokenId &id : {ACCENT, PRIMARY_TEXT, BACKGROUND})
+    {
+        CHECK(snapshot.designValue(id).value().asColor());
+    }
+    return snapshot.tokenIds();
+}
+
 void materialTypes(const ThemeDefinition &theme)
 {
     const TokenId surface = X76C_TOKEN_ID("surface.material");
     const TokenId panel = X76C_TOKEN_ID("panel.material");
     const Result<ThemeLayer> layer = ThemeLayer::create(
         {{panel, TokenDefinition::reference(surface)}, {surface, TokenDefinition::reference(MATERIAL)}});
+    const ThemePreparationResult unavailable = ThemePreparation::prepare(theme, {layer.value()});
+    CHECK(unavailable.succeeded() && unavailable.snapshot());
+    for (const TokenId &id : {MATERIAL, surface, panel})
+    {
+        CHECK(!unavailable.snapshot().value().actualType(id));
+    }
+    listsEveryAvailableToken(unavailable.snapshot().value());
+    checkMaterialDiagnostic(unavailable, false);
+    changingUnavailableRadiusKeepsSnapshot(theme, layer.value(), unavailable);
+
     TypeRegistryBuilder builder;
     const Result<DesignType> acrylic = tests::acrylicType();
     CHECK(builder.registerType(acrylic.value()).hasValue());
     const ThemePreparationResult result = ThemePreparation::prepare(theme, {layer.value()}, builder.build());
     CHECK(result.succeeded() && result.snapshot());
     CHECK(result.snapshot().value().actualType(MATERIAL) == ThemeSnapshot::ActualType{tests::acrylicId()});
+
+    const ThemeSnapshot restored = result.snapshot().value();
+    checkIds(listAsColorConsumer(restored),
+             {ACCENT, PRIMARY_TEXT, BACKGROUND, RADIUS, ANIMATION, MATERIAL, surface, panel});
+    const ThemeSnapshot original = unavailable.snapshot().value();
+    const ThemeChangeSet added = ThemeChangeSet::compare(original, restored);
+    const ThemeChangeSet removed = ThemeChangeSet::compare(restored, original);
+    CHECK(added.entries().size() == 3 && removed.entries().size() == 3);
+    for (const TokenId &id : {MATERIAL, surface, panel})
+    {
+        CHECK(added.kind(id) == ThemeChangeSet::Kind::Added);
+        CHECK(removed.kind(id) == ThemeChangeSet::Kind::Removed);
+    }
+    listsEveryAvailableToken(original);
+    checkMaterialDiagnostic(unavailable, false);
+    const EffectiveThemeDefinition definition = unavailable.definition().value();
+    CHECK(definition.find(panel).value().referenceTarget() == surface);
+    CHECK(definition.find(surface).value().referenceTarget() == MATERIAL);
+    CHECK(rawMaterial(unavailable).m_radius.value().pixels() == 8);
 
     TypeRegistryBuilder consumer;
     CHECK(consumer.registerType(acrylic.value()).hasValue());
@@ -326,13 +445,6 @@ void materialTypes(const ThemeDefinition &theme)
     CHECK(material->m_radius == radius.value());
     CHECK(material->m_tint == tint.value());
     CHECK(material->m_noise == 9);
-
-    const ThemePreparationResult unavailable = ThemePreparation::prepare(theme, {layer.value()});
-    CHECK(unavailable.succeeded() && unavailable.snapshot());
-    for (const TokenId &id : {MATERIAL, surface, panel})
-    {
-        CHECK(!unavailable.snapshot().value().actualType(id));
-    }
 }
 
 void namespacesDistinguishElevations()
@@ -501,6 +613,9 @@ int main()
     reorderingDeclarationsPreservesSnapshot(result.snapshot().value(), declarations);
     unavailableValuesAreMissing(result.snapshot().value());
     emptySnapshotIsDistinctFromFailure();
+    CHECK(result.compatibility() == ContractCompatibility::NotProvided);
+    requirementsPreserveAvailableValues(theme, result.snapshot().value());
+    requiringUnavailableMaterialRejectsWholeSnapshot(theme);
     requiringOnlyAccentKeepsOtherValues(theme);
     contractKeepsExtrasWithoutOptionalPlaceholders(theme);
     equalReferenceValuesKeepAllIds();
