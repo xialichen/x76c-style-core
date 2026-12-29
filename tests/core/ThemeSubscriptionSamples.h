@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QEvent>
+#include <QThread>
 #include <QtGlobal>
 
 #include <functional>
@@ -44,9 +45,14 @@ struct Record final
     {
         return context.subscribe(
             receiver,
-            [this](ThemeState state, quint64 revision) { m_initial.push_back({state, revision}); },
-            [this](ThemeStateChangePtr change)
+            [this, thread = receiver.thread()](ThemeState state, quint64 revision)
             {
+                CHECK(QThread::currentThread() == thread);
+                m_initial.push_back({state, revision});
+            },
+            [this, thread = receiver.thread()](ThemeStateChangePtr change)
+            {
+                CHECK(QThread::currentThread() == thread);
                 CHECK(m_initial.size() == 1);
                 m_changes.push_back(change);
                 if (m_onChange)
@@ -94,6 +100,15 @@ inline ThemeSnapshot accentSnapshot(const QString &color)
         .value();
 }
 
+inline void submitChanged(ThemeContext &context, const ThemeState &state, quint64 revision)
+{
+    const ThemeSubmissionResult result = context.submit(state);
+    CHECK(result.status() == ThemeSubmissionResult::Status::Changed);
+    CHECK(result.confirmedRevision() == revision);
+    CHECK(context.revision() == revision);
+    checkState(context.state(), state);
+}
+
 struct Preview final
 {
     Preview()
@@ -106,11 +121,7 @@ struct Preview final
 
     void submit(const ThemeState &state, quint64 revision)
     {
-        const ThemeSubmissionResult result = m_context.submit(state);
-        CHECK(result.status() == ThemeSubmissionResult::Status::Changed);
-        CHECK(result.confirmedRevision() == revision);
-        CHECK(m_context.revision() == revision);
-        checkState(m_context.state(), state);
+        submitChanged(m_context, state, revision);
     }
 
     const ThemeState m_blue{accentSnapshot(QStringLiteral("#0000ff")), EffectiveAppearance::Light};
@@ -119,24 +130,33 @@ struct Preview final
     ThemeContext m_context{m_blue};
 };
 
-inline void checkChange(const ThemeStateChangePtr &change, const ThemeState &state, quint64 revision)
+inline void checkAccentChange(const ThemeStateChangePtr &change,
+                              const ThemeState &state,
+                              quint64 revision,
+                              bool colorChanged,
+                              bool appearanceChanged)
 {
     CHECK(change);
     CHECK(change->previousRevision() == revision - 1);
     CHECK(change->currentRevision() == revision);
     checkState(change->state(), state);
-    CHECK(change->appearanceChanged() == (revision == 12));
+    CHECK(change->appearanceChanged() == appearanceChanged);
     const ThemeChangeSet changes = change->changes();
-    if (revision == 11)
+    if (colorChanged)
     {
         CHECK(changes.entries().size() == 1);
         CHECK(changes.kind(X76C_TOKEN_ID("accent")) == ThemeChangeSet::Kind::Modified);
     }
     else
     {
-        CHECK(revision == 12);
         CHECK(changes.isEmpty());
     }
+}
+
+inline void checkChange(const ThemeStateChangePtr &change, const ThemeState &state, quint64 revision)
+{
+    CHECK(revision >= 11 && revision <= 13);
+    checkAccentChange(change, state, revision, revision != 12, revision != 11);
 }
 
 struct Handover final
