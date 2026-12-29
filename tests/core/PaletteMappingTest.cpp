@@ -189,13 +189,18 @@ void replaceGradientWithTransparentRed()
     checkHighlight(accentSnapshot16(TRANSPARENT_RED), TRANSPARENT_RED, input);
 }
 
-void preserveWindowGradient()
+QPalette previewTexturedPalette()
 {
     const QPalette input = texturedPalette();
     const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
     const Result<QPalette> preview = generatePalette(selectionSnapshot(), mapping, input);
     CHECK(preview.hasValue());
-    const QBrush window = preview.value().brush(QPalette::Active, QPalette::Window);
+    return preview.value();
+}
+
+void preserveWindowGradient()
+{
+    const QBrush window = previewTexturedPalette().brush(QPalette::Active, QPalette::Window);
     CHECK(window.style() == Qt::LinearGradientPattern);
     CHECK(window.transform() == QTransform::fromScale(2, 3));
     const QGradient *gradient = window.gradient();
@@ -224,17 +229,14 @@ void checkTile(const QBrush &brush, const QColor &accent)
 
 void preserveUnmappedSelectionAndButton()
 {
-    const QPalette input = texturedPalette();
-    const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
-    const Result<QPalette> preview = generatePalette(selectionSnapshot(), mapping, input);
-    CHECK(preview.hasValue());
-    const QPalette &candidate = preview.value();
+    const QPalette candidate = previewTexturedPalette();
     CHECK(candidate.brush(QPalette::Active, QPalette::Highlight) == QBrush(QColor(128, 0, 128)));
     checkTile(candidate.brush(QPalette::Active, QPalette::Button), Qt::green);
     checkTile(candidate.brush(QPalette::Inactive, QPalette::Highlight), Qt::red);
     const QBrush disabled = candidate.brush(QPalette::Disabled, QPalette::Highlight);
     CHECK(disabled.style() == Qt::DiagCrossPattern);
     CHECK(disabled.color() == QColor(Qt::blue));
+    CHECK(disabled.transform() == QTransform::fromScale(4, 2));
     CHECK(candidate.brush(QPalette::Active, QPalette::HighlightedText) == QBrush(QColor(129, 0, 128)));
 }
 
