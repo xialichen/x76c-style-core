@@ -1,6 +1,7 @@
 #ifndef X76C_STYLE_WIDGETS_PALETTEPREFLIGHT_H
 #define X76C_STYLE_WIDGETS_PALETTEPREFLIGHT_H
 
+#include <x76c/style/Diagnostic.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/widgets/StyleWidgetsExport.h>
@@ -16,6 +17,52 @@ class QApplication;
 
 namespace x76c::style::widgets
 {
+/** @brief x76c.style.widgets.palette 域，参数见 preflightPalette()。 */
+namespace WidgetPaletteDiagnostics
+{
+/** @brief ApplicationRequired：当前没有 QApplication。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId applicationRequired();
+
+/** @brief GuiThreadRequired：未在应用所在的 GUI 线程执行。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId guiThreadRequired();
+
+/** @brief PaletteAuthorizationRequired：没有本次调色板授权。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId paletteAuthorizationRequired();
+
+/** @brief ApplicationNotAuthorized：授权未覆盖当前应用实例。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId applicationNotAuthorized();
+
+/** @brief RequestNotCurrent：未确认本次请求及目标仍然有效。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId requestNotCurrent();
+
+/** @brief ApplicationScopeOnly：仅支持应用全局作用范围。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId applicationScopeOnly();
+
+/** @brief IsolationUnavailable：无法保证指定隔离条件。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId isolationUnavailable();
+
+/** @brief AdditionalWriteRequired：环境要求对映射外项目执行额外写入。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId additionalWriteRequired();
+
+/** @brief InvalidConstraintTarget：影响或约束的画刷目标不具体。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId invalidConstraintTarget();
+
+/** @brief TargetNotAuthorized：授权不足以覆盖映射目标。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetNotAuthorized();
+
+/** @brief GradientNotPreservable：无法同时替换为纯色并保留渐变。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId gradientNotPreservable();
+
+/** @brief ApplicationPalettePropagation：全局设置可能影响类调色板并触发通知。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId applicationPalettePropagation();
+
+/** @brief EffectNotAccepted：上层未接受必然出现的连带影响。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId effectNotAccepted();
+
+/** @brief ExpectedEffect：已接受的预期连带影响，不表示已发生。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId expectedEffect();
+} // namespace WidgetPaletteDiagnostics
+
 /** @brief 一项具体画刷范围。多组须分别列出，不推断默认组或角色。 */
 struct PaletteTarget final
 {

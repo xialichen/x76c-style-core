@@ -17,20 +17,100 @@ namespace x76c::style::widgets
 {
 namespace
 {
+DiagnosticId diagnosticId(const QString &code)
+{
+    return DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), code).value();
+}
+} // namespace
+
+namespace WidgetPaletteDiagnostics
+{
+DiagnosticId applicationRequired()
+{
+    return diagnosticId(QStringLiteral("ApplicationRequired"));
+}
+
+DiagnosticId guiThreadRequired()
+{
+    return diagnosticId(QStringLiteral("GuiThreadRequired"));
+}
+
+DiagnosticId paletteAuthorizationRequired()
+{
+    return diagnosticId(QStringLiteral("PaletteAuthorizationRequired"));
+}
+
+DiagnosticId applicationNotAuthorized()
+{
+    return diagnosticId(QStringLiteral("ApplicationNotAuthorized"));
+}
+
+DiagnosticId requestNotCurrent()
+{
+    return diagnosticId(QStringLiteral("RequestNotCurrent"));
+}
+
+DiagnosticId applicationScopeOnly()
+{
+    return diagnosticId(QStringLiteral("ApplicationScopeOnly"));
+}
+
+DiagnosticId isolationUnavailable()
+{
+    return diagnosticId(QStringLiteral("IsolationUnavailable"));
+}
+
+DiagnosticId additionalWriteRequired()
+{
+    return diagnosticId(QStringLiteral("AdditionalWriteRequired"));
+}
+
+DiagnosticId invalidConstraintTarget()
+{
+    return diagnosticId(QStringLiteral("InvalidConstraintTarget"));
+}
+
+DiagnosticId targetNotAuthorized()
+{
+    return diagnosticId(QStringLiteral("TargetNotAuthorized"));
+}
+
+DiagnosticId gradientNotPreservable()
+{
+    return diagnosticId(QStringLiteral("GradientNotPreservable"));
+}
+
+DiagnosticId applicationPalettePropagation()
+{
+    return diagnosticId(QStringLiteral("ApplicationPalettePropagation"));
+}
+
+DiagnosticId effectNotAccepted()
+{
+    return diagnosticId(QStringLiteral("EffectNotAccepted"));
+}
+
+DiagnosticId expectedEffect()
+{
+    return diagnosticId(QStringLiteral("ExpectedEffect"));
+}
+} // namespace WidgetPaletteDiagnostics
+
+namespace
+{
 using Mapping = std::vector<PaletteMappingEntry>;
 
-Diagnostic diagnostic(const QString &code,
+Diagnostic diagnostic(const DiagnosticId &id,
                       DiagnosticSeverity severity,
                       const QString &message,
                       const DiagnosticArguments &arguments = {})
 {
-    const DiagnosticId id = DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), code).value();
     return Diagnostic::create(id, severity, message, arguments).value();
 }
 
-Result<Mapping> reject(const QString &code, const QString &message, const DiagnosticArguments &arguments = {})
+Result<Mapping> reject(const DiagnosticId &id, const QString &message, const DiagnosticArguments &arguments = {})
 {
-    return Result<Mapping>::failure(diagnostic(code, DiagnosticSeverity::Error, message, arguments));
+    return Result<Mapping>::failure(diagnostic(id, DiagnosticSeverity::Error, message, arguments));
 }
 
 bool contains(const std::vector<PaletteTarget> &targets, const PaletteMappingEntry &entry)
@@ -58,7 +138,7 @@ DiagnosticArguments location(const PaletteTarget &target)
 
 Result<Mapping> invalidConstraint(const PaletteTarget &target)
 {
-    return reject(QStringLiteral("InvalidConstraintTarget"),
+    return reject(WidgetPaletteDiagnostics::invalidConstraintTarget(),
                   QStringLiteral("A palette constraint requires a concrete group and role."),
                   location(target));
 }
@@ -80,41 +160,44 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
     const QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance());
     if (!app)
     {
-        return reject(QStringLiteral("ApplicationRequired"), QStringLiteral("A QApplication instance is required."));
+        return reject(WidgetPaletteDiagnostics::applicationRequired(),
+                      QStringLiteral("A QApplication instance is required."));
     }
     if (app->thread() != QThread::currentThread())
     {
-        return reject(QStringLiteral("GuiThreadRequired"), QStringLiteral("Check the palette on the GUI thread."));
+        return reject(WidgetPaletteDiagnostics::guiThreadRequired(),
+                      QStringLiteral("Check the palette on the GUI thread."));
     }
     if (!conditions.m_authorization)
     {
-        return reject(QStringLiteral("PaletteAuthorizationRequired"),
+        return reject(WidgetPaletteDiagnostics::paletteAuthorizationRequired(),
                       QStringLiteral("Explicit palette authorization is required."));
     }
     if (conditions.m_authorization->m_application != app)
     {
-        return reject(QStringLiteral("ApplicationNotAuthorized"),
+        return reject(WidgetPaletteDiagnostics::applicationNotAuthorized(),
                       QStringLiteral("Authorization must cover the current application."));
     }
     if (!conditions.m_current)
     {
-        return reject(QStringLiteral("RequestNotCurrent"), QStringLiteral("The request must still be current."));
+        return reject(WidgetPaletteDiagnostics::requestNotCurrent(),
+                      QStringLiteral("The request must still be current."));
     }
     if (conditions.m_scope != PaletteScope::Application)
     {
-        return reject(QStringLiteral("ApplicationScopeOnly"),
+        return reject(WidgetPaletteDiagnostics::applicationScopeOnly(),
                       QStringLiteral("Only application-wide palette changes are supported."));
     }
     if (conditions.m_requireIsolation)
     {
-        return reject(QStringLiteral("IsolationUnavailable"),
+        return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
                       QStringLiteral("Application palette changes can affect other widgets and style defaults."));
     }
     if (conditions.m_requiredAdditionalWrite)
     {
         const DiagnosticArgumentsCreationResult arguments =
             DiagnosticArguments::create({{QStringLiteral("requiredWrite"), *conditions.m_requiredAdditionalWrite}});
-        return reject(QStringLiteral("AdditionalWriteRequired"),
+        return reject(WidgetPaletteDiagnostics::additionalWriteRequired(),
                       QStringLiteral("An extra write outside the mapping requires separate authorization."),
                       *arguments.valueOrNull());
     }
@@ -139,13 +222,13 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
         {
             if (!contains(conditions.m_authorization->m_targets, entry))
             {
-                return reject(QStringLiteral("TargetNotAuthorized"),
+                return reject(WidgetPaletteDiagnostics::targetNotAuthorized(),
                               QStringLiteral("Authorization must cover every mapped brush."),
                               location(entry));
             }
             if (contains(conditions.m_preserveGradients, entry))
             {
-                return reject(QStringLiteral("GradientNotPreservable"),
+                return reject(WidgetPaletteDiagnostics::gradientNotPreservable(),
                               QStringLiteral("Solid replacement cannot preserve a gradient."),
                               location(entry));
             }
@@ -156,7 +239,7 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
     if (!targets.empty())
     {
         impacts.append(
-            diagnostic(QStringLiteral("ApplicationPalettePropagation"),
+            diagnostic(WidgetPaletteDiagnostics::applicationPalettePropagation(),
                        DiagnosticSeverity::Info,
                        QStringLiteral("Setting the application palette may reset class palettes and notify widgets.")));
         for (const PaletteEffect &effect : conditions.m_effects)
@@ -168,11 +251,11 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
             const DiagnosticArguments arguments = location(effect.m_target);
             if (!effect.m_accepted)
             {
-                return reject(QStringLiteral("EffectNotAccepted"),
+                return reject(WidgetPaletteDiagnostics::effectNotAccepted(),
                               QStringLiteral("An unavoidable palette effect requires acceptance."),
                               arguments);
             }
-            impacts.append(diagnostic(QStringLiteral("ExpectedEffect"),
+            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedEffect(),
                                       DiagnosticSeverity::Info,
                                       QStringLiteral("A palette side effect is expected."),
                                       arguments));

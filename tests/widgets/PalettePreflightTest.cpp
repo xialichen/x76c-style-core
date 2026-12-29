@@ -64,11 +64,11 @@ struct Observer final : QWidget
     int m_changes = 0;
 };
 
-Diagnostic rejected(const Result<Mapping> &result, const QString &code)
+Diagnostic rejected(const Result<Mapping> &result, const DiagnosticId &id)
 {
     CHECK(!result.hasValue() && result.failureReason());
     const Diagnostic &reason = *result.failureReason();
-    CHECK(reason.id().domain() == QStringLiteral("x76c.style.widgets.palette") && reason.id().code() == code);
+    CHECK(reason.id() == id);
     CHECK(reason.severity() == DiagnosticSeverity::Error);
     return reason;
 }
@@ -85,6 +85,13 @@ void checkTarget(const Diagnostic &reason, const PaletteMappingEntry &entry)
     CHECK(argument<QString>(reason, QStringLiteral("tokenId")) == entry.m_source.toString());
     CHECK(argument<qint64>(reason, QStringLiteral("group")) == entry.m_group);
     CHECK(argument<qint64>(reason, QStringLiteral("role")) == entry.m_role);
+}
+
+void checkConflict(const Result<Mapping> &result, const PaletteMappingEntry &first, const TokenId &other)
+{
+    CHECK(result.failureReason() && result.failureReason()->id() == PaletteDiagnostics::sourceConflict());
+    checkTarget(*result.failureReason(), first);
+    CHECK(argument<QString>(*result.failureReason(), QStringLiteral("otherTokenId")) == other.toString());
 }
 
 void checkInvalidMapping(QApplication &app)
@@ -123,10 +130,7 @@ void checkInvalidMapping(QApplication &app)
             overlap.emplace_back(ACCENT, QPalette::Disabled, QPalette::Highlight);
         }
         const Result<Mapping> conflict = preflightPalette(snapshot, overlap, conditions);
-        CHECK(conflict.failureReason() && conflict.failureReason()->id() == PaletteDiagnostics::sourceConflict());
-        checkTarget(*conflict.failureReason(), {ACCENT, QPalette::Inactive, QPalette::Highlight});
-        CHECK(argument<QString>(*conflict.failureReason(), QStringLiteral("otherTokenId")) ==
-              INACTIVE_SELECTION.toString());
+        checkConflict(conflict, {ACCENT, QPalette::Inactive, QPalette::Highlight}, INACTIVE_SELECTION);
     }
     Mapping incomplete = SELECTION;
     incomplete.emplace_back(ACCENT, QPalette::Current, QPalette::Highlight);
@@ -136,10 +140,7 @@ void checkInvalidMapping(QApplication &app)
     for (const HighlightConflict &conflict : highlightConflicts())
     {
         const Result<Mapping> result = preflightPalette(conflict.m_snapshot, conflict.m_mapping, conditions);
-        CHECK(result.failureReason() && result.failureReason()->id() == PaletteDiagnostics::sourceConflict());
-        checkTarget(*result.failureReason(), conflict.m_first);
-        CHECK(argument<QString>(*result.failureReason(), QStringLiteral("otherTokenId")) ==
-              conflict.m_other.toString());
+        checkConflict(result, conflict.m_first, conflict.m_other);
     }
 }
 
@@ -151,9 +152,40 @@ void checkEqualSources(QApplication &app)
         ThemePreparation::prepareDeclarations({{ACCENT, blue}, {BACKGROUND, blue}}).snapshot().value();
     const Mapping mapping{SELECTION.front(), {BACKGROUND, QPalette::Active, QPalette::Highlight}};
     const Result<Mapping> conflict = preflightPalette(snapshot, mapping, allowed(app));
-    CHECK(conflict.failureReason() && conflict.failureReason()->id() == PaletteDiagnostics::sourceConflict());
-    checkTarget(*conflict.failureReason(), mapping.front());
-    CHECK(argument<QString>(*conflict.failureReason(), QStringLiteral("otherTokenId")) == BACKGROUND.toString());
+    checkConflict(conflict, mapping.front(), BACKGROUND);
+}
+
+void checkDiagnosticIds()
+{
+    const QString domain = QStringLiteral("x76c.style.widgets.palette");
+    CHECK(WidgetPaletteDiagnostics::invalidConstraintTarget() ==
+          DiagnosticId::create(domain, QStringLiteral("InvalidConstraintTarget")).value());
+    CHECK(WidgetPaletteDiagnostics::applicationRequired() ==
+          DiagnosticId::create(domain, QStringLiteral("ApplicationRequired")).value());
+    CHECK(WidgetPaletteDiagnostics::guiThreadRequired() ==
+          DiagnosticId::create(domain, QStringLiteral("GuiThreadRequired")).value());
+    CHECK(WidgetPaletteDiagnostics::paletteAuthorizationRequired() ==
+          DiagnosticId::create(domain, QStringLiteral("PaletteAuthorizationRequired")).value());
+    CHECK(WidgetPaletteDiagnostics::applicationNotAuthorized() ==
+          DiagnosticId::create(domain, QStringLiteral("ApplicationNotAuthorized")).value());
+    CHECK(WidgetPaletteDiagnostics::requestNotCurrent() ==
+          DiagnosticId::create(domain, QStringLiteral("RequestNotCurrent")).value());
+    CHECK(WidgetPaletteDiagnostics::applicationScopeOnly() ==
+          DiagnosticId::create(domain, QStringLiteral("ApplicationScopeOnly")).value());
+    CHECK(WidgetPaletteDiagnostics::isolationUnavailable() ==
+          DiagnosticId::create(domain, QStringLiteral("IsolationUnavailable")).value());
+    CHECK(WidgetPaletteDiagnostics::additionalWriteRequired() ==
+          DiagnosticId::create(domain, QStringLiteral("AdditionalWriteRequired")).value());
+    CHECK(WidgetPaletteDiagnostics::targetNotAuthorized() ==
+          DiagnosticId::create(domain, QStringLiteral("TargetNotAuthorized")).value());
+    CHECK(WidgetPaletteDiagnostics::gradientNotPreservable() ==
+          DiagnosticId::create(domain, QStringLiteral("GradientNotPreservable")).value());
+    CHECK(WidgetPaletteDiagnostics::applicationPalettePropagation() ==
+          DiagnosticId::create(domain, QStringLiteral("ApplicationPalettePropagation")).value());
+    CHECK(WidgetPaletteDiagnostics::effectNotAccepted() ==
+          DiagnosticId::create(domain, QStringLiteral("EffectNotAccepted")).value());
+    CHECK(WidgetPaletteDiagnostics::expectedEffect() ==
+          DiagnosticId::create(domain, QStringLiteral("ExpectedEffect")).value());
 }
 
 void checkAuthorization(QApplication &app)
@@ -166,14 +198,14 @@ void checkAuthorization(QApplication &app)
     PaletteConditions conditions = allowed(app);
     conditions.m_authorization.reset();
     rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
-             QStringLiteral("PaletteAuthorizationRequired"));
-    rejected(preflightPalette(blue, active, conditions), QStringLiteral("PaletteAuthorizationRequired"));
+             WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    rejected(preflightPalette(blue, active, conditions), WidgetPaletteDiagnostics::paletteAuthorizationRequired());
     conditions = allowed(app);
     conditions.m_authorization->m_application = nullptr;
-    rejected(preflightPalette(blue, active, conditions), QStringLiteral("ApplicationNotAuthorized"));
+    rejected(preflightPalette(blue, active, conditions), WidgetPaletteDiagnostics::applicationNotAuthorized());
     conditions = allowed(app);
     conditions.m_current = false;
-    rejected(preflightPalette(blue, active, conditions), QStringLiteral("RequestNotCurrent"));
+    rejected(preflightPalette(blue, active, conditions), WidgetPaletteDiagnostics::requestNotCurrent());
 }
 
 template <typename T, typename = void> constexpr bool ACCEPTS_EMPTY_GROUP = false;
@@ -189,15 +221,16 @@ void checkCoverage(QApplication &app)
     const ThemeSnapshot snapshot = selectionSnapshot();
     const Result<Mapping> passed = preflightPalette(snapshot, SELECTION, conditions);
     conditions.m_authorization->m_targets.pop_back();
-    checkTarget(rejected(preflightPalette(snapshot, SELECTION, conditions), QStringLiteral("TargetNotAuthorized")),
-                SELECTION.back());
+    checkTarget(
+        rejected(preflightPalette(snapshot, SELECTION, conditions), WidgetPaletteDiagnostics::targetNotAuthorized()),
+        SELECTION.back());
     CHECK(passed.hasValue());
     conditions.m_authorization->m_targets = {{QPalette::Inactive, QPalette::Highlight},
                                              {QPalette::Active, QPalette::HighlightedText},
                                              {QPalette::All, QPalette::Highlight}};
-    checkTarget(
-        rejected(preflightPalette(snapshotA(), {SELECTION.front()}, conditions), QStringLiteral("TargetNotAuthorized")),
-        SELECTION.front());
+    checkTarget(rejected(preflightPalette(snapshotA(), {SELECTION.front()}, conditions),
+                         WidgetPaletteDiagnostics::targetNotAuthorized()),
+                SELECTION.front());
 }
 
 void checkGradient(QApplication &app, Observer &observer)
@@ -211,10 +244,11 @@ void checkGradient(QApplication &app, Observer &observer)
     CHECK(preflightPalette(selectionSnapshot(), SELECTION, conditions).hasValue());
     conditions.m_preserveGradients = {{QPalette::Active, QPalette::Highlight}};
     checkTarget(rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
-                         QStringLiteral("GradientNotPreservable")),
+                         WidgetPaletteDiagnostics::gradientNotPreservable()),
                 SELECTION.front());
     conditions.m_preserveGradients = {{QPalette::All, QPalette::Highlight}};
-    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions), QStringLiteral("InvalidConstraintTarget"));
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
+             WidgetPaletteDiagnostics::invalidConstraintTarget());
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
     CHECK(observer.m_changes == changes && QApplication::palette() == input);
 }
@@ -223,14 +257,16 @@ void checkScope(QApplication &app)
 {
     PaletteConditions conditions = allowed(app);
     conditions.m_scope = PaletteScope::Local;
-    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions), QStringLiteral("ApplicationScopeOnly"));
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
+             WidgetPaletteDiagnostics::applicationScopeOnly());
     conditions.m_scope = PaletteScope::Application;
     conditions.m_requireIsolation = true;
-    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions), QStringLiteral("IsolationUnavailable"));
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
+             WidgetPaletteDiagnostics::isolationUnavailable());
     conditions.m_requireIsolation = false;
     conditions.m_requiredAdditionalWrite = QStringLiteral("Font");
     const Diagnostic reason = rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
-                                       QStringLiteral("AdditionalWriteRequired"));
+                                       WidgetPaletteDiagnostics::additionalWriteRequired());
     CHECK(argument<QString>(reason, QStringLiteral("requiredWrite")) == QStringLiteral("Font"));
 }
 
@@ -238,20 +274,21 @@ void checkEffects(QApplication &app)
 {
     PaletteConditions conditions = allowed(app);
     conditions.m_effects = {{{QPalette::Active, QPalette::WindowText}, false}};
-    const Diagnostic reason =
-        rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions), QStringLiteral("EffectNotAccepted"));
+    const Diagnostic reason = rejected(preflightPalette(selectionSnapshot(), SELECTION, conditions),
+                                       WidgetPaletteDiagnostics::effectNotAccepted());
     CHECK(argument<qint64>(reason, QStringLiteral("group")) == QPalette::Active);
     CHECK(argument<qint64>(reason, QStringLiteral("role")) == QPalette::WindowText);
     conditions.m_effects.front().m_accepted = true;
     PaletteConditions invalid = conditions;
     invalid.m_effects.front().m_target.m_role = QPalette::NoRole;
-    rejected(preflightPalette(selectionSnapshot(), SELECTION, invalid), QStringLiteral("InvalidConstraintTarget"));
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, invalid),
+             WidgetPaletteDiagnostics::invalidConstraintTarget());
     const Result<Mapping> result = preflightPalette(selectionSnapshot(), SELECTION, conditions);
     CHECK(result.hasValue() && result.value().size() == 3);
     bool reported = false;
     for (const Diagnostic &report : result.diagnostics())
     {
-        if (report.id().code() == QStringLiteral("ExpectedEffect"))
+        if (report.id() == WidgetPaletteDiagnostics::expectedEffect())
         {
             CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::WindowText);
             reported = true;
@@ -259,9 +296,9 @@ void checkEffects(QApplication &app)
     }
     CHECK(reported);
     const PaletteMappingEntry text(ACCENT, QPalette::Active, QPalette::WindowText);
-    checkTarget(
-        rejected(preflightPalette(selectionSnapshot(), {text}, conditions), QStringLiteral("TargetNotAuthorized")),
-        text);
+    checkTarget(rejected(preflightPalette(selectionSnapshot(), {text}, conditions),
+                         WidgetPaletteDiagnostics::targetNotAuthorized()),
+                text);
 }
 
 void checkSelection(QApplication &app)
@@ -271,13 +308,13 @@ void checkSelection(QApplication &app)
     const Result<Mapping> result = preflightPalette(selectionSnapshot(), mapping, allowed(app));
     CHECK(result.hasValue() && result.value().size() == 3);
     CHECK(!result.diagnostics().empty() &&
-          result.diagnostics().front().id().code() == QStringLiteral("ApplicationPalettePropagation"));
+          result.diagnostics().front().id() == WidgetPaletteDiagnostics::applicationPalettePropagation());
 }
 } // namespace
 
 int main(int argc, char **argv)
 {
-    rejected(preflightPalette(selectionSnapshot(), SELECTION, {}), QStringLiteral("ApplicationRequired"));
+    rejected(preflightPalette(selectionSnapshot(), SELECTION, {}), WidgetPaletteDiagnostics::applicationRequired());
     QApplication app(argc, argv);
     Observer observer;
     observer.ensurePolished();
@@ -292,10 +329,11 @@ int main(int argc, char **argv)
     rejected(std::async(std::launch::async,
                         [&snapshot, &conditions]() { return preflightPalette(snapshot, SELECTION, conditions); })
                  .get(),
-             QStringLiteral("GuiThreadRequired"));
+             WidgetPaletteDiagnostics::guiThreadRequired());
     checkSelection(app);
     checkInvalidMapping(app);
     checkEqualSources(app);
+    checkDiagnosticIds();
     checkAuthorization(app);
     checkCoverage(app);
     checkScope(app);
