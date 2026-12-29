@@ -41,87 +41,111 @@ template <typename T> ThemeSnapshot builtInSnapshot(const TokenId &id, const Typ
     return snapshot;
 }
 
+template <typename T> ThemeSnapshot numericSnapshot(const TokenId &id, const TypeId &type, T expected)
+{
+    const ThemeSnapshot snapshot = builtInSnapshot(id, type, expected);
+    const DesignValue value = snapshot.designValue(id).value();
+    if (type == builtIn(QStringLiteral("Dimension")))
+    {
+        CHECK(value.asDimension().value().pixels() == expected);
+    }
+    else
+    {
+        CHECK(value.asDuration().value().milliseconds() == expected);
+    }
+    return snapshot;
+}
+
 void comparesBuiltInTypes()
 {
     const TypeId dimension = builtIn(QStringLiteral("Dimension"));
     checkEntries(
-        ThemeChangeSet::compare(builtInSnapshot(RADIUS, dimension, 6), builtInSnapshot(RADIUS, dimension, 6.0)), {});
-    const ThemeSnapshot pixels = builtInSnapshot(ANIMATION, dimension, 150);
+        ThemeChangeSet::compare(numericSnapshot(RADIUS, dimension, 6), numericSnapshot(RADIUS, dimension, 6.0)), {});
+    const ThemeSnapshot pixels = numericSnapshot(ANIMATION, dimension, 150);
     const TypeId duration = builtIn(QStringLiteral("Duration"));
-    const ThemeSnapshot milliseconds = builtInSnapshot(ANIMATION, duration, 150);
-    checkEntries(ThemeChangeSet::compare(milliseconds, builtInSnapshot(ANIMATION, duration, 150.0)), {});
+    const ThemeSnapshot milliseconds = numericSnapshot(ANIMATION, duration, 150);
+    checkEntries(ThemeChangeSet::compare(milliseconds, numericSnapshot(ANIMATION, duration, 150.0)), {});
     checkEntries(ThemeChangeSet::compare(pixels, milliseconds), {{ANIMATION, Kind::Modified}});
     checkEntries(ThemeChangeSet::compare(milliseconds, pixels), {{ANIMATION, Kind::Modified}});
     const ThemeSnapshot native =
         ThemePreparation::prepareDeclarations({{ANIMATION, TokenDefinition::literal(150)}}).snapshot().value();
+    CHECK(std::get<int>(native.lookupNative<int>(ANIMATION)) == 150);
     checkEntries(ThemeChangeSet::compare(native, milliseconds), {{ANIMATION, Kind::Modified}});
 }
 
 void comparesResolvedNumbers(const TokenId &id, const TypeId &type, double first, double second)
 {
-    const auto snapshot = [&](double value) { return builtInSnapshot(id, type, value); };
+    const auto snapshot = [&](double value) { return numericSnapshot(id, type, value); };
     checkEntries(ThemeChangeSet::compare(snapshot(0.0), snapshot(-0.0)), {});
     checkEntries(ThemeChangeSet::compare(snapshot(1.0), snapshot(1.0 + 0x1p-52)), {{id, Kind::Modified}});
     checkEntries(ThemeChangeSet::compare(snapshot(first), snapshot(second)), {{id, Kind::Modified}});
 }
 
-template <typename T> ThemeSnapshot background(const T &input)
+struct ColorLevels
 {
-    return builtInSnapshot(BACKGROUND, builtIn(QStringLiteral("Color")), input);
+    quint16 m_red;
+    quint16 m_green;
+    quint16 m_blue;
+    quint16 m_alpha;
+};
+
+template <typename T> ThemeSnapshot background(const T &input, const ColorLevels &expected)
+{
+    const ThemeSnapshot snapshot = builtInSnapshot(BACKGROUND, builtIn(QStringLiteral("Color")), input);
+    const Color actual = snapshot.designValue(BACKGROUND).value().asColor().value();
+    CHECK(actual.red() == expected.m_red);
+    CHECK(actual.green() == expected.m_green);
+    CHECK(actual.blue() == expected.m_blue);
+    CHECK(actual.alpha() == expected.m_alpha);
+    return snapshot;
 }
 
-Color backgroundColor(const ThemeSnapshot &snapshot)
+ThemeSnapshot background16(const ColorLevels &levels)
 {
-    return snapshot.designValue(BACKGROUND).value().asColor().value();
-}
-
-ThemeSnapshot background16(const ColorInput<ColorInteger> &levels)
-{
-    const Result<Color> color = Color::from16Bit(levels);
+    const Result<Color> color = Color::from16Bit({levels.m_red, levels.m_green, levels.m_blue, levels.m_alpha});
     CHECK(color.hasValue());
-    return background(color.value());
+    return background(color.value(), levels);
 }
 
 void comparesTransparency(const ThemeSnapshot &empty)
 {
-    const ThemeSnapshot red = background(ColorInput<ColorInteger>{255, 0, 0, 0});
+    const ColorLevels redLevels{65535, 0, 0, 0};
+    const ThemeSnapshot red = background(ColorInput<ColorInteger>{255, 0, 0, 0}, redLevels);
     CHECK(!empty.designValue(BACKGROUND));
-    const Color actual = backgroundColor(red);
-    CHECK(actual.red() == 65535 && actual.green() == 0 && actual.blue() == 0 && actual.alpha() == 0);
     checkEntries(ThemeChangeSet::compare(empty, red), {{BACKGROUND, Kind::Added}});
 
-    const ThemeSnapshot opaque = background(ColorInput<ColorInteger>{255, 0, 0, 255});
-    const ThemeSnapshot half = background(ColorInput<long double>{1, 0, 0, 0.5});
+    const ThemeSnapshot opaque = background(ColorInput<ColorInteger>{255, 0, 0, 255}, {65535, 0, 0, 65535});
+    const ThemeSnapshot half = background(ColorInput<long double>{1, 0, 0, 0.5}, {65535, 0, 0, 32768});
     checkEntries(ThemeChangeSet::compare(opaque, half), {{BACKGROUND, Kind::Modified}});
     checkEntries(ThemeChangeSet::compare(half, red), {{BACKGROUND, Kind::Modified}});
 
     const ColorInput<ColorInteger> transparentBlue{0, 0, 255, 0};
-    const ThemeSnapshot blue = background(transparentBlue);
+    const ColorLevels blueLevels{0, 0, 65535, 0};
+    const ThemeSnapshot blue = background(transparentBlue, blueLevels);
     checkEntries(ThemeChangeSet::compare(red, blue), {{BACKGROUND, Kind::Modified}});
-    checkEntries(ThemeChangeSet::compare(blue, background(transparentBlue)), {});
+    checkEntries(ThemeChangeSet::compare(blue, background(transparentBlue, blueLevels)), {});
 
     const ThemeSnapshot midpoint = background16({65535, 0, 0, 32768});
-    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{255, 0, 0, 128});
-    CHECK(backgroundColor(bytes).alpha() == 32896);
+    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{255, 0, 0, 128}, {65535, 0, 0, 32896});
     checkEntries(ThemeChangeSet::compare(half, midpoint), {});
     checkEntries(ThemeChangeSet::compare(half, bytes), {{BACKGROUND, Kind::Modified}});
     checkEntries(ThemeChangeSet::compare(midpoint, bytes), {{BACKGROUND, Kind::Modified}});
 
-    const ThemeSnapshot tiny = background(ColorInput<long double>{1, 0, 0, 0x1p-18});
-    CHECK(backgroundColor(tiny) == actual);
+    const ThemeSnapshot tiny = background(ColorInput<long double>{1, 0, 0, 0x1p-18}, redLevels);
     checkEntries(ThemeChangeSet::compare(tiny, red), {});
 }
 
 void comparesColorLevels()
 {
-    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{128, 128, 128, 128});
-    const ThemeSnapshot base = background16({32896, 32896, 32896, 32896});
+    const ColorLevels levels16{32896, 32896, 32896, 32896};
+    const ThemeSnapshot bytes = background(ColorInput<ColorInteger>{128, 128, 128, 128}, levels16);
+    const ThemeSnapshot base = background16(levels16);
     checkEntries(ThemeChangeSet::compare(bytes, base), {});
-    const ColorInput<ColorInteger> adjacent[] = {{32897, 32896, 32896, 32896},
-                                                 {32896, 32897, 32896, 32896},
-                                                 {32896, 32896, 32897, 32896},
-                                                 {32896, 32896, 32896, 32897}};
-    for (const ColorInput<ColorInteger> &levels : adjacent)
+    const ColorLevels adjacent[] = {{32897, 32896, 32896, 32896},
+                                    {32896, 32897, 32896, 32896},
+                                    {32896, 32896, 32897, 32896},
+                                    {32896, 32896, 32896, 32897}};
+    for (const ColorLevels &levels : adjacent)
     {
         checkEntries(ThemeChangeSet::compare(base, background16(levels)), {{BACKGROUND, Kind::Modified}});
     }
@@ -145,11 +169,11 @@ void comparesNativeInteger()
     const auto snapshot = [](const TokenDefinition &radius)
     { return ThemePreparation::prepareDeclarations({{RADIUS, radius}}).snapshot().value(); };
     const ThemeSnapshot six = snapshot(TokenDefinition::literal(6));
+    CHECK(std::get<int>(six.lookupNative<int>(RADIUS)) == 6);
     checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6))), {});
     checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(7))), {{RADIUS, Kind::Modified}});
-    checkEntries(
-        ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension"))))),
-        {{RADIUS, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(six, numericSnapshot(RADIUS, builtIn(QStringLiteral("Dimension")), 6)),
+                 {{RADIUS, Kind::Modified}});
     checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6.0))), {{RADIUS, Kind::Modified}});
 }
 
