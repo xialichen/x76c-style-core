@@ -304,7 +304,38 @@ tests::AcrylicInput rawMaterial(const ThemePreparationResult &result)
 {
     const TokenDefinition literal = result.definition().value().find(MATERIAL).value();
     CHECK(literal.declaredType() == tests::acrylicId());
-    return literal.literalValue<tests::AcrylicInput>().value();
+    const tests::AcrylicInput input = literal.literalValue<tests::AcrylicInput>().value();
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    CHECK(input.m_tint == tint.value());
+    CHECK(input.m_noise == 9);
+    return input;
+}
+
+void checkMaterialDiagnostic(const ThemePreparationResult &result, bool required)
+{
+    bool found = false;
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const std::optional<ThemeDiagnostics::UnavailableTypeDetails> details =
+            ThemeDiagnostics::unavailableTypeDetails(report);
+        if (details && details->m_tokenId == MATERIAL)
+        {
+            CHECK(report.id() == ThemeDiagnostics::unavailableType());
+            CHECK(report.severity() == (required ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
+            CHECK(details->m_required == required);
+            CHECK(details->m_type == tests::acrylicId() && details->m_cause == TypeDiagnostics::unknownType());
+            found = true;
+        }
+    }
+    CHECK(found);
+}
+
+void checkUnavailableOptionalMaterial(const ThemePreparationResult &result, double expectedPixels = 8)
+{
+    CHECK(result.succeeded() && result.snapshot());
+    CHECK(!result.snapshot().value().actualType(MATERIAL));
+    CHECK(rawMaterial(result).m_radius.value().pixels() == expectedPixels);
+    checkMaterialDiagnostic(result, false);
 }
 
 void changingUnavailableRadiusKeepsSnapshot(const ThemeDefinition &theme,
@@ -317,29 +348,10 @@ void changingUnavailableRadiusKeepsSnapshot(const ThemeDefinition &theme,
     const Result<ThemeLayer> edit =
         ThemeLayer::create({{MATERIAL, TokenDefinition::literal(input, tests::acrylicId())}});
     const ThemePreparationResult edited = ThemePreparation::prepare(theme, {chain, edit.value()});
-    CHECK(edited.succeeded() && edited.snapshot());
+    checkUnavailableOptionalMaterial(edited, 12);
     CHECK(rawMaterial(original).m_radius.value().pixels() == 8);
-    CHECK(rawMaterial(edited).m_radius == blur.value());
     listsEveryAvailableToken(edited.snapshot().value());
     CHECK(ThemeChangeSet::compare(original.snapshot().value(), edited.snapshot().value()).isEmpty());
-}
-
-void checkMaterialDiagnostic(const ThemePreparationResult &result, bool required)
-{
-    bool found = false;
-    for (const Diagnostic &report : result.diagnostics())
-    {
-        const std::optional<ThemeDiagnostics::UnavailableTypeDetails> details =
-            ThemeDiagnostics::unavailableTypeDetails(report);
-        if (details && details->m_tokenId == MATERIAL)
-        {
-            CHECK(report.severity() == (required ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning));
-            CHECK(details->m_required == required);
-            CHECK(details->m_type == tests::acrylicId() && details->m_cause == TypeDiagnostics::unknownType());
-            found = true;
-        }
-    }
-    CHECK(found);
 }
 
 void requirementsPreserveAvailableValues(const ThemeDefinition &theme, const ThemeSnapshot &baseline)
@@ -354,10 +366,9 @@ void requirementsPreserveAvailableValues(const ThemeDefinition &theme, const The
     CHECK(colorsAndRadius.compatibility() == ContractCompatibility::NotProvided);
     CHECK(colors.compatibility() == ContractCompatibility::NotProvided);
     CHECK(contracted.compatibility() == ContractCompatibility::Compatible);
-    checkMaterialDiagnostic(contracted, false);
     for (const ThemePreparationResult *result : {&colorsAndRadius, &colors, &contracted})
     {
-        CHECK(result->succeeded() && result->snapshot());
+        checkUnavailableOptionalMaterial(*result);
         const ThemeSnapshot snapshot = result->snapshot().value();
         listsEveryAvailableToken(snapshot);
         CHECK(snapshot.designValue(RADIUS).value().asDimension().value().pixels() == 8);
@@ -397,13 +408,12 @@ void materialTypes(const ThemeDefinition &theme)
     const Result<ThemeLayer> layer = ThemeLayer::create(
         {{panel, TokenDefinition::reference(surface)}, {surface, TokenDefinition::reference(MATERIAL)}});
     const ThemePreparationResult unavailable = ThemePreparation::prepare(theme, {layer.value()});
-    CHECK(unavailable.succeeded() && unavailable.snapshot());
-    for (const TokenId &id : {MATERIAL, surface, panel})
+    checkUnavailableOptionalMaterial(unavailable);
+    for (const TokenId &id : {surface, panel})
     {
         CHECK(!unavailable.snapshot().value().actualType(id));
     }
     listsEveryAvailableToken(unavailable.snapshot().value());
-    checkMaterialDiagnostic(unavailable, false);
     changingUnavailableRadiusKeepsSnapshot(theme, layer.value(), unavailable);
 
     TypeRegistryBuilder builder;
@@ -413,6 +423,11 @@ void materialTypes(const ThemeDefinition &theme)
     CHECK(result.succeeded() && result.snapshot());
     CHECK(result.snapshot().value().actualType(MATERIAL) == ThemeSnapshot::ActualType{tests::acrylicId()});
 
+    CHECK(rawMaterial(result).m_radius.value().pixels() == 8);
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        CHECK(report.id() != ThemeDiagnostics::unavailableType());
+    }
     const ThemeSnapshot restored = result.snapshot().value();
     checkIds(listAsColorConsumer(restored),
              {ACCENT, PRIMARY_TEXT, BACKGROUND, RADIUS, ANIMATION, MATERIAL, surface, panel});
@@ -426,11 +441,10 @@ void materialTypes(const ThemeDefinition &theme)
         CHECK(removed.kind(id) == ThemeChangeSet::Kind::Removed);
     }
     listsEveryAvailableToken(original);
-    checkMaterialDiagnostic(unavailable, false);
+    checkUnavailableOptionalMaterial(unavailable);
     const EffectiveThemeDefinition definition = unavailable.definition().value();
     CHECK(definition.find(panel).value().referenceTarget() == surface);
     CHECK(definition.find(surface).value().referenceTarget() == MATERIAL);
-    CHECK(rawMaterial(unavailable).m_radius.value().pixels() == 8);
 
     TypeRegistryBuilder consumer;
     CHECK(consumer.registerType(acrylic.value()).hasValue());
@@ -614,6 +628,7 @@ int main()
     unavailableValuesAreMissing(result.snapshot().value());
     emptySnapshotIsDistinctFromFailure();
     CHECK(result.compatibility() == ContractCompatibility::NotProvided);
+    checkUnavailableOptionalMaterial(result);
     requirementsPreserveAvailableValues(theme, result.snapshot().value());
     requiringUnavailableMaterialRejectsWholeSnapshot(theme);
     requiringOnlyAccentKeepsOtherValues(theme);
