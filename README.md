@@ -491,6 +491,8 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 
 `m_status` 区分拒绝、空映射、目标已满足、写入后满足或仍有目标未满足。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
 
+宿主在预检后更换样式或配色，不等于撤销或授予权限。复核仍通过时，以新环境中的实际画刷判断是否需要写入。若上次映射了 `Highlight` 和 `Text`，这次只想改选区，应发起仅映射 `Highlight` 的新请求并重新授权；正文保留当前画刷，不恢复历史颜色。只缩小授权而保留原映射会导致整组拒绝。
+
 写入前由宿主确认原请求仍是当前选择，不比较不同上下文的版本，也不按到达顺序决定。已知失效时，在复核返回的 `PaletteConditions::m_invalidation` 中指定 `PaletteInvalidation` 的 `RequestReplaced`（例如同版本改选映射）、`RequestExpired`、`WriteTargetInvalid` 或 `AuthorizationRevoked`。这些原因优先于 `m_current` 和授权，整组拒绝并报告同名诊断。无法确认时不要沿用旧条件；空回调或回调抛出异常会得到 `RequestNotCurrent`。见业务宿主 `verifyRequestChoice`。
 
 预览不授予写入权限。用户确认时，传入快照和映射并重新授权，不要把旧候选整份写回。比如预览后应用改为白字深灰底，或两次换色之间替换了按钮纹理，只映射 `Active / Highlight` 时会保留最新的正文、背景和按钮画刷。参见业务宿主的 `verifyPreview`。
