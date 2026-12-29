@@ -391,6 +391,8 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 同一份快照与自身或其副本比较始终为空。独立准备的快照之间，原生值只有存储类型相同且能确认值相等才算未变化。原生整数 `6` 改为浮点数 `6.0` 或设计值 `Dimension(6)` 都是 `Modified`。无法可靠判等的原生值也记为 `Modified`，不影响其他项的比较。
 
+同一标识从 `Dimension(150)` 改为 `Duration(150)` 只记一条 `Modified`。同类型比较看解析值：颜色按 16 位 RGBA 分量逐一比较，完全透明的红色和蓝色也不同；尺寸和时长按解析后的数值精确比较，正负零相等，`150.1` 与 `150.2` 毫秒即使显示为同一整数也不同。
+
 变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
 ## 提交一条诊断的参数
