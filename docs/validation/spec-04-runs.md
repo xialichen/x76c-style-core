@@ -24,3 +24,17 @@
 | [#62](https://github.com/xialichen/x76c-style-core/issues/62) 按实际可用性区分材质链恢复、消失和要求变化 | 51 | 50 | 通过 | 14 |
 | [#63](https://github.com/xialichen/x76c-style-core/issues/63) 验证等值覆盖后引用跟随、解除和恢复的真实差异 | 52 | 51 | 通过 | 14 |
 | [#64](https://github.com/xialichen/x76c-style-core/issues/64) 脱离快照、设计值和类型实现独立持有与交接变更集 | 52 | 51 | 通过 | 14 |
+| [#65](https://github.com/xialichen/x76c-style-core/issues/65) 用独立主题检查工具仅凭快照列出并对照实际变化 | 52 | 51 | 通过 | 14 |
+
+## 主题检查工具与迁移安装包复验
+
+在上述四组环境中，分别以源码和迁移后的安装包构建 [ThemeSnapshotHost](../../tests/integration/ThemeSnapshotHost/)。检查方只接收两份就绪快照。基准 A、B 各有四项，合计五个不同标识，比较得到四条记录。两端的颜色、尺寸和时长直接从相应快照取得。快照释放后，变更集仍可查询。没有创建应用对象，也不依赖显示服务。
+
+| 接入方式 | 每组环境 | 合计 |
+| --- | --- | ---: |
+| 核心 CTest | Debug、Release，Qt 5 各 52 项，Qt 6 各 51 项 | 412 |
+| 独立源码接入 | TokenIdHost、ThemePatchHost、ThemePreparationHost、ThemeSnapshotHost 各两个配置 | 32 |
+| Ninja Multi-Config 迁移包 | 动态、静态 × Debug、Release，各包运行五个程序 | 80 |
+| CMake 3.16.8 迁移包 | Windows NMake、Linux Unix Makefiles，动态、静态各一份 Release 包，各包运行五个程序 | 40 |
+
+共 24 份迁移包。各包分别运行标识宿主、自定义材质扩展程序、补丁宿主、准备宿主和主题检查工具。检查安装导出与消费编译命令不引用原仓库，核实程序对 StyleCore 的实际链接方式。四套 SDK 均无 Widgets 头文件、库及包配置；核对 124 份构建缓存使用相应 SDK 的 Core 和 Gui。上述合计为成功执行次数，不是独立功能场景数。
