@@ -14,11 +14,16 @@
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
+#include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QImage>
+#include <QLinearGradient>
 #include <QObject>
 #include <QPalette>
 #include <QRgba64>
+#include <QStyle>
+#include <QTransform>
 #include <QWidget>
 
 #include <QString>
@@ -394,6 +399,144 @@ void checkSolidFill(QApplication &app)
     CHECK(QApplication::palette().brush(QPalette::Active, QPalette::Highlight) == QBrush(purple));
 }
 
+struct PaletteProbe final : QCommonStyle
+{
+    using QCommonStyle::polish;
+
+    void polish(QPalette &palette) override
+    {
+        ++m_polishes;
+        QCommonStyle::polish(palette);
+    }
+
+    int m_polishes = 0;
+};
+
+void checkExactHighlight(QApplication &app, const QPalette &input, const ThemeSnapshot &snapshot, QRgba64 levels)
+{
+    using Status = PaletteApplicationResult::Status;
+    // 默认构造的 QPalette 可能带入未显式设置的画刷，安装样本时避免被平台默认值覆盖。
+    QPalette fixture = input;
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+    {
+        for (int index = 0; index < QPalette::NColorRoles; ++index)
+        {
+            const QPalette::ColorRole role = static_cast<QPalette::ColorRole>(index);
+            fixture.setBrush(group, role, input.brush(group, role));
+        }
+    }
+    QApplication::setPalette(fixture);
+    const QPalette before = QApplication::palette();
+    CHECK(before == input);
+    CHECK(before.color(QPalette::Active, QPalette::Highlight).rgba64() ==
+          input.color(QPalette::Active, QPalette::Highlight).rgba64());
+    QPalette expected = input;
+    expected.setBrush(QPalette::Active, QPalette::Highlight, QBrush(QColor::fromRgba64(levels)));
+    const auto checkBrush = [levels](const QBrush &brush)
+    {
+        CHECK(brush.style() == Qt::SolidPattern && brush.transform().isIdentity());
+        CHECK(brush.color().isValid() && brush.color().rgba64() == levels);
+    };
+    const PaletteProbe &probe = dynamic_cast<PaletteProbe &>(*QApplication::style());
+    const Mapping mapping{SELECTION.front()};
+    const Result<QPalette> preview = generatePalette(snapshot, mapping, before);
+    CHECK(preview.hasValue() && preview.value() == expected);
+    checkBrush(preview.value().brush(QPalette::Active, QPalette::Highlight));
+    for (const Status status : {Status::Applied, Status::AlreadySatisfied})
+    {
+        const int polishes = probe.m_polishes;
+        const PaletteApplicationResult result =
+            applyPalette(snapshot, mapping, allowed(app), [&app]() { return allowed(app); });
+        CHECK(result.m_status == status && result.wrotePalette() == (status == Status::Applied));
+        CHECK((probe.m_polishes > polishes) == result.wrotePalette());
+        if (result.wrotePalette())
+        {
+            CHECK(*result.m_submitted == expected);
+            checkBrush(result.m_submitted->brush(QPalette::Active, QPalette::Highlight));
+        }
+        CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
+        checkBrush(result.m_targets.front().m_expected);
+        checkBrush(result.m_targets.front().m_actual);
+        const QPalette actual = QApplication::palette();
+        CHECK(actual == expected);
+        checkBrush(actual.brush(QPalette::Active, QPalette::Highlight));
+    }
+}
+
+void checkPrecision(QApplication &app)
+{
+    checkExactHighlight(app, lightPalette(), accentSnapshot16(PRECISE_LEVELS), PRECISE_LEVELS);
+    checkExactHighlight(app, lightPalette(), accentSnapshot16(MID_LEVELS), MID_LEVELS);
+    QPalette input = lightPalette();
+    input.setColor(QPalette::Active, QPalette::Highlight, QColor::fromRgba64(MID_LEVELS));
+    for (const QRgba64 adjacent : ADJACENT_LEVELS)
+    {
+        checkExactHighlight(app, input, accentSnapshot16(adjacent), adjacent);
+    }
+}
+
+void checkAlpha(QApplication &app)
+{
+    const QRgba64 half = QRgba64::fromRgba64(65535, 0, 0, 32768);
+    for (const Qt::GlobalColor background : {Qt::black, Qt::white})
+    {
+        QPalette input = lightPalette();
+        input.setColor(QPalette::Active, QPalette::Window, background);
+        input.setColor(QPalette::Active, QPalette::Base, background);
+        checkExactHighlight(app, input, accentSnapshot(HALF_RED), half);
+    }
+    QPalette input = lightPalette();
+    input.setColor(QPalette::Active, QPalette::Highlight, QColor::fromRgba64(half));
+    checkExactHighlight(app, input, accentSnapshot(RED_ALPHA_128), QRgba64::fromRgba64(65535, 0, 0, 32896));
+}
+
+void checkTransparentRgb(QApplication &app)
+{
+    checkExactHighlight(app, lightPalette(), accentSnapshot(CLEAR_RED_INPUT), TRANSPARENT_RED);
+    QPalette input = lightPalette();
+    input.setColor(QPalette::Active, QPalette::Highlight, QColor::fromRgba64(TRANSPARENT_RED));
+    checkExactHighlight(app, input, accentSnapshot(CLEAR_BLUE_INPUT), TRANSPARENT_BLUE);
+    input.setBrush(QPalette::Active, QPalette::Highlight, blueGradient());
+    checkExactHighlight(app, input, accentSnapshot16(TRANSPARENT_RED), TRANSPARENT_RED);
+}
+
+void checkBrushReplacement(QApplication &app)
+{
+    const QColor purple(128, 0, 128);
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    for (const QBrush &original : highlightBrushes())
+    {
+        QPalette input = lightPalette();
+        input.setBrush(QPalette::Active, QPalette::Highlight, original);
+        checkExactHighlight(app, input, snapshot, purple.rgba64());
+    }
+
+    checkExactHighlight(app, texturedPalette(), snapshot, purple.rgba64());
+    QLinearGradient gradient;
+    gradient.setColorAt(0, purple);
+    gradient.setColorAt(1, purple);
+    QImage tile(2, 2, QImage::Format_ARGB32);
+    tile.fill(purple);
+    for (QBrush original : {QBrush(gradient), QBrush(tile), QBrush(Qt::DiagCrossPattern)})
+    {
+        // 连画刷自身的颜色也与目标相同，不能只比较 color()。
+        original.setColor(purple);
+        QPalette input = texturedPalette();
+        input.setBrush(QPalette::Active, QPalette::Highlight, original);
+        CHECK(input.color(QPalette::Active, QPalette::Highlight).rgba64() == purple.rgba64());
+        checkExactHighlight(app, input, snapshot, purple.rgba64());
+    }
+}
+
+void checkNoFill(QApplication &app)
+{
+    const QColor transparentPurple(128, 0, 128, 0);
+    QPalette input = texturedPalette();
+    input.setBrush(QPalette::Active, QPalette::Highlight, QBrush(transparentPurple, Qt::NoBrush));
+    CHECK(input.brush(QPalette::Active, QPalette::Highlight).style() == Qt::NoBrush);
+    checkExactHighlight(app, input, accentSnapshot16(transparentPurple.rgba64()), transparentPurple.rgba64());
+}
+
 struct ReplaceHighlight final : QObject
 {
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -703,4 +846,10 @@ int main(int argc, char **argv)
     checkReadback(app);
     checkHighlightRanges(app, observer);
     checkWholeSelection(app, observer);
+    QApplication::setStyle(new PaletteProbe);
+    checkPrecision(app);
+    checkAlpha(app);
+    checkTransparentRgb(app);
+    checkBrushReplacement(app);
+    checkNoFill(app);
 }

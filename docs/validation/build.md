@@ -799,6 +799,7 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 - [#92](https://github.com/xialichen/x76c-style-core/issues/92) 复用同一测试入口。核对 `applyPalette` 的线程和应用前提、复核缺失、抛出异常或条件变化时的拒绝，以及原请求固定、最新输入、纯色与相邻 16 位分量。`checkReadback` 在真实设置触发的调色板事件中另行改色，核对已写入但未满足、诊断参数和旧结果保留。
 - [#93](https://github.com/xialichen/x76c-style-core/issues/93) 的 `checkHighlightRanges` 用相同快照、映射和配色对照候选、预检及实际应用。复跑[五组范围对照](scenarios.md#单次换色的映射范围)、同源重叠、异源冲突、顺序互换、重复来源缺值或类型不符、空映射和非具体目标。不能构造的缺组、空组集合和缺角色见 `PaletteMapping.Preview` 的编译期检查。
 - `checkWholeSelection` 核对三项选区映射，再逐个加入[整组预检](scenarios.md#映射整组预检)的五个反例及保留目标渐变的约束。检查诊断标识和参数、未进入写前复核、无写入记录、无调色板事件及原画刷不变；每例之后重新授权合法映射并核对整份提交内容和回读。要排查临时写入或恢复，可在 `checkRefused` 内对 `QApplication::setPalette` 设函数断点，应无命中。
+- [#94](https://github.com/xialichen/x76c-style-core/issues/94) 的 `checkExactHighlight` 复用 `PaletteMapping.Preview` 的 PAL-36～53 样本，对照完整候选、`m_submitted`、目标记录和应用调色板，逐层核对纯色与 16 位 RGBA，并检查未映射画刷。PAL-70～74 覆盖相邻等级、两种 Alpha 输入、透明红换透明蓝、同色非纯色及无填充换透明紫。宿主用 `PaletteProbe::polish` 观察首次设置，再次授权应返回 `AlreadySatisfied`，无提交内容且不再触发调色板处理。
 - 用新目录、同一 Qt 套件分别验证默认配置与显式开启 Widgets。以 Qt 5 为例，同时指定 `-DQT_DEFAULT_MAJOR_VERSION=5 -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Widgets=ON`，默认应可配置且无 Widgets 目标，显式开启应配置失败；Qt 6 对应改为 `6` 和 `Qt6Widgets`。移除禁用项，以下源码宿主默认关闭库测试，仍应使用同一主版本。静态检查另传 `-DX76C_STYLECORE_BUILD_SHARED=OFF`。
 
 ### 独立业务样式宿主

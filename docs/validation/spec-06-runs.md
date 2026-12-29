@@ -20,6 +20,8 @@
 
 - **#93 · 多目标映射**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。沿用单次真实应用入口，分别运行整组映射通过、整组拒绝及无需写入对照。
 
+- **#94 · 实际画刷精度**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。以相同颜色及画刷样本对照候选、写入内容与实际回读，复验精确满足时不再写入。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -33,3 +35,4 @@
 | [#91](https://github.com/xialichen/x76c-style-core/issues/91) 让同一安装包按需提供 Widgets，默认仍可只用核心 | 61 | 60 | 通过 | 19 |
 | [#92](https://github.com/xialichen/x76c-style-core/issues/92) 单次授权只改活动组选区，区分空映射与目标已满足 | 61 | 60 | 通过 | 19 |
 | [#93](https://github.com/xialichen/x76c-style-core/issues/93) 对多组、多角色执行完整映射，验证整组预检与实际写入一致 | 61 | 60 | 通过 | 19 |
+| [#94](https://github.com/xialichen/x76c-style-core/issues/94) 按纯色填充和完整 RGBA 决定实际是否需要写入 | 61 | 60 | 通过 | 19 |
