@@ -2,6 +2,7 @@
 
 #include <x76c/style/Color.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemePreparation.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
@@ -10,6 +11,7 @@
 #include <QtGlobal>
 
 #include <optional>
+#include <vector>
 
 #define CHECK(condition)                                                                                               \
     do                                                                                                                 \
@@ -68,6 +70,14 @@ void checkTheme(const Theme &theme, const Color &color, int pixels, const TokenI
     CHECK(background && background->declaredType() == COLOR && background->referenceTarget() == target);
 }
 
+void checkResolvedTheme(const ThemeSnapshot &snapshot, const Color &color, int pixels)
+{
+    CHECK(snapshot.tokenIds().size() == 3);
+    CHECK(snapshot.designValue(ACCENT).value().asColor() == color);
+    CHECK(snapshot.designValue(BACKGROUND).value().asColor() == color);
+    CHECK(snapshot.designValue(RADIUS).value().asDimension().value().pixels() == pixels);
+}
+
 void baseWithoutOverrides()
 {
     const ThemeDefinition base = baseTheme();
@@ -76,6 +86,20 @@ void baseWithoutOverrides()
     checkTheme(valid(EffectiveThemeDefinition::compose(base, {empty})), BLUE, 6);
     const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(empty, {empty, empty}));
     CHECK(!result.find(ACCENT) && !result.find(RADIUS) && !result.find(BACKGROUND));
+    checkResolvedTheme(ThemePreparation::prepare(base).snapshot().value(), BLUE, 6);
+    checkResolvedTheme(ThemePreparation::prepare(base, {empty}).snapshot().value(), BLUE, 6);
+    CHECK(ThemePreparation::prepare(empty, {empty, empty}).snapshot().value().isEmpty());
+
+    TokenContract contract;
+    contract.m_items = {{ACCENT, {COLOR, false}}};
+    const ThemePreparationResult optional = ThemePreparation::prepare(empty, {empty, empty}, {}, {{}, contract});
+    CHECK(optional.compatibility() == ContractCompatibility::Compatible && optional.snapshot().value().isEmpty());
+    contract.m_items.at(ACCENT).m_required = true;
+    const ThemePreparationResult required = ThemePreparation::prepare(empty, {empty}, {}, {{}, contract});
+    CHECK(required.compatibility() == ContractCompatibility::Incompatible && !required.snapshot());
+    CHECK(required.definition() && !required.definition()->find(ACCENT));
+    const ThemePreparationResult requested = ThemePreparation::prepare(empty, {empty}, {}, {{ACCENT}});
+    CHECK(!requested.snapshot() && requested.definition() && !requested.definition()->find(ACCENT));
 }
 
 void selectedAdditionsOnly()
@@ -89,6 +113,17 @@ void selectedAdditionsOnly()
     CHECK(!mainTheme.find(target));
     checkTheme(preview, BLUE, 6, target);
     checkTheme(mainTheme, BLUE, 6, target);
+    const ThemePreparationResult missing = ThemePreparation::prepare(base);
+    CHECK(!missing.snapshot() && missing.definition());
+    bool located = false;
+    for (const Diagnostic &report : missing.diagnostics())
+    {
+        const auto details = ThemeDiagnostics::missingReferenceTargetDetails(report);
+        located |= details && details->m_tokenId == BACKGROUND && details->m_referenceTarget == target;
+    }
+    CHECK(located);
+    const ThemeSnapshot selected = ThemePreparation::prepare(base, {draft}).snapshot().value();
+    CHECK(selected.designValue(BACKGROUND).value().asColor() == BLUE);
 }
 
 void orderedOverridesAndReuse()
@@ -116,6 +151,12 @@ void orderedOverridesAndReuse()
     checkLiterals(partial, purple, 8);
     CHECK(!partial.find(BACKGROUND));
 
+    const ThemeSnapshot old = ThemePreparation::prepare(base, {brand, user}).snapshot().value();
+    checkResolvedTheme(ThemePreparation::prepare(base, {user, brand}).snapshot().value(), green, 8);
+    const ThemeSnapshot mainSnapshot = ThemePreparation::prepare(base, {brand}).snapshot().value();
+    checkResolvedTheme(ThemePreparation::prepare(base, {brand, empty, user}).snapshot().value(), purple, 8);
+    checkResolvedTheme(mainSnapshot, green, 8);
+    checkResolvedTheme(old, purple, 8);
     checkTheme(first, purple, 8);
     checkTheme(preview, purple, 8);
     checkTheme(mainTheme, green, 8);
@@ -139,6 +180,26 @@ void undeclaredOverridesStayNative()
         checkLiteral(result, RADIUS, std::nullopt, 8);
         checkLiteral(result, ACCENT, std::nullopt, QStringLiteral("#8B5CF6"));
     }
+    const ThemeDefinition lower = valid(ThemeDefinition::create(
+        {{RADIUS, TokenDefinition::literal(6, DIMENSION)}, {ACCENT, TokenDefinition::literal(BLUE, COLOR)}}));
+    TokenContract contract;
+    contract.m_items = {{ACCENT, {COLOR, true}}, {RADIUS, {DIMENSION, true}}};
+    const ThemePreparationResult typed = ThemePreparation::prepare(lower, {upper}, {}, {{}, contract});
+    const ThemePreparationResult native = ThemePreparation::prepare(lower, {upper});
+    for (const ThemePreparationResult *prepared : {&typed, &native})
+    {
+        CHECK(prepared->succeeded());
+        checkLiteral(prepared->definition().value(), RADIUS, std::nullopt, 8);
+        checkLiteral(prepared->definition().value(), ACCENT, std::nullopt, QStringLiteral("#8B5CF6"));
+    }
+    const ThemeSnapshot resolved = typed.snapshot().value();
+    CHECK(resolved.designValue(RADIUS).value().asDimension().value().pixels() == 8);
+    CHECK(resolved.designValue(ACCENT).value().asColor() == valid(Color::from8Bit({139, 92, 246})));
+    CHECK(native.snapshot()->nativeValue<int>(RADIUS) == 8 && !native.snapshot()->designValue(RADIUS));
+    CHECK(native.snapshot()->nativeValue<QString>(ACCENT) == QStringLiteral("#8B5CF6"));
+    checkLiteral(upper, RADIUS, std::nullopt, 8);
+    checkLiteral(upper, ACCENT, std::nullopt, QStringLiteral("#8B5CF6"));
+
     const ThemeLayer sameValue = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(6)}}));
     const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::compose(baseTheme(), {sameValue}));
     checkLiteral(result, RADIUS, std::nullopt, 6);
@@ -158,6 +219,21 @@ void explicitNumericReplacements()
     checkLiteral(result, amount, DURATION, 150);
     checkLiteral(result, RADIUS, DIMENSION, 2);
     checkLiteral(result, delay, DURATION, 50);
+}
+
+void contractChecksOnlyTheReplacedType()
+{
+    const ThemeDefinition base = valid(ThemeDefinition::create({{RADIUS, TokenDefinition::literal(150, DIMENSION)}}));
+    const ThemeLayer upper = valid(ThemeLayer::create({{RADIUS, TokenDefinition::literal(150, DURATION)}}));
+    TokenContract contract;
+    contract.m_items = {{RADIUS, {DURATION, true}}};
+    const ThemePreparationResult ok = ThemePreparation::prepare(base, {upper}, {}, {{}, contract});
+    CHECK(ok.compatibility() == ContractCompatibility::Compatible);
+    CHECK(ok.snapshot().value().designValue(RADIUS).value().asDuration().value().milliseconds() == 150);
+    contract.m_items.at(RADIUS).m_type = DIMENSION;
+    const ThemePreparationResult conflict = ThemePreparation::prepare(base, {upper}, {}, {{}, contract});
+    CHECK(conflict.compatibility() == ContractCompatibility::Incompatible && !conflict.snapshot());
+    checkLiteral(conflict.definition().value(), RADIUS, DURATION, 150);
 }
 
 void completeColorReplacements()
@@ -187,15 +263,16 @@ void referenceReplacements()
     const TokenId secondary = X76C_TOKEN_ID("color.secondary");
     const TokenId border = X76C_TOKEN_ID("button.border");
     const Color purple = valid(Color::from8Bit({139, 92, 246}));
-    const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::composeDeclarations(
-        {{primary, TokenDefinition::literal(purple, COLOR)},
-         {secondary, TokenDefinition::literal(purple, COLOR)},
-         {BACKGROUND, TokenDefinition::literal(BLUE, COLOR)},
-         {ACCENT, TokenDefinition::reference(primary)},
-         {border, TokenDefinition::reference(X76C_TOKEN_ID("missing.color"))}},
-        {{{BACKGROUND, TokenDefinition::reference(secondary)},
-          {ACCENT, TokenDefinition::reference(secondary, COLOR)},
-          {border, TokenDefinition::literal(BLUE, COLOR)}}}));
+    const std::vector<ThemeDefinition::Entry> base{
+        {primary, TokenDefinition::literal(purple, COLOR)},
+        {secondary, TokenDefinition::literal(purple, COLOR)},
+        {BACKGROUND, TokenDefinition::literal(BLUE, COLOR)},
+        {ACCENT, TokenDefinition::reference(primary)},
+        {border, TokenDefinition::reference(X76C_TOKEN_ID("missing.color"))}};
+    const std::vector<ThemeLayer::Entry> upper{{BACKGROUND, TokenDefinition::reference(secondary)},
+                                               {ACCENT, TokenDefinition::reference(secondary, COLOR)},
+                                               {border, TokenDefinition::literal(BLUE, COLOR)}};
+    const EffectiveThemeDefinition result = valid(EffectiveThemeDefinition::composeDeclarations(base, {upper}));
     const std::optional<TokenDefinition> background = result.find(BACKGROUND);
     CHECK(background && !background->storageType() && !background->declaredType() &&
           background->referenceTarget() == secondary);
@@ -203,6 +280,11 @@ void referenceReplacements()
     CHECK(accent && !accent->storageType() && accent->declaredType() == COLOR &&
           accent->referenceTarget() == secondary);
     checkLiteral(result, border, COLOR, BLUE);
+    const ThemePreparationResult prepared = ThemePreparation::prepareDeclarations(base, {upper});
+    CHECK(prepared.succeeded() && prepared.diagnostics().isEmpty());
+    const ThemeSnapshot snapshot = prepared.snapshot().value();
+    CHECK(snapshot.designValue(BACKGROUND).value().asColor() == purple);
+    CHECK(snapshot.designValue(border).value().asColor() == BLUE);
 }
 
 void unknownMaterialReplacesAllFields()
@@ -227,6 +309,7 @@ int main()
     orderedOverridesAndReuse();
     undeclaredOverridesStayNative();
     explicitNumericReplacements();
+    contractChecksOnlyTheReplacedType();
     completeColorReplacements();
     referenceReplacements();
     unknownMaterialReplacesAllFields();

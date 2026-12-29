@@ -1,6 +1,6 @@
 # 首期环境与构建验收
 
-[架构基线](../X76C-StyleCore.md) · [首期三条路径](../roadmap/first-milestone.md#三条首期验收路径) · [构建与平台](../engineering/build-and-platforms.md) · [已有环境探测](experiments.md#工具链探测)
+[架构基线](../X76C-StyleCore.md) · [首期三条路径](../roadmap/first-milestone.md#三条首期验收路径) · [构建与平台](../engineering/build-and-platforms.md) · [已有环境探测](experiments.md#工具链探测) · [路径 A 联合验收](path-a.md)
 
 除单独注明的[源码接入记录](#tokenid-首次源码接入)外，以下是待执行的验收条件。配置预设存在、独立 Qt 工程能绘制按钮或依赖解析预演成功，都不能证明 StyleCore 已通过验收。
 
@@ -670,7 +670,7 @@ cmake --build build/core --config Debug --target X76CThemeMergeTest
 ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Merge$' --output-on-failure
 ```
 
-对照 [DECL-14～18、20～21](scenarios.md#引用与专用合并)、[TYPE-11～12](scenarios.md#类型注册与自定义类型) 和 [PREP-06、09](scenarios.md#主题准备的阶段产物) 的组合部分，核对策略调用记录、独立注册表、连续覆盖的原始字段、拒绝后无部分结果及上层定位。另验成功和失败诊断、重入、异常传播及结果持有。DECL-21 的契约对照、完整值校验与快照随 SPEC-03 联验。
+对照 [DECL-14～18、20～21](scenarios.md#引用与专用合并)、[TYPE-11～12](scenarios.md#类型注册与自定义类型) 和 [PREP-06、09](scenarios.md#主题准备的阶段产物) 的组合部分，核对策略调用记录、独立注册表、连续覆盖的原始字段、拒绝后无部分结果及上层定位。另验成功和失败诊断、重入、异常传播及结果持有。DECL-21 沿用同一层序与注册表对照有无契约的结果：均不调用策略，分别得到原生值与完整值校验失败。见[路径 A 联合验收](path-a.md)。
 
 ## 主题补丁的独立验收
 
@@ -698,7 +698,7 @@ cmake --build build/core --config Debug --target X76CThemeDraftTest
 ctest --test-dir build/core -C Debug -R '^ThemeDefinition[.]Draft$' --output-on-failure
 ```
 
-对照 [PATCH-20～25](scenarios.md#补丁应用与草稿校验)，检查非法颜色在覆盖前被定位、失败无有效定义且不回滚草稿、单项修正后重试及旧结果保留。逐步切换引用、形成循环、移除必需项和显式改型时只核对原始定义与有效主题定义。引用解析、依赖、契约判定和候选快照留待 SPEC-03 联验。
+对照 [PATCH-20～25](scenarios.md#补丁应用与草稿校验)，检查非法颜色在覆盖前被定位、失败无有效定义且不回滚草稿、单项修正后重试及旧结果保留。逐步切换引用时，前两次准备报告旧目标缺失，第三次取得新目标的颜色。形成循环、移除必需项和显式改型后，核对失败诊断、无候选快照和编辑结果保留，见[路径 A 联合验收](path-a.md)。
 
 ## 主题补丁宿主的源码与迁移安装包验收
 
