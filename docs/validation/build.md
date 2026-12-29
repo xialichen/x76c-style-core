@@ -31,7 +31,7 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 1.  在可用的 Qt 开发模块只有 Core 与 Gui 的干净环境中，独立构建并安装核心。分别用 `add_subdirectory()` 和 `find_package(... CONFIG REQUIRED)` 接入，构建并运行路径 A。另用完整安装包重复核心消费检查，确认可选组件没有把 Widgets 变成必需依赖。
 2.  在同样的消费环境中另建最小运行时用例：用有效快照创建 ThemeContext，提交一次配色变化，检查状态版本、通知及查询结果。此用例不改变路径 A 不创建上下文的要求。
-3.  在同样的消费环境中另验[单独生成调色板](scenarios.md#单独生成调色板)（PAL-03）。不创建上下文或 `QApplication`，从就绪快照、明确映射和输入调色板取得完整结果，再用缺少可用颜色的映射验证失败诊断。此处不执行全局写入。
+3.  在同样的消费环境中另验[单独生成调色板](scenarios.md#单独生成调色板)（PAL-03），运行[独立调色板预览宿主](#独立调色板预览宿主)。不创建应用对象、上下文或管理器，从就绪快照、明确映射和输入调色板取得完整结果，再用缺少可用颜色的映射验证失败诊断。此处不执行全局写入。
 4.  检查核心公开头文件、导出目标、编译链接命令和最终产物，确认未引入 Qt Widgets。可在完整 SDK 中禁用 Widgets 包查找做快速检查，但仅使用 `offscreen` 或禁用包查找不能代替缺少 Widgets 开发组件的验收。
 
 ## CMake 接入验收
@@ -759,6 +759,28 @@ cmake --build "$consumer/build" --target ThemePatchHost
 cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
 (cd "$BUILD_DIR" && ctest -C Debug -R '^PaletteMapping\.Preview$' --output-on-failure)
 ```
+
+### 独立调色板预览宿主
+
+[PalettePreviewHost](../../tests/integration/PalettePreviewHost/) 单独验证 PAL-03，不加入路径 A。这个 C++17 工程只链接 `X76C::StyleCore`，不创建应用对象或主题运行时。用同一份就绪快照先核对仅活动组选区背景变紫的完整候选，再加入缺值的非活动组映射，核对无部分候选及 `MissingValue` 的 `tokenId`、`group`、`role`。两次均核对输入未变。
+
+按[无 Widgets 的核心接入验收](#无-widgets-的核心接入验收)分别检查动态和静态构建。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向[迁移后的安装前缀](#tokenid-安装包消费)。源码方式从仓库根目录执行，静态时加 `-DX76C_STYLECORE_BUILD_SHARED=OFF` 并换用新构建目录。安装包方式只复制宿主，使用与安装包匹配的配置；双组件交付后，对完整包重复同一默认消费步骤，不指定组件。
+
+```sh
+cmake -S tests/integration/PalettePreviewHost -B build/preview-source -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/preview-source --config Release --target PalettePreviewHost
+(cd build/preview-source && ctest -C Release -V -R '^PalettePreview\.SourceHost$')
+
+consumer=$(mktemp -d)
+cp -R tests/integration/PalettePreviewHost "$consumer/src"
+cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+    -DPALETTE_PREVIEW_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build "$consumer/build" --config Release --target PalettePreviewHost
+(cd "$consumer/build" && ctest -C Release -V -R '^PalettePreview\.InstalledHost$')
+```
+
+Windows 运行时将 Qt 的 `bin` 加入 `PATH`，消费动态安装包时再加入迁移前缀的 `bin`。
 
 ## 主题上下文的初始状态验收
 

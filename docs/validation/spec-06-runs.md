@@ -15,3 +15,4 @@
 | [#85](https://github.com/xialichen/x76c-style-core/issues/85) 按颜色组和角色合并同源映射，拒绝异源冲突 | 61 | 60 | 通过 | 19 |
 | [#86](https://github.com/xialichen/x76c-style-core/issues/86) 把完整 16 位 sRGB 及透明色带入候选画刷 | 61 | 60 | 通过 | 19 |
 | [#87](https://github.com/xialichen/x76c-style-core/issues/87) 整项替换目标画刷，保留未映射的渐变与纹理 | 61 | 60 | 通过 | 19 |
+| [#88](https://github.com/xialichen/x76c-style-core/issues/88) 在没有 Widgets 开发组件的宿主中独立预览 | 61 | 60 | 通过 | 19 |
