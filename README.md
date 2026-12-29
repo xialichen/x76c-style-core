@@ -526,12 +526,14 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
 ```cpp
 #include <x76c/style/widgets/PaletteSwitch.h>
 
-// forest 是准备成功的快照。沿用单次换色的授权与复核方式。
+// forest 已准备好两个颜色 Token。宿主提供 selectionConditions，
+// 每次调用都复核当前请求和两组 Highlight 的单次授权。
 std::optional<widgets::PaletteApplicationResult> backend;
 const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
     context, ThemeState(forest, EffectiveAppearance::Light),
-    {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight}},
-    conditions, currentConditions,
+    {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight},
+     {X76C_TOKEN_ID("selection.inactive"), QPalette::Inactive, QPalette::Highlight}},
+    selectionConditions(), selectionConditions,
     [&backend](const widgets::PaletteApplicationResult &result) { backend = result; });
 ```
 
@@ -548,7 +550,7 @@ const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
 
 ### 只重试换色
 
-例如，Forest 已提交到版本 6，但两组选区均未满足。若用户仍要这次换色，**重新授权完整映射，只调用 `applyPalette()`**。保留 `attempt`，另读本次结果，不再调用 `switchPalette()`：
+例如，上例中 Forest 已提交到版本 6，但活动组和非活动组的选区均未满足。若用户仍要这次换色，**重新授权完整映射，只调用 `applyPalette()`**。保留 `attempt`，另读本次结果，不再调用 `switchPalette()`：
 
 ```cpp
 // retryConditions 由宿主提供，每次都针对原请求读取当前选择与本次授权。
