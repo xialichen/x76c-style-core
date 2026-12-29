@@ -796,6 +796,7 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 ```
 
 - 核对 GUI 线程、应用实例、请求有效性、应用调色板授权和具体目标；PAL-58、75、76 区分预览、未授权与同色异源冲突。检查三项映射、同源去重及失败诊断，PAL-54 同时要求保留渐变时整组拒绝。另查局部范围、隔离、额外写入要求及连带影响。先用真实设置校验窗口观察点，再核对预检期间没有调色板事件或外观变化。
+- [#92](https://github.com/xialichen/x76c-style-core/issues/92) 复用同一测试入口。核对 `applyPalette` 的线程和应用前提、复核缺失、抛出异常或条件变化时的拒绝，以及原请求固定、最新输入、纯色与相邻 16 位分量。`checkReadback` 在真实设置触发的调色板事件中另行改色，核对已写入但未满足、诊断参数和旧结果保留。
 - 用新目录、同一 Qt 套件分别验证默认配置与显式开启 Widgets。以 Qt 5 为例，同时指定 `-DQT_DEFAULT_MAJOR_VERSION=5 -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Widgets=ON`，默认应可配置且无 Widgets 目标，显式开启应配置失败；Qt 6 对应改为 `6` 和 `Qt6Widgets`。移除禁用项，以下源码宿主默认关闭库测试，仍应使用同一主版本。静态检查另传 `-DX76C_STYLECORE_BUILD_SHARED=OFF`。
 
 ### 独立业务样式宿主
@@ -826,6 +827,7 @@ cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
 两种入口均只链接 `X76C::StyleWidgets`，在 `verifyPreflight` 中检查预检通过和缺少授权的拒绝诊断，核对版本、订阅、业务样式、字体和配色不变。可将下方断点换为 `verifyPreflight` 复核没有临时设置调用；不代替实际写入和控件绘制验收。
 
 - PAL-98、PREP-21、DIFF-41：先核对宿主主动设置样式、字体和调色板的记录，另记业务窗口事件和完整外观。蓝色生效期间，缺失引用的草稿准备失败，紫色用户层准备成功。查询、枚举和比较只得到 `accent` 修改；输入、类型身份、状态、版本、通知及外观不变。检查自定义解析计数和缓存项，宿主另行投递更新、布局请求并确认已接收。这类窗口事件只记录，不用来归因；主题是否主动请求刷新按下方调用栈复核。
+- PAL-28、34、80、88：`verifyApplication` 依次检查显式空映射、未重新授权、单独更改活动组选区背景和重新授权后目标已满足。对照业务样式润色、整份提交参数、实际回读、字体、样式、版本和订阅。Qt 可能润色基础配色或多次润色，不能用润色参数或次数代替提交内容和设置次数。将下方断点换为 `verifyApplication`，仅对 `QApplication::setPalette`、`setStyle`、`setFont` 设函数断点，每次命中检查调用栈后继续；适配层仅在需写分支直接调用一次 `setPalette`。
 - PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。
 
 **复核主动调用**：最终颜色、缓存项和解析计数不能排除临时写入、保存或资源访问。在 Linux x64 上将 `BUSINESS_HOST` 指向上述带符号的可执行文件，保留图形环境。仅在宿主安装完成后的 `verifyNoRequest` 内检查，排除启动及退出清理：
