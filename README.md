@@ -546,6 +546,18 @@ const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
 
 见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
 
+### 只重试换色
+
+例如，Forest 已提交到版本 6，但两组选区均未满足。若用户仍要这次换色，**重新授权完整映射，只调用 `applyPalette()`**。保留 `attempt`，另读本次结果，不再调用 `switchPalette()`：
+
+```cpp
+// retryConditions 由宿主提供，每次都针对原请求读取当前选择与本次授权。
+const widgets::PaletteApplicationResult retry = widgets::applyPalette(
+    forest, attempt.m_preflight.value(), retryConditions(), retryConditions);
+```
+
+宿主先确认仍选用原来源，再在该上下文内核对 `attempt.m_submission->confirmedRevision()`，并核对映射是否仍是原选择。即使同为版本 6，改选来源或映射也应填 `m_invalidation = widgets::PaletteInvalidation::RequestReplaced`。所依据状态已变用 `RequestExpired`，撤销授权用 `AuthorizationRevoked`；不确定时保持 `m_current = false`。用户明确选回原配色时按新请求检查和授权，不重放旧操作。见[重试验收](docs/validation/build.md#widgets-换色预检)。
+
 ## 创建独立主题上下文
 
 在函数内用已就绪的 `ThemeSnapshot snapshot` 和明确的有效外观创建上下文（包含 `<x76c/style/ThemeContext.h>`，下例使用 `x76c::style` 命名空间）：
