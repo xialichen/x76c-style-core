@@ -435,6 +435,8 @@ const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, Eff
 
 准备失败时没有候选快照，不调用 `submit()`，也就没有提交结果。准备、枚举、查询或比较快照都不会改变已生效的状态。若提交时自定义类型的比较器抛出异常，`failure()` 返回 `ThemeSubmissionResult::Failure::InternalError`，原快照、外观和版本一起保留，不发出变更通知。
 
+从开始比较到同步通知全部结束，再次向同一个上下文提交，即使提交的是当前状态，也会得到 `ThemeSubmissionResult::Failure::ReentrantSubmission`，没有确认版本。外层提交继续，内层请求不会自动重试；需要切换时请在外层返回后显式提交。同线程的回调仍可向空闲的其他上下文提交。
+
 每次提交可使用按不同契约、无契约或在另一注册环境中准备的快照。上下文不沿用上次准备的必需项。同一 Token 的自定义类型即使完整类型标识相同，只要类型身份不同就记为 `Modified`，不调用双方比较器，也不转换为旧类型。
 
 要清空所有项，请显式提交合法空快照，原有项全部记为 `Removed`。缺少快照无法构造候选状态，不能用来清空。再次提交等值空快照且外观不变时，不增版、不通知。

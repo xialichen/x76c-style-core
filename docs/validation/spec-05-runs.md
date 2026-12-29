@@ -15,3 +15,4 @@
 | [#68](https://github.com/xialichen/x76c-style-core/issues/68) 仅变更外观时采用完整候选，等值且同外观时保留原状态 | 55 | 54 | 通过 | 18 |
 | [#69](https://github.com/xialichen/x76c-style-core/issues/69) 跨契约和注册环境提交，区分合法清空与没有快照 | 55 | 54 | 通过 | 18 |
 | [#70](https://github.com/xialichen/x76c-style-core/issues/70) 分清准备失败、内部提交失败和成功无变化 | 56 | 55 | 通过 | 18 |
+| [#71](https://github.com/xialichen/x76c-style-core/issues/71) 从比较开始拒绝同一上下文的重入，允许其他上下文提交 | 56 | 55 | 通过 | 18 |

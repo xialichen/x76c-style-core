@@ -2,6 +2,7 @@
 #include <x76c/style/ThemeContext.h>
 
 #include "ChangeSetSamples.h"
+#include "FailingAccent.h"
 #include "ThemeContextSamples.h"
 
 #include <QCoreApplication>
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <initializer_list>
 #include <optional>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -543,6 +545,174 @@ void rejectsRepeatDuringPublication()
     CHECK(repeat.failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
     CHECK(context.submit(context.state()).status() == Status::Unchanged);
 }
+
+struct SubmittingObserver final : QObject
+{
+    void initConnections(ThemeContext &source, ThemeContext &target, const ThemeState &candidate)
+    {
+        CHECK(connect(&source,
+                      &ThemeContext::sig_stateChanged,
+                      this,
+                      [this, &target, candidate]() { submitOnce(target, candidate); }));
+    }
+
+    void submitOnce(ThemeContext &target, const ThemeState &candidate)
+    {
+        if (++m_calls == 1)
+        {
+            m_result = target.submit(candidate);
+        }
+    }
+
+    int m_calls = 0;
+    std::optional<ThemeSubmissionResult> m_result;
+};
+
+void checkRejected(const std::optional<ThemeSubmissionResult> &result)
+{
+    CHECK(result.has_value());
+    CHECK(result.value().status() == Status::Failed);
+    CHECK(result.value().failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
+    CHECK(!result.value().confirmedRevision());
+}
+
+void checkDelivery(const Observer &observer, const ThemeState &expected, quint64 revision)
+{
+    CHECK(!observer.m_records.empty());
+    const Observation &record = observer.m_records.back();
+    CHECK(record.m_revision == revision);
+    checkState(record.m_state, expected);
+    CHECK(record.m_change && record.m_change->previousRevision() == revision - 1);
+    CHECK(record.m_change->currentRevision() == revision);
+    checkState(record.m_change->state(), expected);
+}
+
+void advanceToFive(ThemeContext &context, const ThemeState &odd, const ThemeState &even)
+{
+    for (quint64 step = 1; step <= 5; ++step)
+    {
+        CHECK(context.submit(step % 2 == 1 ? odd : even).confirmedRevision() == step);
+    }
+}
+
+void rejectsDuringPublication(bool repeatCurrent)
+{
+    const ThemeState a(ctx::snapshotA(), EffectiveAppearance::Light);
+    const ThemeState b(ctx::snapshotB(), EffectiveAppearance::Light);
+    const ThemeState c(a.snapshot(), EffectiveAppearance::Dark);
+    ThemeContext context(b);
+    advanceToFive(context, a, b);
+    SubmittingObserver inner;
+    inner.initConnections(context, context, repeatCurrent ? b : c);
+    Observer first;
+    Observer second;
+    first.initConnections(context);
+    second.initConnections(context);
+
+    const ThemeSubmissionResult outer = context.submit(b);
+    CHECK(outer.status() == Status::Changed && outer.confirmedRevision() == 6);
+    CHECK(inner.m_calls == 1);
+    checkRejected(inner.m_result);
+    QCoreApplication::processEvents();
+    CHECK(context.revision() == 6);
+    checkState(context.state(), b);
+    CHECK(first.m_records.size() == 1 && second.m_records.size() == 1);
+    checkDelivery(first, b, 6);
+    checkDelivery(second, b, 6);
+
+    if (!repeatCurrent)
+    {
+        const ThemeSubmissionResult retry = context.submit(c);
+        CHECK(retry.status() == Status::Changed && retry.confirmedRevision() == 7);
+        CHECK(context.revision() == 7);
+        checkState(context.state(), c);
+        CHECK(first.m_records.size() == 2 && second.m_records.size() == 2);
+        checkDelivery(first, c, 7);
+        checkDelivery(second, c, 7);
+        CHECK(inner.m_calls == 2);
+        checkRejected(inner.m_result);
+        CHECK(outer.status() == Status::Changed && outer.confirmedRevision() == 6);
+    }
+}
+
+void rejectsDuringComparison()
+{
+    const ThemeState other(ctx::snapshotA(), EffectiveAppearance::Dark);
+    std::optional<ThemeSubmissionResult> same;
+    std::optional<ThemeSubmissionResult> different;
+    bool armed = false;
+    std::optional<ThemeContext> context;
+    // 只在所属线程触发一次，避免内层请求若误入比较时递归。
+    tests::FailingAccent accent(
+        [owner = std::this_thread::get_id(), &armed, &context, &same, &different, &other]()
+        {
+            if (std::this_thread::get_id() == owner && armed)
+            {
+                armed = false;
+                ThemeContext &target = context.value();
+                same = target.submit(target.state());
+                different = target.submit(other);
+            }
+        });
+    const ThemeState blue(accent.snapshot({0, 0, 255}), EffectiveAppearance::Light);
+    const ThemeState purple(accent.snapshot({128, 0, 128}), EffectiveAppearance::Light);
+    ThemeContext &target = context.emplace(purple);
+    advanceToFive(target, blue, purple);
+    Observer observer;
+    observer.initConnections(target);
+    accent.failNextComparison();
+    armed = true;
+    const ThemeSubmissionResult failed = target.submit(purple);
+    checkRejected(same);
+    checkRejected(different);
+    CHECK(failed.status() == Status::Failed && !failed.confirmedRevision());
+    CHECK(failed.failure() == ThemeSubmissionResult::Failure::InternalError);
+    CHECK(target.revision() == 5 && observer.m_records.empty());
+    checkState(target.state(), blue);
+
+    same.reset();
+    different.reset();
+    armed = true;
+    const ThemeSubmissionResult outer = target.submit(purple);
+    checkRejected(same);
+    checkRejected(different);
+    CHECK(outer.status() == Status::Changed && outer.confirmedRevision() == 6);
+    QCoreApplication::processEvents();
+    CHECK(target.revision() == 6);
+    checkState(target.state(), purple);
+    CHECK(observer.m_records.size() == 1);
+    checkDelivery(observer, purple, 6);
+}
+
+void rejectsOnlyReturnToBusyContext()
+{
+    const ThemeState light(ctx::snapshotA(), EffectiveAppearance::Light);
+    const ThemeState dark(ctx::snapshotB(), EffectiveAppearance::Dark);
+    ThemeContext mainContext(light);
+    ThemeContext preview(dark);
+    SubmittingObserver toPreview;
+    SubmittingObserver toMain;
+    toPreview.initConnections(mainContext, preview, light);
+    toMain.initConnections(preview, mainContext, light);
+    Observer mainObserver;
+    Observer previewObserver;
+    mainObserver.initConnections(mainContext);
+    previewObserver.initConnections(preview);
+
+    const ThemeSubmissionResult outer = mainContext.submit(dark);
+    CHECK(outer.status() == Status::Changed && outer.confirmedRevision() == 1);
+    CHECK(toPreview.m_calls == 1 && toMain.m_calls == 1);
+    CHECK(toPreview.m_result.has_value());
+    const ThemeSubmissionResult nested = toPreview.m_result.value();
+    CHECK(nested.status() == Status::Changed && nested.confirmedRevision() == 1);
+    checkRejected(toMain.m_result);
+    CHECK(mainContext.revision() == 1 && preview.revision() == 1);
+    checkState(mainContext.state(), dark);
+    checkState(preview.state(), light);
+    CHECK(mainObserver.m_records.size() == 1 && previewObserver.m_records.size() == 1);
+    checkDelivery(mainObserver, dark, 1);
+    checkDelivery(previewObserver, light, 1);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -565,6 +735,10 @@ int main(int argc, char **argv)
     doesNotInferAppearanceFromBackground();
     keepsAppearanceTokenIndependent();
     rejectsRepeatDuringPublication();
+    rejectsDuringPublication(false);
+    rejectsDuringPublication(true);
+    rejectsDuringComparison();
+    rejectsOnlyReturnToBusyContext();
     reportsComparisonFailure();
     retainsConfirmedRevisions();
 }

@@ -4,6 +4,7 @@
 #include <x76c/style/ThemePreparation.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace x76c::style::tests
@@ -12,10 +13,14 @@ namespace x76c::style::tests
 class FailingAccent final
 {
 public:
-    FailingAccent()
+    explicit FailingAccent(const std::function<void()> &onCompare = {})
     {
-        const auto equal = [fail = m_fail](const Color &left, const Color &right)
+        const auto equal = [fail = m_fail, onCompare](const Color &left, const Color &right)
         {
+            if (onCompare)
+            {
+                onCompare();
+            }
             if (fail->exchange(false))
             {
                 throw ComparisonFailure{};
