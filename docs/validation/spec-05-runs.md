@@ -28,3 +28,4 @@
 | [#79](https://github.com/xialichen/x76c-style-core/issues/79) 切换上下文或重新订阅时隔离旧队列 | 60 | 59 | 通过 | 18 |
 | [#80](https://github.com/xialichen/x76c-style-core/issues/80) 任一订阅端先销毁时安全失效，不发布终止事件 | 60 | 59 | 通过 | 18 |
 | [#81](https://github.com/xialichen/x76c-style-core/issues/81) 订阅结束后独立保留状态、结果、通知或仅保留变更集 | 60 | 59 | 通过 | 18 |
+| [#82](https://github.com/xialichen/x76c-style-core/issues/82) 在主界面与预览宿主中取消正在交付的慢速订阅 | 60 | 59 | 通过 | 18 |

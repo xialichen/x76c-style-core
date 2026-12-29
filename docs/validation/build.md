@@ -799,6 +799,8 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 
 另验缺少任一回调时在交付前拒绝建立订阅。
 
+SUB-21：在[独立主题运行时宿主](#独立主题运行时宿主)中复跑正在交付时取消的场景。
+
 同一目标还分别验证[单份订阅的取消](scenarios.md#取消销毁与结果独立性)：
 
 -   SUB-17：同一接收方从 `10` 开始两份订阅，取消一份后仅另一份依次收到 `10 → 11`、`11 → 12`。
@@ -842,7 +844,7 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76
 
 ## 独立主题运行时宿主
 
-[#72](https://github.com/xialichen/x76c-style-core/issues/72) 的 [ThemeRuntimeHost](../../tests/integration/ThemeRuntimeHost/) 是独立 C++17 工程，只链接 `X76C::StyleCore`。使用 `QCoreApplication`，不需要 Widgets、显示服务或主题管理器。它与路径 A 的主题检查工具分开运行。
+[#72](https://github.com/xialichen/x76c-style-core/issues/72) 和 [#82](https://github.com/xialichen/x76c-style-core/issues/82) 共用的 [ThemeRuntimeHost](../../tests/integration/ThemeRuntimeHost/) 是独立 C++17 工程，只链接 `X76C::StyleCore`。使用 `QCoreApplication`，不需要 Widgets、显示服务或主题管理器。它与路径 A 的主题检查工具分开运行。
 
 从仓库根目录执行。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向按[安装包消费](#tokenid-安装包消费)迁移后的匹配安装前缀。使用干净目录，源码接入时不要加载已安装的 StyleCore。Windows 动态库运行时将 Qt 的 `bin` 加入 `PATH`，安装包接入时再加入迁移前缀的 `bin`。多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。
 
@@ -862,3 +864,6 @@ cmake --build "$consumer/build" --target ThemeRuntimeHost
 
 -   CTX-04：[准备端](../../tests/integration/ThemeRuntimeHost/main.cpp) 在主线程准备两种强调色，局部注册表退出作用域后只交付快照与 `Light`。[运行端](../../tests/integration/ThemeRuntimeHost/Runtime.cpp) 在工作线程创建、读取、提交并同步接收信号。对照直接比较，确认只有 `color.accent` 修改，自定义类型解析次数不增加。工作线程结束后主线程再交付两份排队通知，仅凭通知核对各次完整状态和差异。
 -   CTX-39：主界面和预览共用蓝色起点 `0`，预览和主界面依次切绿，各自确认 `1`，仅预览切回蓝色确认 `2`。逐次独立核对提交结果、两个上下文的状态、版本及直接通知记录。
+-   SUB-21：另用单个 `accent` 的蓝、绿快照，从蓝色 `Light` 的 `0` 交替提交到 `10`，两份订阅分别完成初始同步。确认慢端已保留绿色 `Light` 的 `10 → 11`，再等值提交，仍确认 `11` 且两端均无新通知。
+    -   仅切换为 `Dark`。慢端进入 `11 → 12` 并启动业务任务后，以信号量交接。上下文所属线程恢复蓝色 `Light`，确认 `13`，取消慢端，返回后才放行回调。分别在等待前后用仍有效的依赖核对通知。
+    -   在接收线程执行排队屏障后，核对慢端完成 `11 → 12` 且从未进入 `12 → 13`，再由消费者放行业务任务并取得结果。复读保留的 `11`，逐份核对快端三次变化的版本、状态、差异和外观标志，确认预览为 `13`，主界面仍为 `0`，均为蓝色 `Light`。CTest 超时仅用于防止死锁挂起。
