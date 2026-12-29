@@ -621,7 +621,7 @@ cmake --build "$consumer/build" --target ThemeSnapshotHost
 - SNAP-39：准备环境释放后，`inspector::verifyLookups(snapshot)` 枚举出唯一标识，用本地默认 `TypeRegistry` 取得预期内置类型。先按尺寸读取，得到类型不匹配，再识别为时长并读到 12 毫秒。
 - SNAP-41：检查方自行选择 `optional.color` 反复查询，只确认缺值，不推断原因。核对可用标识和原时长不变、Qt 消息计数为零。
 - SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
-- DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本和通知见[主题提交与信号验收](#主题提交与信号验收)，应用外观和业务副作用留给路径 B 与 #6 联验。
+- DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本和通知见[主题提交与信号验收](#主题提交与信号验收)，应用外观和业务副作用见[独立业务样式宿主](#独立业务样式宿主)。
 
 **DIFF-41 的资源访问复核**：材质回调计数只说明没有重新解析，不能证明没有文件或资源访问。另在 Linux x64 上把 `SNAPSHOT_HOST` 指向带符号的 Debug 版 `ThemeSnapshotHost`，以宿主 `main` 为起点，排除启动时动态链接器加载库的工作。以下检查不要求向库加入探针：
 
@@ -659,7 +659,7 @@ cmake --build "$consumer/build" --target ThemePreparationHost
 
 - PREP-19：A 保留背景到 `missing.color` 的直接引用和错误，无快照，兼容性未定。仅修正引用得到兼容的 B，两项均为蓝色，无缺失错误。
 - PREP-20：A、B 均报告 `preview.note` 警告。C 改紫并移除额外项后兼容且无诊断。输入释放后重读三次结果，包括 B 快照中的蓝色和原生额外项。
-- PREP-21：每次准备前后核对基础定义、草稿层、契约和类型查找结果。可选的 `panel.material` 不补值，其自定义类型不自动注册。宿主不选择设计系统。运行时见[主题提交与信号验收](#主题提交与信号验收)，应用外观另在[路径 B](../roadmap/first-milestone.md#b--保留应用自己的样式)联验。
+- PREP-21：每次准备前后核对基础定义、草稿层、契约和类型查找结果。可选的 `panel.material` 不补值，其自定义类型不自动注册。宿主不选择设计系统。运行时见[主题提交与信号验收](#主题提交与信号验收)，应用外观另在[独立业务样式宿主](#独立业务样式宿主)联验。
 
 ## 主题层专用合并的独立验收
 
@@ -781,6 +781,35 @@ cmake --build "$consumer/build" --config Release --target PalettePreviewHost
 ```
 
 Windows 运行时将 Qt 的 `bin` 加入 `PATH`，消费动态安装包时再加入迁移前缀的 `bin`。
+
+### 独立业务样式宿主
+
+[#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 是路径 B 的无换色请求对照。宿主自行链接 Qt Widgets 和 `X76C::StyleCore`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
+
+```sh
+cmake -S tests/integration/BusinessStyleHost -B build/business -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/business --config Debug --target BusinessStyleHost
+(cd build/business && ctest -C Debug -V -R '^BusinessStyle\.SourceHost$')
+```
+
+消费核心安装包时，单独复制宿主并换用空构建目录，加 `-DBUSINESS_STYLE_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"`，运行 `BusinessStyle.InstalledHost`。后续接入 Widgets 适配层后须复跑无请求分支；当前检查不代替适配层隔离和控件绘制验收。
+
+- PAL-98、PREP-21、DIFF-41：先核对宿主主动设置样式、字体和调色板的记录，另记业务窗口事件和完整外观。蓝色生效期间，缺失引用的草稿准备失败，紫色用户层准备成功。查询、枚举和比较只得到 `accent` 修改；输入、类型身份、状态、版本、通知及外观不变。检查自定义解析计数和缓存项，定向交付窗口的更新、布局请求，不要求桌面没有其他事件。
+- PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。
+
+**复核主动调用**：最终颜色、缓存项和解析计数不能排除临时写入、保存或资源访问。在 Linux x64 上将 `BUSINESS_HOST` 指向上述带符号的可执行文件，保留图形环境。仅在宿主安装完成后的 `verifyNoRequest` 内检查，排除启动及退出清理：
+
+```sh
+gdb -nx -batch -ex 'set debuginfod enabled off' -ex 'set auto-load python-scripts off' \
+    -ex 'b verifyNoRequest' -ex run \
+    -ex 'catch syscall open openat openat2 read readv pread64 preadv preadv2 creat rename renameat renameat2' \
+    -ex 'condition 2 $_thread == 1' \
+    -ex 'rbreak ^Q\(Resource::\|File::open\|Settings::\(setValue\|sync\)\|PixmapCache::clear\|Widget::\(update\|repaint\)\|Layout::\(invalidate\|activate\)\|GuiApplication::set\|Application::set\)' \
+    -ex finish -ex bt --args "$BUSINESS_HOST"
+```
+
+确认 GUI 线程为 1、系统调用捕获点为 2 且 Qt 入口已绑定。预期直接返回 `main`。若提前停下，以调用栈区分宿主、主题操作和平台事件，不能仅凭调试器退出码判断。Windows 可在同一范围对相应 Qt 入口设函数断点。
 
 ## 主题上下文的初始状态验收
 
