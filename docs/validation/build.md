@@ -853,6 +853,32 @@ gdb -nx -batch -ex 'set debuginfod enabled off' -ex 'set auto-load python-script
 
 确认 GUI 线程为 1、系统调用捕获点为 2 且 Qt 入口（含 `QCoreApplication::postEvent`）已绑定。业务窗口自行投递的两类请求在函数入口之前，不影响区间内的主动投递复核。预期直接返回 `main`。若提前停下，以调用栈区分宿主、主题操作和平台事件，不能仅凭调试器退出码判断。Windows 可在同一范围对相应 Qt 入口设函数断点。
 
+**复核再次授权与缩小映射**：在同一个 Debug 宿主中，从 `verifyFreshAuthorization` 开始记录。以下为 GDB 命令文件内容，保存为 `palette-writes.gdb` 后执行 `gdb -nx -batch -x palette-writes.gdb --args "$BUSINESS_HOST"`。若 Qt 的运行库路径影响 GDB 本身，改用 `env -u LD_LIBRARY_PATH gdb -nx -batch -ex "set environment LD_LIBRARY_PATH $LD_LIBRARY_PATH" -x palette-writes.gdb --args "$BUSINESS_HOST"`。
+
+```gdb
+set debuginfod enabled off
+set auto-load python-scripts off
+break verifyFreshAuthorization
+run
+break x76c::style::ThemeContext::submit
+break QApplication::setPalette
+commands 2 3
+silent
+bt 5
+continue
+end
+continue
+```
+
+确认断点 2、3 已分别绑定提交和调色板设置函数。只统计调用栈包含下表函数的命中，排除 `@plt` 跳板。按直接调用者区分宿主和 `applyPalette`，不把样式润色或 Qt 内部调用计为适配层写入。
+
+| 场景 | 宿主 `submit` | 宿主 `setPalette` | 适配层 `setPalette` |
+| --- | ---: | ---: | ---: |
+| `verifyFreshAuthorization` | 1 | 2 | 2 |
+| `verifyNarrowerMapping`（保留蓝字、改用白字两轮合计） | 2 | 5 | 4 |
+
+前者仅在首次换色前提交；后者每轮仅在两次换色之间提交红字主题。适配层在这两个场景均不提交主题。Windows 在相同函数范围设置对应断点并对照调用栈。
+
 ## 主题上下文的初始状态验收
 
 [ThemeContext.InitialState](../../tests/core/ThemeContextTest.cpp) 对照[就绪快照的接纳边界](scenarios.md#就绪快照的接纳边界)：CTX-01 核对契约快照 A 的三项值、浅色外观及版本零；CTX-02 核对空快照 E、未指定外观及版本零；CTX-03 用编译期构造约束排除缺少快照的输入。另用同一快照同时创建明暗外观不同的上下文。
