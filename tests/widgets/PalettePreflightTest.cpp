@@ -2109,6 +2109,171 @@ void checkPostCommitWrite(QApplication &app, ApplicationStatus expected)
     checkPairResult(host, *result.m_application, expected, host.m_after, unknown);
 }
 
+struct FailedSwitch final
+{
+    explicit FailedSwitch(QApplication &app)
+        : m_host(app), m_forest(m_host.m_snapshot, EffectiveAppearance::Light),
+          m_subscription(m_context.subscribe(
+              m_context,
+              [](ThemeState, quint64 start) { CHECK(start == 5); },
+              [this](ThemeStateChangePtr change)
+              {
+                  CHECK(change->previousRevision() == 5 + m_publications &&
+                        change->currentRevision() == 6 + m_publications);
+                  ++m_publications;
+              })),
+          m_writes(m_host.m_changes.emplace()),
+          m_first(switchPalette(m_context, m_forest, PAIR, allowed(app), [&app]() { return allowed(app); }))
+    {
+        CHECK(m_writes.size() == 2 && m_writes.front() == m_host.m_requested && m_writes.back() == m_host.m_before);
+        checkOriginal();
+    }
+
+    void checkOriginal() const
+    {
+        CHECK(m_first.isPartialSuccess() && m_first.m_submission->status() == SubmissionStatus::Changed);
+        CHECK(m_first.m_submission->confirmedRevision() == 6 && m_publications == 1);
+        checkForest(m_context, m_forest);
+        checkPairResult(m_host, *m_first.m_application, ApplicationStatus::NotSatisfied, m_host.m_before);
+    }
+
+    PaletteConditions authorize(const Mapping &requested = PAIR) const
+    {
+        PaletteConditions conditions;
+        if (m_source && m_selected)
+        {
+            if (m_source != &m_context || m_selected != &requested)
+            {
+                conditions.m_invalidation = PaletteInvalidation::RequestReplaced;
+            }
+            else if (m_context.revision() != m_first.m_submission->confirmedRevision())
+            {
+                conditions.m_invalidation = PaletteInvalidation::RequestExpired;
+            }
+            else
+            {
+                conditions.m_current = true;
+            }
+        }
+        conditions.m_authorization = PaletteAuthorization{
+            &m_host.m_app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+        return conditions;
+    }
+
+    SelectionHost m_host;
+    OceanContext m_origin;
+    ThemeContext &m_context = m_origin.m_context;
+    const ThemeState m_forest;
+    quint64 m_publications = 0;
+    const ThemeSubscription m_subscription;
+    const std::vector<QPalette> &m_writes;
+    const PaletteSwitchResult m_first;
+    const ThemeContext *m_source = &m_context;
+    // 宿主每次选用一个独立、不可变的映射实例，标识该次选择。
+    const Mapping *m_selected = &PAIR;
+};
+
+void checkBackendRetry(QApplication &app, bool failAgain)
+{
+    FailedSwitch attempt(app);
+    SelectionHost &host = attempt.m_host;
+    if (failAgain)
+    {
+        host.m_seen = false;
+        host.m_after.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+    }
+    const PaletteApplicationResult retry =
+        applyPalette(host.m_snapshot, PAIR, attempt.authorize(), [&attempt]() { return attempt.authorize(); });
+    const QPalette &actual = failAgain ? host.m_after : host.m_requested;
+    CHECK(attempt.m_writes.size() == (failAgain ? 4u : 3u) && attempt.m_writes[2] == host.m_requested);
+    CHECK(attempt.m_writes.back() == actual && QApplication::palette() == actual);
+    checkPairResult(host, retry, failAgain ? ApplicationStatus::NotSatisfied : ApplicationStatus::Applied, actual);
+    attempt.checkOriginal();
+}
+
+void checkRetryRefusal(QApplication &app)
+{
+    FailedSwitch attempt(app);
+    const SelectionHost &host = attempt.m_host;
+    const PaletteProbe &probe = dynamic_cast<PaletteProbe &>(*QApplication::style());
+    const int polishes = probe.m_polishes;
+    const auto refuse = [&attempt, &host](const auto &recheck, const DiagnosticId &reason)
+    {
+        const PaletteApplicationResult retry = applyPalette(host.m_snapshot, PAIR, attempt.authorize(), recheck);
+        checkDenied(retry, reason);
+        CHECK(!retry.m_submitted && attempt.m_writes.size() == 2 && QApplication::palette() == host.m_before);
+        attempt.checkOriginal();
+        return retry;
+    };
+    const auto revoke = [&attempt]()
+    {
+        PaletteConditions latest = attempt.authorize();
+        latest.m_authorization.reset();
+        latest.m_invalidation = PaletteInvalidation::AuthorizationRevoked;
+        return latest;
+    };
+    refuse(revoke, WidgetPaletteDiagnostics::authorizationRevoked());
+    const auto narrow = [&attempt]()
+    {
+        PaletteConditions latest = attempt.authorize();
+        latest.m_authorization->m_targets.pop_back();
+        return latest;
+    };
+    const PaletteApplicationResult denied = refuse(narrow, WidgetPaletteDiagnostics::targetNotAuthorized());
+    checkTarget(denied.m_diagnostics.front(), PAIR.back());
+    refuse([]() -> PaletteConditions { throw std::runtime_error("Selection unavailable"); },
+           WidgetPaletteDiagnostics::requestNotCurrent());
+    attempt.m_source = nullptr;
+    refuse(unexpectedRecheck, WidgetPaletteDiagnostics::requestNotCurrent());
+    OceanContext other(6);
+    CHECK(other.m_context.revision() == attempt.m_context.revision());
+    attempt.m_source = &other.m_context;
+    refuse(unexpectedRecheck, WidgetPaletteDiagnostics::requestReplaced());
+    CHECK(probe.m_polishes == polishes);
+}
+
+void checkReselectedPalette(QApplication &app)
+{
+    FailedSwitch attempt(app);
+    const SelectionHost &host = attempt.m_host;
+    const Mapping activeOnly{PAIR.front()};
+    const auto replaceMapping = [&attempt, &activeOnly]()
+    {
+        attempt.m_selected = &activeOnly;
+        return attempt.authorize();
+    };
+    checkDenied(applyPalette(host.m_snapshot, PAIR, attempt.authorize(), replaceMapping),
+                WidgetPaletteDiagnostics::requestReplaced());
+    CHECK(attempt.m_writes.size() == 2 && QApplication::palette() == host.m_before);
+    attempt.checkOriginal();
+
+    // 用户重新选择两组相同的映射，也不恢复旧请求的资格。
+    const Mapping selectedAgain{PAIR.front(), PAIR.back()};
+    attempt.m_selected = &selectedAgain;
+    checkDenied(applyPalette(host.m_snapshot, PAIR, attempt.authorize(), unexpectedRecheck),
+                WidgetPaletteDiagnostics::requestReplaced());
+    CHECK(attempt.m_writes.size() == 2);
+    const auto confirm = [&attempt, &selectedAgain]() { return attempt.authorize(selectedAgain); };
+    const PaletteApplicationResult fresh = applyPalette(host.m_snapshot, selectedAgain, confirm(), confirm);
+    CHECK(attempt.m_writes.size() == 3 && attempt.m_writes.back() == host.m_requested);
+    checkPairResult(host, fresh, ApplicationStatus::Applied, host.m_requested);
+    attempt.checkOriginal();
+}
+
+void checkExpiredRetry(QApplication &app)
+{
+    FailedSwitch attempt(app);
+    const SelectionHost &host = attempt.m_host;
+    CHECK(attempt.m_context.submit(attempt.m_origin.m_ocean).confirmedRevision() == 7);
+    const PaletteApplicationResult retry = applyPalette(host.m_snapshot, PAIR, attempt.authorize(), unexpectedRecheck);
+    checkDenied(retry, WidgetPaletteDiagnostics::requestExpired());
+    CHECK(attempt.m_writes.size() == 2 && QApplication::palette() == host.m_before);
+    CHECK(attempt.m_context.revision() == 7 && attempt.m_publications == 2);
+    CHECK(ThemeChangeSet::compare(attempt.m_context.state().snapshot(), attempt.m_origin.m_ocean.snapshot()).isEmpty());
+    CHECK(attempt.m_first.m_submission->confirmedRevision() == 6 && attempt.m_first.isPartialSuccess());
+    checkPairResult(host, *attempt.m_first.m_application, ApplicationStatus::NotSatisfied, host.m_before);
+}
+
 void checkUnchangedIsolationFailure(QApplication &app)
 {
     SelectionHost host(app);
@@ -2510,6 +2675,11 @@ int main(int argc, char **argv)
     checkPostCommitWrite(app, ApplicationStatus::NotSatisfied);
     checkPostCommitWrite(app, ApplicationStatus::PartiallyApplied);
     checkPostCommitWrite(app, ApplicationStatus::Unconfirmed);
+    checkBackendRetry(app, false);
+    checkBackendRetry(app, true);
+    checkRetryRefusal(app);
+    checkExpiredRetry(app);
+    checkReselectedPalette(app);
     checkFailedWrite(app);
     checkPartialWrite(app);
     checkLimitedReadback(app);
