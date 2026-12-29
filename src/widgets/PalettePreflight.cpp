@@ -253,6 +253,42 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     return QStringLiteral("ReadbackCheckFailed");
 }
 
+// QImage 纹理可能借用宿主的可写内存。只冻结报告，不用重建的画刷覆盖应用中的资源。
+QPalette paletteRecord(const QPalette &source)
+{
+    QPalette record = source;
+    for (int group = QPalette::Active; group < QPalette::NColorGroups; ++group)
+    {
+        const auto colorGroup = static_cast<QPalette::ColorGroup>(group);
+        for (int role = QPalette::WindowText; role < QPalette::NColorRoles; ++role)
+        {
+            const auto colorRole = static_cast<QPalette::ColorRole>(role);
+            const QBrush &brush = source.brush(colorGroup, colorRole);
+            if (brush.style() != Qt::TexturePattern)
+            {
+                continue;
+            }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+            // 防止 Qt 5 在复制文字纹理时隐式派生占位文字画刷。
+            if (colorRole == QPalette::Text || colorRole == QPalette::WindowText || colorRole == QPalette::ButtonText)
+            {
+                record.setBrush(
+                    colorGroup, QPalette::PlaceholderText, source.brush(colorGroup, QPalette::PlaceholderText));
+            }
+#endif
+            QBrush copy = brush;
+            copy.setTextureImage(brush.textureImage().copy());
+            record.setBrush(colorGroup, colorRole, copy);
+        }
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    record.resolve(source.resolve());
+#else
+    record.setResolveMask(source.resolveMask());
+#endif
+    return record;
+}
+
 bool sameBrush(const QBrush &left, const QBrush &right)
 {
     if (left == right)
@@ -646,10 +682,11 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         return result;
     }
-    result.m_submitted = candidate.value();
+    const QPalette before = paletteRecord(input);
+    result.m_submitted = paletteRecord(candidate.value());
     const QFont font = QApplication::font();
-    QApplication::setPalette(*result.m_submitted);
-    const QPalette actual = QApplication::palette();
+    QApplication::setPalette(candidate.value());
+    const QPalette actual = paletteRecord(QApplication::palette());
     const QFont currentFont = QApplication::font();
     bool satisfied = false;
     bool unmet = false;
@@ -689,7 +726,7 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         result.m_status = Status::PartiallyApplied;
     }
-    checkImpacts(result, *latest, targets, input, actual, font != currentFont);
+    checkImpacts(result, *latest, targets, before, actual, font != currentFont);
     return result;
 }
 } // namespace x76c::style::widgets

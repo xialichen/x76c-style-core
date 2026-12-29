@@ -11,6 +11,8 @@
 
 #include "../core/PaletteMappingSamples.h"
 
+#include "../integration/BusinessStyleHost/PaletteChecks.h"
+
 #include <QApplication>
 #include <QBrush>
 #include <QChar>
@@ -24,6 +26,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QPalette>
+#include <QRgb>
 #include <QRgba64>
 #include <QStyle>
 #include <QTransform>
@@ -53,6 +56,7 @@
 namespace
 {
 using namespace x76c::style;
+using x76c::style::tests::matchesSubmission;
 using namespace x76c::style::widgets;
 using namespace x76c::style::tests::samples;
 
@@ -503,7 +507,7 @@ void checkAuthorizationChanges(QApplication &app, const Observer &observer)
     const PaletteApplicationResult result = applyPalette(selectionSnapshot(), {pair.front()}, activeOnly(), allGroups);
     CHECK(expanded);
     CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
-    CHECK(result.m_submitted == expected && QApplication::palette() == expected);
+    CHECK(matchesSubmission(result.m_submitted, expected) && QApplication::palette() == expected);
     CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
     const PaletteMappingEntry &entry = result.m_targets.front().m_mapping;
     CHECK(entry.m_source == ACCENT && entry.m_group == QPalette::Active && entry.m_role == QPalette::Highlight);
@@ -596,7 +600,7 @@ void checkExactHighlight(QApplication &app, const QPalette &input, const ThemeSn
         CHECK((probe.m_polishes > polishes) == result.wrotePalette());
         if (result.wrotePalette())
         {
-            CHECK(*result.m_submitted == expected);
+            CHECK(matchesSubmission(result.m_submitted, expected));
             checkBrush(result.m_submitted->brush(QPalette::Active, QPalette::Highlight));
         }
         CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
@@ -758,6 +762,11 @@ struct SelectionHost final : QObject
         if (!m_seen && event->type() == QEvent::ApplicationPaletteChange && QApplication::palette() == m_requested)
         {
             m_seen = true;
+            if (m_bodyPixel)
+            {
+                *m_bodyPixel = qRgb(255, 0, 0);
+                return QObject::eventFilter(watched, event);
+            }
             QApplication::setPalette(m_after);
             if (m_deferInactive)
             {
@@ -765,6 +774,14 @@ struct SelectionHost final : QObject
             }
         }
         return QObject::eventFilter(watched, event);
+    }
+
+    void prepareBody(const QBrush &brush)
+    {
+        m_before.setBrush(BODY.m_group, BODY.m_role, brush);
+        m_requested.setBrush(BODY.m_group, BODY.m_role, brush);
+        m_after = m_requested;
+        QApplication::setPalette(m_before);
     }
 
     void adjustBodyAfterWrite()
@@ -791,6 +808,7 @@ struct SelectionHost final : QObject
     QPalette m_before = lightPalette();
     QPalette m_requested;
     QPalette m_after;
+    QRgb *m_bodyPixel = nullptr;
     bool m_seen = false;
     bool m_deferInactive = false;
     bool m_pending = false;
@@ -808,7 +826,7 @@ void checkPairResult(const SelectionHost &host,
                      const QPalette &actual,
                      std::optional<ReadbackError> unknown = std::nullopt)
 {
-    CHECK(host.m_seen && result.wrotePalette() && result.m_submitted == host.m_requested);
+    CHECK(host.m_seen && result.wrotePalette() && matchesSubmission(result.m_submitted, host.m_requested));
     CHECK(result.m_status == status && result.m_targets.size() == PAIR.size());
     for (const PaletteMappingEntry &entry : PAIR)
     {
@@ -1010,7 +1028,7 @@ PaletteApplicationResult applyHostChange(QApplication &app, const PaletteConditi
     host.adjustBodyAfterWrite();
     const PaletteApplicationResult result =
         applyPalette(host.m_snapshot, PAIR, allowed(app), [&conditions]() { return conditions; });
-    CHECK(host.m_seen && result.m_submitted == host.m_requested && result.m_impacts.size() == 1);
+    CHECK(host.m_seen && matchesSubmission(result.m_submitted, host.m_requested) && result.m_impacts.size() == 1);
     CHECK(result.m_targets.size() == 2 && result.m_targets[0].satisfied() && result.m_targets[1].satisfied());
     const PaletteImpact &impact = result.m_impacts.front();
     CHECK(impact.m_target.m_group == BODY.m_group && impact.m_target.m_role == BODY.m_role);
@@ -1097,7 +1115,7 @@ void checkBodyIsolation(QApplication &app)
     PaletteConditions initial = allowed(app);
     initial.m_preserveBrushes = {BODY};
     initial.m_canPreserveBrushes = {BODY};
-    CHECK(preflightPalette(selectionSnapshot(), PAIR, initial).hasValue());
+    CHECK(preflightPalette(selectionSnapshot(), {SELECTION.front()}, initial).hasValue());
     PaletteConditions latest = allowed(app);
     latest.m_canPreserveBrushes = {BODY};
     const PaletteApplicationResult result = applyBodyStyle(initial, latest);
@@ -1114,16 +1132,13 @@ void checkGradientIsolation(QApplication &app)
 {
     SelectionHost host(app);
     const QBrush gradient = blueGradient();
-    host.m_before.setBrush(BODY.m_group, BODY.m_role, gradient);
-    host.m_requested.setBrush(BODY.m_group, BODY.m_role, gradient);
-    host.m_after = host.m_requested;
+    host.prepareBody(gradient);
     host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::blue);
-    QApplication::setPalette(host.m_before);
     PaletteConditions initial = allowed(app);
     initial.m_preserveGradients = {BODY};
     const PaletteApplicationResult result =
         applyPalette(host.m_snapshot, PAIR, initial, [&app]() { return allowed(app); });
-    CHECK(host.m_seen && result.m_submitted == host.m_requested);
+    CHECK(host.m_seen && matchesSubmission(result.m_submitted, host.m_requested));
     CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_impacts.size() == 1);
     const Diagnostic &report = findImpactDiagnostic(
         result, WidgetPaletteDiagnostics::brushIsolationViolated(), QStringLiteral("BrushIsolationViolated"));
@@ -1134,21 +1149,40 @@ void checkGradientIsolation(QApplication &app)
 void checkTextureIsolation(QApplication &app, const QBrush &original, const QBrush &replacement, bool changed)
 {
     SelectionHost host(app);
-    host.m_before.setBrush(BODY.m_group, BODY.m_role, original);
-    host.m_requested.setBrush(BODY.m_group, BODY.m_role, original);
-    host.m_after = host.m_requested;
+    host.prepareBody(original);
     host.m_after.setBrush(BODY.m_group, BODY.m_role, replacement);
-    QApplication::setPalette(host.m_before);
     PaletteConditions conditions = allowed(app);
     conditions.m_preserveBrushes = {BODY};
     conditions.m_canPreserveBrushes = {BODY};
     const PaletteApplicationResult result =
         applyPalette(host.m_snapshot, PAIR, conditions, [&conditions]() { return conditions; });
-    CHECK(host.m_seen && result.m_submitted == host.m_requested);
+    CHECK(host.m_seen && matchesSubmission(result.m_submitted, host.m_requested));
     const QBrush actual = QApplication::palette().brush(BODY.m_group, BODY.m_role);
     CHECK(actual.textureImage() == replacement.textureImage() && actual.transform() == replacement.transform());
     CHECK(result.m_status == (changed ? ApplicationStatus::ConstraintViolated : ApplicationStatus::Applied));
     CHECK(result.m_impacts.size() == (changed ? 1U : 0U));
+}
+
+void checkExternalPixels(QApplication &app)
+{
+    QRgb pixel = qRgb(0, 0, 255);
+    const QImage external(reinterpret_cast<uchar *>(&pixel), 1, 1, QImage::Format_RGB32);
+    SelectionHost host(app);
+    host.prepareBody(QBrush(external));
+    host.m_bodyPixel = &pixel;
+    PaletteConditions conditions = allowed(app);
+    conditions.m_preserveBrushes = {BODY};
+    conditions.m_canPreserveBrushes = {BODY};
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, conditions, [&conditions]() { return conditions; });
+    CHECK(host.m_seen &&
+          QApplication::palette().brush(BODY.m_group, BODY.m_role).textureImage().pixel(0, 0) == qRgb(255, 0, 0));
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_impacts.size() == 1);
+    pixel = qRgb(0, 255, 0);
+    CHECK(result.m_submitted->brush(BODY.m_group, BODY.m_role).textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+    CHECK(result.m_impacts.front().m_before.textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+    CHECK(result.m_impacts.front().m_after.textureImage().pixel(0, 0) == qRgb(255, 0, 0));
+    QApplication::setPalette(lightPalette());
 }
 
 void checkTextureChanges(QApplication &app)
@@ -1191,7 +1225,8 @@ void checkUnauthorizedBrush(QApplication &app, bool adjustedByStyle)
         return evidence;
     };
     const PaletteApplicationResult result = applyPalette(host.m_snapshot, PAIR, latest, [&latest]() { return latest; });
-    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_submitted == host.m_requested);
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated &&
+          matchesSubmission(result.m_submitted, host.m_requested));
     CHECK(result.m_targets.size() == 2 && result.m_targets.front().satisfied() && result.m_targets.back().satisfied());
     CHECK(result.m_impacts.size() == 1 && result.m_impacts.front().m_unauthorizedWrite);
     CHECK(result.m_impacts.front().m_origin ==
@@ -1306,7 +1341,7 @@ void checkApplied(QApplication &app,
     const PaletteApplicationResult result =
         applyPalette(snapshot, mapping, allowSelection(app), [&app]() { return allowSelection(app); });
     CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
-    CHECK(result.m_submitted == expected && QApplication::palette() == expected);
+    CHECK(matchesSubmission(result.m_submitted, expected) && QApplication::palette() == expected);
     CHECK(result.m_targets.size() == count);
     for (const PaletteMappingEntry &entry : mapping)
     {
@@ -1568,6 +1603,7 @@ int main(int argc, char **argv)
     checkEvidenceFailure(app);
     checkBodyIsolation(app);
     checkGradientIsolation(app);
+    checkExternalPixels(app);
     checkTextureChanges(app);
     checkUnauthorizedBrush(app, false);
     checkUnauthorizedBrush(app, true);

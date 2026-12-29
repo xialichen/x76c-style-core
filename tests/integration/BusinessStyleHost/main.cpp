@@ -12,6 +12,8 @@
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
+#include "PaletteChecks.h"
+
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
@@ -50,6 +52,7 @@
 namespace
 {
 using namespace x76c::style;
+using x76c::style::tests::matchesSubmission;
 
 struct BusinessStyle final : QCommonStyle
 {
@@ -415,7 +418,7 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
     {
         CHECK(window.m_appearanceEvents[index] == QEvent::ApplicationPaletteChange);
     }
-    CHECK(applied.m_submitted == expected);
+    CHECK(matchesSubmission(applied.m_submitted, expected));
     CHECK(QApplication::palette() == expected);
     CHECK(context.revision() == 0);
     subscriber.checkInitialOnly();
@@ -470,7 +473,7 @@ void checkPair(QApplication &app,
     }
     if (status == PaletteApplicationResult::Status::Applied)
     {
-        CHECK(result.wrotePalette() && result.m_submitted == expected && style.m_polishes > polishes);
+        CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, expected) && style.m_polishes > polishes);
     }
     else
     {
@@ -526,7 +529,7 @@ widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,
     const std::size_t events = window.m_appearanceEvents.size();
     const PaletteApplicationResult result = applyPalette(snapshot, mapping, authorize(), authorize);
     CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
-    CHECK(result.m_submitted == output && result.m_targets.size() == 1);
+    CHECK(matchesSubmission(result.m_submitted, output) && result.m_targets.size() == 1);
     const PaletteObservation &item = result.m_targets.front();
     CHECK(item.m_mapping.m_source == ACCENT && item.m_mapping.m_group == QPalette::Active &&
           item.m_mapping.m_role == QPalette::Highlight);
@@ -639,7 +642,7 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
     checkPreviewOnly();
     const PaletteApplicationResult first = applyAfterHostChange(app, window, mapping, dark, purple, expected);
     checkTheme();
-    CHECK(preview == previewExpected && preview != *first.m_submitted);
+    CHECK(preview == previewExpected && !matchesSubmission(first.m_submitted, preview));
 
     // PAL-55：宿主只换按钮纹理，重新授权时将选区从紫色换回蓝色。
     QImage tile(2, 1, QImage::Format_RGB32);
@@ -662,7 +665,7 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
         CHECK(button.transform() == replacement.transform());
     }
     checkTheme();
-    CHECK(first.m_submitted == expected && first.m_targets.front().m_actual == target);
+    CHECK(matchesSubmission(first.m_submitted, expected) && first.m_targets.front().m_actual == target);
     CHECK(preview == previewExpected && dark == original);
 }
 
@@ -758,7 +761,7 @@ void verifyRequestChoice(QApplication &app, BusinessWindow &window)
     };
     checkRejected(applyOriginal(choosePreview), WidgetPaletteDiagnostics::requestReplaced());
     CHECK(winner && winner->m_status == PaletteApplicationResult::Status::Applied && winner->wrotePalette());
-    CHECK(winner->m_submitted == before.m_palette && QApplication::palette() == before.m_palette);
+    CHECK(matchesSubmission(winner->m_submitted, before.m_palette) && QApplication::palette() == before.m_palette);
     CHECK(main.revision() == 1 && ThemeChangeSet::compare(main.state().snapshot(), purple).isEmpty());
     CHECK(preview.revision() == 0 && ThemeChangeSet::compare(preview.state().snapshot(), blue).isEmpty());
     subscriber.checkPublished(purple);
@@ -818,7 +821,8 @@ void verifyLateAppearance(QApplication &app, BusinessWindow &window)
     QPalette expected = latest;
     const QBrush target(QColor(128, 0, 128));
     expected.setBrush(QPalette::Active, QPalette::Highlight, target);
-    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.m_submitted == expected);
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied &&
+          matchesSubmission(result.m_submitted, expected));
     CHECK(result.m_targets.size() == 1 && result.m_targets.front().m_actual == target);
     CHECK(QApplication::palette() == expected);
     const QBrush actual = QApplication::palette().brush(QPalette::Active, QPalette::Button);
@@ -853,7 +857,8 @@ void verifyLateAppearance(QApplication &app, BusinessWindow &window)
         CHECK(applied.m_targets.size() == 1 && applied.m_targets.front().m_actual == target);
         if (needsWrite)
         {
-            CHECK(applied.m_status == PaletteApplicationResult::Status::Applied && applied.m_submitted == finalPalette);
+            CHECK(applied.m_status == PaletteApplicationResult::Status::Applied &&
+                  matchesSubmission(applied.m_submitted, finalPalette));
         }
         else
         {
@@ -898,7 +903,8 @@ void verifyFreshAuthorization(QApplication &app, BusinessWindow &window)
     QPalette expected = QApplication::palette();
     expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
     const PaletteApplicationResult first = applyPalette(context.state().snapshot(), mapping, authorize(), authorize);
-    CHECK(first.m_status == PaletteApplicationResult::Status::Applied && first.m_submitted == expected);
+    CHECK(first.m_status == PaletteApplicationResult::Status::Applied &&
+          matchesSubmission(first.m_submitted, expected));
     CHECK(QApplication::palette() == expected);
 
     expected.setColor(QPalette::Active, QPalette::Text, Qt::white);
@@ -913,7 +919,7 @@ void verifyFreshAuthorization(QApplication &app, BusinessWindow &window)
     subscriber.checkPublished(purple);
 
     const PaletteApplicationResult next = applyPalette(context.state().snapshot(), mapping, authorize(), authorize);
-    CHECK(next.m_status == PaletteApplicationResult::Status::Applied && next.m_submitted == expected);
+    CHECK(next.m_status == PaletteApplicationResult::Status::Applied && matchesSubmission(next.m_submitted, expected));
     CHECK(next.m_targets.size() == 1 &&
           next.m_targets.front().m_actual == expected.brush(QPalette::Active, QPalette::Highlight));
     CHECK(QApplication::palette() == expected);
@@ -963,7 +969,7 @@ void verifyNarrowerMapping(QApplication &app, BusinessWindow &window)
         expected.setColor(QPalette::Active, QPalette::Text, Qt::blue);
         expected.setBrush(QPalette::Active, QPalette::PlaceholderText, placeholder);
         CHECK(first.m_status == PaletteApplicationResult::Status::Applied && first.m_targets.size() == 2);
-        CHECK(first.m_submitted == expected && QApplication::palette() == expected);
+        CHECK(matchesSubmission(first.m_submitted, expected) && QApplication::palette() == expected);
         subscriber.checkInitialOnly();
 
         const BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
@@ -983,7 +989,8 @@ void verifyNarrowerMapping(QApplication &app, BusinessWindow &window)
         const PaletteApplicationResult next =
             applyPalette(context.state().snapshot(), {highlight}, onlyHighlight(), onlyHighlight);
         expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
-        CHECK(next.m_status == PaletteApplicationResult::Status::Applied && next.m_submitted == expected);
+        CHECK(next.m_status == PaletteApplicationResult::Status::Applied &&
+              matchesSubmission(next.m_submitted, expected));
         CHECK(next.m_targets.size() == 1 && next.m_targets.front().m_mapping.m_role == QPalette::Highlight);
         CHECK(QApplication::palette() == expected);
         CHECK(context.revision() == 1 && ThemeChangeSet::compare(context.state().snapshot(), redText).isEmpty());
