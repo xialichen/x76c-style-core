@@ -1,0 +1,111 @@
+#ifndef X76C_TESTS_PALETTEMAPPINGSAMPLES_H
+#define X76C_TESTS_PALETTEMAPPINGSAMPLES_H
+
+#include "ChangeSetSamples.h"
+
+#include <x76c/style/PaletteMapping.h>
+
+#include <QColor>
+
+#include <vector>
+
+namespace x76c::style::tests::samples
+{
+inline QPalette lightPalette()
+{
+    QPalette input;
+    input.setColor(QPalette::Active, QPalette::WindowText, Qt::black);
+    input.setColor(QPalette::Active, QPalette::Window, Qt::white);
+    input.setColor(QPalette::Active, QPalette::Highlight, Qt::blue);
+    input.setColor(QPalette::Inactive, QPalette::Highlight, Qt::gray);
+    input.setColor(QPalette::Disabled, QPalette::Highlight, Qt::darkGray);
+    input.setColor(QPalette::Active, QPalette::HighlightedText, Qt::yellow);
+    return input;
+}
+
+inline const TokenId INACTIVE_SELECTION = X76C_TOKEN_ID("selection.inactive");
+inline const TokenId DISABLED_SELECTION = X76C_TOKEN_ID("selection.disabled");
+
+inline TokenDefinition selectionColor(const QString &color)
+{
+    return TokenDefinition::literal(color, builtIn(QStringLiteral("Color")));
+}
+
+inline ThemeSnapshot selectionSnapshot(const TokenDefinition &inactive = selectionColor(QStringLiteral("#00ff00")))
+{
+    return ThemePreparation::prepareDeclarations({{ACCENT, selectionColor(QStringLiteral("#800080"))},
+                                                  {INACTIVE_SELECTION, inactive},
+                                                  {DISABLED_SELECTION, selectionColor(QStringLiteral("#ff0000"))}})
+        .snapshot()
+        .value();
+}
+
+struct HighlightCase
+{
+    std::vector<PaletteMappingEntry> m_mapping;
+    QColor m_active;
+    QColor m_inactive;
+    QColor m_disabled;
+};
+
+inline std::vector<HighlightCase> highlightCases()
+{
+    const PaletteMappingEntry active(ACCENT, QPalette::Active, QPalette::Highlight);
+    const PaletteMappingEntry inactive(ACCENT, QPalette::Inactive, QPalette::Highlight);
+    const PaletteMappingEntry disabled(ACCENT, QPalette::Disabled, QPalette::Highlight);
+    const QColor purple(128, 0, 128);
+    return {{{active}, purple, Qt::gray, Qt::darkGray},
+            {{active, inactive}, purple, purple, Qt::darkGray},
+            {{active, inactive, disabled}, purple, purple, purple},
+            {{active,
+              {INACTIVE_SELECTION, QPalette::Inactive, QPalette::Highlight},
+              {DISABLED_SELECTION, QPalette::Disabled, QPalette::Highlight}},
+             purple,
+             Qt::green,
+             Qt::red},
+            {{active, active}, purple, Qt::gray, Qt::darkGray},
+            {{active, inactive, inactive, disabled}, purple, purple, purple},
+            {{inactive, disabled, active, inactive}, purple, purple, purple},
+            {{active, inactive, disabled, active}, purple, purple, purple}};
+}
+
+struct HighlightConflict
+{
+    ThemeSnapshot m_snapshot;
+    std::vector<PaletteMappingEntry> m_mapping;
+    PaletteMappingEntry m_first;
+    TokenId m_other;
+};
+
+inline std::vector<HighlightConflict> highlightConflicts()
+{
+    const PaletteMappingEntry active(ACCENT, QPalette::Active, QPalette::Highlight);
+    const PaletteMappingEntry inactive(ACCENT, QPalette::Inactive, QPalette::Highlight);
+    const PaletteMappingEntry alternate(INACTIVE_SELECTION, QPalette::Inactive, QPalette::Highlight);
+    const PaletteMappingEntry disabled(INACTIVE_SELECTION, QPalette::Disabled, QPalette::Highlight);
+    const PaletteMappingEntry upper(X76C_TOKEN_ID("Accent"), QPalette::Active, QPalette::Highlight);
+    const TokenDefinition purple = selectionColor(QStringLiteral("#800080"));
+    const TokenId alias = X76C_TOKEN_ID("selection.alias");
+    const ThemeSnapshot indirect =
+        ThemePreparation::prepareDeclarations({{ACCENT, purple},
+                                               {alias, TokenDefinition::reference(ACCENT)},
+                                               {INACTIVE_SELECTION, TokenDefinition::reference(alias)}})
+            .snapshot()
+            .value();
+    const ThemeSnapshot caseSensitive =
+        ThemePreparation::prepareDeclarations({{ACCENT, purple}, {upper.m_source, purple}}).snapshot().value();
+    const ThemeSnapshot distinct = selectionSnapshot();
+    const PaletteMappingEntry third(DISABLED_SELECTION, QPalette::Inactive, QPalette::Highlight);
+    return {
+        {distinct, {inactive, alternate}, inactive, INACTIVE_SELECTION},
+        {selectionSnapshot(purple), {inactive, alternate}, inactive, INACTIVE_SELECTION},
+        {selectionSnapshot(TokenDefinition::reference(ACCENT)), {inactive, alternate}, inactive, INACTIVE_SELECTION},
+        {indirect, {inactive, alternate}, inactive, INACTIVE_SELECTION},
+        {caseSensitive, {active, upper}, upper, ACCENT},
+        {distinct, {active, inactive, alternate, disabled}, inactive, INACTIVE_SELECTION},
+        {distinct, {alternate, disabled, active, inactive}, inactive, INACTIVE_SELECTION},
+        {distinct, {inactive, third, alternate}, inactive, DISABLED_SELECTION},
+        {distinct, {alternate, third, inactive}, inactive, DISABLED_SELECTION}};
+}
+} // namespace x76c::style::tests::samples
+#endif // X76C_TESTS_PALETTEMAPPINGSAMPLES_H

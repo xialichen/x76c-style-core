@@ -749,6 +749,8 @@ cmake --build "$consumer/build" --target ThemePatchHost
 
 同一入口验证 PAL-12、13 和[空映射与目标完整性](scenarios.md#空映射与目标完整性)的 PAL-26、27、29～33。交换问题项与合法项的顺序，检查整组拒绝和修正后的紫底白字；另核对异源冲突、非具体目标的诊断和两种快照配空映射的完整候选。构建时检查快照与映射不可省略，单项必须给出一个组和一个角色，不能传空组集合。
 
+同一入口覆盖[单次换色的映射范围](scenarios.md#单次换色的映射范围)和 [PAL-16～25](scenarios.md#映射重叠与来源冲突) 的候选生成部分。[共享样例](../../tests/core/PaletteMappingSamples.h)提供三组不同的初始选区色、映射、预期颜色及冲突定位，供后续实际应用对照。交换重叠范围顺序，核对完整候选或冲突双方；另验重复来源缺值、类型不符，以及缺值不掩盖异源冲突。
+
 ```sh
 cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
 (cd "$BUILD_DIR" && ctest -C Debug -R '^PaletteMapping\.Preview$' --output-on-failure)
