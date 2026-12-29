@@ -451,6 +451,25 @@ const Result<QPalette> allGroups = generatePalette(snapshot, highlights, input);
 
 失败时将 `preview.failureReason()->id()` 与 `PaletteDiagnostics::missingValue()`、`typeMismatch()`、`invalidTarget()` 或 `sourceConflict()` 比较。按[公开参数约定](src/core/include/x76c/style/PaletteMapping.h)读取 `tokenId`、`group`、`role` 定位映射，异源冲突另含 `otherTokenId`。原生值即使是可解析的颜色文本也不满足内置 `Color` 要求。见[调色板预览验收](docs/validation/build.md#调色板预览验收)。
 
+## 预检应用换色请求
+
+源码接入时，在 `add_subdirectory()` 之前设置 `set(X76C_STYLECORE_BUILD_WIDGETS ON)`，宿主只需链接 `X76C::StyleWidgets`。默认仍只构建核心，安装包暂不提供 Widgets 组件。
+
+仅预览时用 `generatePalette()`。没有换色请求时，无须调用适配层。明确请求换色时，在 GUI 线程上独立核对本次授权。下例中 `app` 是当前 `QApplication`，应用已确认请求有效，并仅授权活动组选区背景：
+
+```cpp
+#include <x76c/style/widgets/PalettePreflight.h>
+
+using namespace x76c::style;
+widgets::PaletteConditions conditions;
+conditions.m_current = true;
+conditions.m_authorization = widgets::PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+const Result<std::vector<PaletteMappingEntry>> check = widgets::preflightPalette(
+    snapshot, {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight}}, conditions);
+```
+
+成功只交付去重后的映射，`diagnostics()` 提示全局设置可能的影响。失败通过 `failureReason()` 定位[拒绝原因和参数](src/widgets/include/x76c/style/widgets/PalettePreflight.h)。两者均不写外观、不提交主题；通过不代表已执行，不能把预检结果当作以后的授权。见[源码验收](docs/validation/build.md#widgets-换色预检)。
+
 ## 创建独立主题上下文
 
 在函数内用已就绪的 `ThemeSnapshot snapshot` 和明确的有效外观创建上下文（包含 `<x76c/style/ThemeContext.h>`，下例使用 `x76c::style` 命名空间）：
@@ -512,7 +531,7 @@ ThemeSubscription subscription = context.subscribe(
 
 同一宿主还演示如何在预览切换期间取消慢速订阅。接收线程正在处理 `11 → 12` 时，预览已提交到 `13`。取消返回后，已进入的回调继续完成，不再启动 `12 → 13` 的回调。消费者须保持回调依赖有效，并自行管理已启动的异步任务。快端仍收到全部变化，慢端独立保留的 `10 → 11` 通知仍为绿色 `Light`。示例只用 `QCoreApplication`，不需要 Widgets 或主题管理器。见[源码与迁移包运行步骤](docs/validation/build.md#独立主题运行时宿主)。
 
-已有 Widgets 应用可以自行安装业务样式、字体和配色。[BusinessStyleHost](docs/validation/build.md#独立业务样式宿主) 只用核心准备、比较和提交快照。用户层把 `accent` 从蓝色改为紫色后，两份订阅各收到一次变更，应用选区仍为蓝色。提交不要求换色授权，也不产生后端结果。
+已有 Widgets 应用可以自行安装业务样式、字体和配色。[BusinessStyleHost](docs/validation/build.md#独立业务样式宿主) 在未请求换色的分支只用核心准备、比较和提交快照。用户层把 `accent` 从蓝色改为紫色后，两份订阅各收到一次变更，应用选区仍为蓝色。提交不要求换色授权，也不产生后端结果。
 
 ## 提交一条诊断的参数
 

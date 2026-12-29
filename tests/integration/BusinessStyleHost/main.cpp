@@ -1,6 +1,10 @@
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemePreparation.h>
 
+#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
+#include <x76c/style/widgets/PalettePreflight.h>
+#endif
+
 #include <QApplication>
 #include <QBrush>
 #include <QColor>
@@ -293,6 +297,33 @@ void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const Desig
     CHECK(purple.designValue(ACCENT).value().asColor() == EXPECTED_PURPLE);
 }
 
+#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
+void verifyPreflight(QApplication &app, BusinessWindow &window)
+{
+    const Appearance before(window);
+    const Inputs inputs;
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber subscriber;
+    const ThemeSubscription subscription = subscriber.subscribe(context);
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
+    widgets::PaletteConditions conditions;
+    conditions.m_current = true;
+    conditions.m_authorization = widgets::PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+    CHECK(widgets::preflightPalette(purple, mapping, conditions).hasValue());
+    before.checkUnchanged(window);
+    conditions.m_authorization.reset();
+    CHECK(!widgets::preflightPalette(blue, mapping, conditions).hasValue());
+    before.checkUnchanged(window);
+    CHECK(context.revision() == 0 && ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
+    subscriber.checkInitialOnly();
+}
+#endif
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -373,4 +404,7 @@ int main(int argc, char **argv)
         CHECK(std::find(window.m_refreshEvents.begin(), window.m_refreshEvents.end(), request) !=
               window.m_refreshEvents.end());
     }
+#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
+    verifyPreflight(application, window);
+#endif
 }

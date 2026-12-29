@@ -1,10 +1,3 @@
-include("${PROJECT_SOURCE_DIR}/cmake/X76CStyleCoreQt.cmake")
-x76c_stylecore_qt_arguments("")
-if(X76CStyleCore_QtError)
-    message(FATAL_ERROR "${X76CStyleCore_QtError}")
-endif()
-find_package(${X76CStyleCore_QtArguments} REQUIRED)
-
 if(X76C_STYLECORE_BUILD_SHARED)
     add_library(X76CStyleCore SHARED)
 else()
@@ -61,7 +54,3 @@ install(FILES
     "${PROJECT_SOURCE_DIR}/cmake/X76CStyleCoreQt.cmake"
     DESTINATION "${packageDir}"
 )
-
-if(X76C_STYLECORE_BUILD_TESTS)
-    set(X76CStyleCore_QtMajor "${X76CStyleCore_QtMajor}" PARENT_SCOPE)
-endif()
