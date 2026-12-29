@@ -22,3 +22,4 @@
 | [#60](https://github.com/xialichen/x76c-style-core/issues/60) 跨注册表稳定比较自定义设计值并验证并发比较 | 51 | 50 | 通过 | 14 |
 | [#61](https://github.com/xialichen/x76c-style-core/issues/61) 按指定端点比较，排除中间历史与排列影响 | 51 | 50 | 通过 | 14 |
 | [#62](https://github.com/xialichen/x76c-style-core/issues/62) 按实际可用性区分材质链恢复、消失和要求变化 | 51 | 50 | 通过 | 14 |
+| [#63](https://github.com/xialichen/x76c-style-core/issues/63) 验证等值覆盖后引用跟随、解除和恢复的真实差异 | 52 | 51 | 通过 | 14 |
