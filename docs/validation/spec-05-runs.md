@@ -21,3 +21,4 @@
 | [#72](https://github.com/xialichen/x76c-style-core/issues/72) 在非 GUI 所属线程独立运行主界面与预览上下文 | 56 | 55 | 通过 | 18 |
 | [#73](https://github.com/xialichen/x76c-style-core/issues/73) 为每份辅助订阅单独同步起点，并与直接 Qt 连接对照 | 57 | 56 | 通过 | 18 |
 | [#74](https://github.com/xialichen/x76c-style-core/issues/74) 在内部提交后、发布前或同步发布中途接入新订阅 | 58 | 57 | 通过 | 18 |
+| [#75](https://github.com/xialichen/x76c-style-core/issues/75) 让两个持续订阅者独立核对提交、失败与拒绝采用 | 59 | 58 | 通过 | 18 |

@@ -6,6 +6,8 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace x76c::style::tests
 {
@@ -36,12 +38,10 @@ public:
         }
     }
 
-    ThemeSnapshot snapshot(const ColorInput<ColorInteger> &color) const
+    ThemeSnapshot snapshot(const ColorInput<ColorInteger> &color, std::vector<ThemeDefinition::Entry> other = {}) const
     {
-        return ThemePreparation::prepareDeclarations(
-                   {{X76C_TOKEN_ID("accent"), TokenDefinition::literal(color, m_id.value())}}, {}, m_builder.build())
-            .snapshot()
-            .value();
+        other.push_back({X76C_TOKEN_ID("accent"), TokenDefinition::literal(color, m_id.value())});
+        return ThemePreparation::prepareDeclarations(std::move(other), {}, m_builder.build()).snapshot().value();
     }
 
     void failNextComparison()
