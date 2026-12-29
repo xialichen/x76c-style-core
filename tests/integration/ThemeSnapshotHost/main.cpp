@@ -35,6 +35,8 @@ template <typename T> T checked(const Result<T> &result)
     return result.value();
 }
 
+const Color BLUE_VALUE = checked(Color::from8Bit({0, 0, 255}));
+const Color PURPLE_VALUE = checked(Color::from8Bit({128, 0, 128}));
 using Kind = ThemeChangeSet::Kind;
 const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
 const TokenId ANIMATION = X76C_TOKEN_ID("animation.duration");
@@ -67,8 +69,14 @@ ThemeChangeSet checkEndpoints()
     CHECK(report.m_rows.size() == 5 && report.m_changes.entries().size() == 4);
     for (const TokenId &id : {ACCENT, BACKGROUND})
     {
+        CHECK(a.designValue(id).value().asColor() == BLUE_VALUE);
+        CHECK(b.designValue(id).value().asColor() == PURPLE_VALUE);
         CHECK(report.m_rows.at(id).m_before == BLUE && report.m_rows.at(id).m_after == PURPLE);
     }
+    CHECK(a.designValue(RADIUS).value().asDimension().value().pixels() == 6);
+    CHECK(b.designValue(RADIUS).value().asDimension().value().pixels() == 6);
+    CHECK(a.designValue(ANIMATION).value().asDuration().value().milliseconds() == 150);
+    CHECK(b.designValue(BORDER).value().asDimension().value().pixels() == 2);
     CHECK(report.m_rows.at(RADIUS).m_before == QStringLiteral("6 px") &&
           report.m_rows.at(RADIUS).m_after == QStringLiteral("6 px"));
     CHECK(report.m_rows.at(ANIMATION).m_before == QStringLiteral("150 ms") &&
@@ -109,17 +117,25 @@ DesignType materialType()
                                                             { return a.m_blurRadius == b.m_blurRadius; }));
 }
 
+TypeRegistry withMaterial(const DesignType &type)
+{
+    TypeRegistryBuilder builder;
+    checked(builder.registerType(type));
+    return builder.build();
+}
+
 // SNAP-24、DIFF-41
 void checkMixed()
 {
     const DesignType type = materialType();
-    TypeRegistryBuilder builder;
-    checked(builder.registerType(type));
-    const TypeRegistry registry = builder.build();
+    const TypeRegistry registry = withMaterial(type);
     const ThemeDefinition base = checked(ThemeDefinition::create({{COUNT, TokenDefinition::literal(7)},
                                                                   {ACCENT, TokenDefinition::literal(BLUE, COLOR)},
                                                                   {MATERIAL, TokenDefinition::literal(20, ACRYLIC)}}));
-    const ThemeLayer layer = checked(ThemeLayer::create({{MATERIAL, TokenDefinition::literal(30, ACRYLIC)}}));
+    // 低位和 Alpha 变化不能在检查工具里显示成同一个不透明蓝色。
+    const Color tinted = checked(Color::from16Bit({1, 0, 65535, 65534}));
+    const ThemeLayer layer = checked(ThemeLayer::create(
+        {{MATERIAL, TokenDefinition::literal(30, ACRYLIC)}, {ACCENT, TokenDefinition::literal(tinted, COLOR)}}));
     ThemePreparationOptions options;
     TokenContract contract;
     contract.m_items = {{MATERIAL, {ACRYLIC, true}}, {ACCENT, {COLOR, true}}};
@@ -133,6 +149,11 @@ void checkMixed()
     CHECK(report.m_rows.at(COUNT).m_beforeType == ThemeSnapshot::ActualType{std::type_index(typeid(int))});
     CHECK(report.m_rows.at(COUNT).m_before == QStringLiteral("7"));
     CHECK(report.m_rows.at(ACCENT).m_beforeType == ThemeSnapshot::ActualType{COLOR});
+    CHECK(report.m_changes.kind(ACCENT) == Kind::Modified && report.m_changes.entries().size() == 2);
+    CHECK(a.designValue(ACCENT).value().asColor() == BLUE_VALUE && b.designValue(ACCENT).value().asColor() == tinted);
+    CHECK(report.m_rows.at(ACCENT).m_before == BLUE);
+    CHECK(report.m_rows.at(ACCENT).m_after == QStringLiteral("rgba16(1,0,65535,65534)"));
+    CHECK(layer.find(ACCENT).value().literalValue<Color>() == tinted);
     CHECK(report.m_rows.at(MATERIAL).m_beforeType == ThemeSnapshot::ActualType{ACRYLIC});
     CHECK(report.m_rows.at(MATERIAL).m_afterType == ThemeSnapshot::ActualType{ACRYLIC});
     CHECK(report.m_rows.at(MATERIAL).m_after == QStringLiteral("editor.fx::AcrylicMaterial"));
@@ -178,8 +199,6 @@ void checkColors(const ThemeSnapshot &snapshot, const Color &expected)
 // 路径 A 1～4：固定背景后，仅将修改强调色前后的快照交给检查方。
 std::pair<ThemeSnapshot, ThemeSnapshot> checkOverrides()
 {
-    const Color blue = checked(Color::from8Bit({0, 0, 255}));
-    const Color purple = checked(Color::from8Bit({128, 0, 128}));
     const ThemeDefinition base = checked(ThemeDefinition::create(
         {{ACCENT, TokenDefinition::literal(BLUE, COLOR)}, {BACKGROUND, TokenDefinition::reference(ACCENT)}}));
     const ThemeLayer brand = checked(ThemeLayer::create({{ACCENT, TokenDefinition::literal(PURPLE, COLOR)}}));
@@ -189,8 +208,8 @@ std::pair<ThemeSnapshot, ThemeSnapshot> checkOverrides()
     options.m_requiredTokens = {ACCENT, BACKGROUND};
     const ThemeSnapshot original = ready(ThemePreparation::prepare(base, {}, registry, options));
     const ThemeSnapshot branded = ready(ThemePreparation::prepare(base, {brand}, registry, options));
-    checkColors(original, blue);
-    checkColors(branded, purple);
+    checkColors(original, BLUE_VALUE);
+    checkColors(branded, PURPLE_VALUE);
     const ThemeChangeSet followed = ThemeChangeSet::compare(original, branded);
     CHECK(followed.kind(ACCENT) == Kind::Modified && followed.kind(BACKGROUND) == Kind::Modified);
     const auto prepare = [&base, &brand, &user, &registry, &options]()
@@ -207,12 +226,12 @@ std::pair<ThemeSnapshot, ThemeSnapshot> checkOverrides()
     CHECK(checked(ThemePatch::remove(BACKGROUND).apply(&user)) == PatchChange::Changed);
     options.m_contract.reset();
     const ThemeSnapshot restored = ready(prepare());
-    checkColors(restored, blue);
+    checkColors(restored, BLUE_VALUE);
     const ThemeChangeSet resumed = ThemeChangeSet::compare(changed, restored);
     CHECK(resumed.entries().size() == 1 && resumed.kind(BACKGROUND) == Kind::Modified);
     options.m_requiredTokens = {ACCENT};
     const ThemeSnapshot relaxed = ready(prepare());
-    checkColors(relaxed, blue);
+    checkColors(relaxed, BLUE_VALUE);
     CHECK(ThemeChangeSet::compare(restored, relaxed).isEmpty());
     return {fixed, changed};
 }
@@ -227,6 +246,9 @@ void checkDetached()
     const inspector::Row &accent = report.m_rows.at(ACCENT);
     CHECK(accent.m_beforeType == ThemeSnapshot::ActualType{COLOR} && accent.m_beforeType == accent.m_afterType);
     CHECK(accent.m_before == PURPLE && accent.m_after == BLUE);
+    checkColors(snapshots.first, PURPLE_VALUE);
+    CHECK(snapshots.second.designValue(ACCENT).value().asColor() == BLUE_VALUE);
+    CHECK(snapshots.second.designValue(BACKGROUND).value().asColor() == PURPLE_VALUE);
     CHECK(report.m_rows.at(BACKGROUND).m_before == PURPLE && report.m_rows.at(BACKGROUND).m_after == PURPLE);
 }
 
@@ -313,9 +335,7 @@ void checkContract()
     CHECK(extra.compatibility() == ContractCompatibility::Incompatible);
 
     options.m_contract = contract;
-    TypeRegistryBuilder builder;
-    checked(builder.registerType(materialType()));
-    const TypeRegistry registered = builder.build();
+    const TypeRegistry registered = withMaterial(materialType());
     const ThemeSnapshot resolved = ready(ThemePreparation::prepareDeclarations(base, {material}, registered, options));
     CHECK(resolved.actualType(MATERIAL) == ThemeSnapshot::ActualType{ACRYLIC});
     // 显式类型在局部输入检查时拒绝；由契约补充类型时在完整解析时拒绝。

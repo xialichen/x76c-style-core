@@ -5,6 +5,7 @@
 #include <QtGlobal>
 #include <atomic>
 #include <cstdio>
+#include <limits>
 #include <optional>
 #include <typeindex>
 #include <variant>
@@ -33,6 +34,15 @@ QString display(const ThemeSnapshot &snapshot, const TokenId &id, const std::opt
     const DesignValue value = snapshot.designValue(id).value();
     if (const std::optional<Color> color = value.asColor())
     {
+        // 仅在 RGB 能精确缩回 8 位且完全不透明时采用短写。
+        if (color->alpha() != 65535 || color->red() % 257 != 0 || color->green() % 257 != 0 || color->blue() % 257 != 0)
+        {
+            return QStringLiteral("rgba16(%1,%2,%3,%4)")
+                .arg(color->red())
+                .arg(color->green())
+                .arg(color->blue())
+                .arg(color->alpha());
+        }
         const QChar zero = QLatin1Char('0');
         return QStringLiteral("#%1%2%3")
             .arg(color->red() / 257, 2, 16, zero)
@@ -41,11 +51,13 @@ QString display(const ThemeSnapshot &snapshot, const TokenId &id, const std::opt
     }
     if (const std::optional<Dimension> dimension = value.asDimension())
     {
-        return QString::number(dimension->pixels()) + QStringLiteral(" px");
+        return QString::number(dimension->pixels(), 'g', std::numeric_limits<double>::max_digits10) +
+               QStringLiteral(" px");
     }
     if (const std::optional<Duration> duration = value.asDuration())
     {
-        return QString::number(duration->milliseconds()) + QStringLiteral(" ms");
+        return QString::number(duration->milliseconds(), 'g', std::numeric_limits<double>::max_digits10) +
+               QStringLiteral(" ms");
     }
     const TypeId &design = std::get<TypeId>(*type);
     return design.nameSpace() + QStringLiteral("::") + design.localName();
