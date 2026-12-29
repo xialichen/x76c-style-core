@@ -31,3 +31,9 @@
 - [Widgets.OutlineStyle](../../tests/widgets/OutlineStyleTest.cpp)：只带 `OutlineStyle.cpp`、`OutlineStyle.h`、`Adoption.h` 和三个夹具 `ButtonPreview.h`、`PreviewTheme.h`、`ButtonPixels.h`，不编译填充样式。宿主显式移交独占的 `QCommonStyle`；空输入被拒绝，预览结束后基础实例随代理销毁，应用原样式未被接管。此处只验可交付实例，供应和失败专项归 SPEC-08。
 - 宽度 2、白字和蓝色的 `Light` 初态确实采用版本 `0`。另一个实例在缺宽度时接入，不具备首绘依据，不能借用前者的状态。按公开的 `PM_ButtonMargin` 读取示例的单侧度量，宽度 `2 → 4` 对应 `8 → 10`。抓取四边、内沿及白色字形；在 WSLg Qt 5、Qt 6 另设 `QT_SCALE_FACTOR` 为 `1.25`、`1.5`、`1.75`，分别按四条内沿的坐标检查。宽度 2 时左/右实测 `3/2`、`3/3`、`4/3` 个物理像素，上/下同样；宽度 4 时四边分别为 `5`、`6`、`7`。单独用半透明按钮画刷在透明背景上绘制，内部仍是原画刷而非叠在蓝色上。
 - 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。
+
+### #111 · 未定制的菜单度量（ADOPT-94，联验 BASE-12 的委托）
+
+- 复跑 `Widgets.OutlineStyle` 的 `menuDelegation()`，独立宿主另带 [MenuBase.h](../../examples/StylePreviewHost/MenuBase.h)。应用只安装标准密度的 A；同一实现的紧凑 B 显式交给未全局安装的代理 P。用 `QPointer` 区分 A、B，先核对 P 的基础实例确为 B，再通过 P 调用 `sizeFromContents(CT_MenuItem)`。普通菜单项 `Open`、无控件、内容尺寸 `96 × 16`：A 前后均为 `96 × 32`，P 给出 `96 × 24`；本次 A 计数不变，B 增加一次，记录的标签、输入和输出与本次调用相符。另传 `96 × 37`，B 和 P 都返回 `96 × 37`，第一次记录不变。
+- 同一 P 的按钮从蓝边 2 到绿边 4，白字不变，实际留白度量 `8 → 10`，菜单仍为 24，应用仍用 A。此记录不代替 BASE-77 的独立重试序列或 BASE-78 的供应、拒绝和释放验收。
+- 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。

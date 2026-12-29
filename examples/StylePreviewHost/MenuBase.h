@@ -1,0 +1,64 @@
+#ifndef X76C_STYLE_EXAMPLES_MENUBASE_H
+#define X76C_STYLE_EXAMPLES_MENUBASE_H
+
+#include <QCommonStyle>
+#include <QSize>
+#include <QString>
+#include <QStyleOptionMenuItem>
+#include <QtGlobal>
+
+#include <algorithm>
+
+class QWidget;
+
+namespace x76c::style::examples
+{
+/** @brief 预览宿主的业务样式。每个实例独立选择菜单密度、记录普通菜单项度量。 */
+class MenuBase final : public QCommonStyle
+{
+public:
+    enum class Density
+    {
+        Standard,
+        Compact
+    };
+
+    /** @brief 保留值而非借用菜单选项。计数为零时尚未收到菜单度量调用。 */
+    struct Call final
+    {
+        quint64 m_count = 0;
+        QString m_label;
+        QSize m_input;
+        QSize m_output;
+    };
+
+    explicit MenuBase(Density density) : m_density(density) {}
+
+    [[nodiscard]] Call lastMenuCall() const
+    {
+        return m_last;
+    }
+
+    /** @brief 保留内容宽度，标准和紧凑菜单项的最小高度分别为 32、24 个逻辑像素。 */
+    QSize sizeFromContents(ContentsType type,
+                           const QStyleOption *option,
+                           const QSize &contents,
+                           const QWidget *widget = nullptr) const override
+    {
+        const QStyleOptionMenuItem *menu = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+        if (type != CT_MenuItem || !menu)
+        {
+            return QCommonStyle::sizeFromContents(type, option, contents, widget);
+        }
+        const int minimum = m_density == Density::Compact ? 24 : 32;
+        const QSize result(contents.width(), std::max(contents.height(), minimum));
+        m_last = {m_last.m_count + 1, menu->text, contents, result};
+        return result;
+    }
+
+private:
+    const Density m_density;
+    mutable Call m_last;
+};
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_MENUBASE_H
