@@ -766,6 +766,10 @@ struct SelectionHost final : QObject
 
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (m_changes && watched == &m_app && event->type() == QEvent::ApplicationPaletteChange)
+        {
+            m_changes->push_back(QApplication::palette());
+        }
         if (!m_seen && event->type() == QEvent::ApplicationPaletteChange && QApplication::palette() == m_requested)
         {
             m_seen = true;
@@ -815,6 +819,7 @@ struct SelectionHost final : QObject
     QPalette m_before = lightPalette();
     QPalette m_requested;
     QPalette m_after;
+    std::optional<std::vector<QPalette>> m_changes;
     QRgb *m_bodyPixel = nullptr;
     bool m_seen = false;
     bool m_deferInactive = false;
@@ -2081,14 +2086,18 @@ void checkPostCommitWrite(QApplication &app, ApplicationStatus expected)
         CHECK(!reported && publications == 0);
         reported = backend;
     };
+    // 先记录后端提交的完整映射，再记录 SelectionHost 在原生事件中主动设置的配色。
+    const int polishes = probe.m_polishes;
+    const std::vector<QPalette> &writes = host.m_changes.emplace();
     const PaletteSwitchResult result = switchPalette(context, forest, PAIR, allowed(app), recheck, completed);
     CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == PAIR.size());
     CHECK(result.m_submission && result.m_submission->status() == SubmissionStatus::Changed);
     CHECK(result.m_submission->confirmedRevision() == 6 && result.m_application && publications == 1);
     CHECK(result.isPartialSuccess() == (expected != ApplicationStatus::Unconfirmed));
-    const int polishes = probe.m_polishes;
+    CHECK(probe.m_polishes == polishes + 2);
+    CHECK(writes.size() == 2 && writes.front() == host.m_requested && writes.back() == host.m_after);
     QCoreApplication::processEvents();
-    CHECK(probe.m_polishes == polishes && QApplication::palette() == host.m_after);
+    CHECK(probe.m_polishes == polishes + 2 && writes.size() == 2 && QApplication::palette() == host.m_after);
     CHECK(checks == 1 && publications == 1);
     checkForest(context, forest);
 
@@ -2096,7 +2105,7 @@ void checkPostCommitWrite(QApplication &app, ApplicationStatus expected)
     unauthorized.m_current = true;
     checkDenied(applyPalette(host.m_snapshot, PAIR, unauthorized, unexpectedRecheck),
                 WidgetPaletteDiagnostics::paletteAuthorizationRequired());
-    CHECK(probe.m_polishes == polishes && publications == 1);
+    CHECK(probe.m_polishes == polishes + 2 && writes.size() == 2 && publications == 1);
     checkPairResult(host, *result.m_application, expected, host.m_after, unknown);
 }
 
