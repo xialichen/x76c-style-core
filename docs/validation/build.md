@@ -493,6 +493,7 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 - SNAP-02：合法空快照列出零项；缺少必需项时不交付快照。
 - SNAP-07～09：多级引用和大小写不同的同色标识分别列出，点号前缀不生成父项。
 - SNAP-11：逐项取值，查询缺失颜色与不可用材质后再次核对列表。
+- [#61](https://github.com/xialichen/x76c-style-core/issues/61) · SNAP-12：反转基准声明，分别核对五个可用标识各一次，比较结果为空。
 
 ## 快照中实际值类型的独立验收
 
@@ -552,6 +553,8 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
   - [DIM-17～22](scenarios.md#尺寸的数值范围与相等性)、[DUR-17～22](scenarios.md#时长的数值范围与相等性)：整数与浮点解析等值、正负零均无变化；相邻值、取整后相同的不同值、原生整数改为设计值均记为修改。
   - [C-04～05、08](scenarios.md#颜色与-alpha)、[C-12～13](scenarios.md#颜色范围与相等性)、[C-20～21](scenarios.md#归一化颜色分量的量化)：只改变 `button.background`，核对透明色的新增、改色与重复准备，比较不同 Alpha 输入、等价的 8 位与 16 位表示及 RGBA 各分量单独相差一级的结果。
 - [DIFF-22～27、30、35](scenarios.md#变更集的内容)：未提交的 A → B 恰有四条记录；逐项查询并检查圆角及缺失材质均无记录，再次枚举核对标识、类别及出现次数，不约束顺序。
+- [#61](https://github.com/xialichen/x76c-style-core/issues/61) · [DIFF-07～10](scenarios.md#比较方向与差异归类)：读回三份快照的颜色、圆角和中间独有的边框，只比较首尾，核对仅圆角修改；另验等值更名及仅改变大小写均为一移除、一新增。
+- [DIFF-34](scenarios.md#变更集的内容)、[DIFF-37](scenarios.md#差异比较与变更集独立性)：分别重排 A、B 的声明，仍得原四条记录；在正向比较之间插入反向比较，每次都复查首次保留的变更集。
 
 [#60](https://github.com/xialichen/x76c-style-core/issues/60) 的 [ThemeChangeSet.Material](../../tests/core/MaterialChangeSetTest.cpp) 用独立注册表准备含示例材质和内置颜色的快照，联验 [TYPE-10、14、15](scenarios.md#类型注册与自定义类型) 的比较行为。
 

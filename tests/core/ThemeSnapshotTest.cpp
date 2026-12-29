@@ -1,3 +1,4 @@
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 
@@ -42,19 +43,17 @@ const TypeId COLOR = builtIn(QStringLiteral("Color"));
 const TypeId DIMENSION = builtIn(QStringLiteral("Dimension"));
 const TokenDefinition BLUE = TokenDefinition::literal(QStringLiteral("#0000ff"), COLOR);
 
-ThemeDefinition baseline()
+std::vector<ThemeDefinition::Entry> baselineDeclarations()
 {
     const Result<Dimension> radius = Dimension::fromPixels(8);
     const Result<Color> tint = Color::from8Bit({1, 2, 3});
     const tests::AcrylicInput input{radius.value(), tint.value(), 9};
-    const Result<ThemeDefinition> theme =
-        ThemeDefinition::create({{ACCENT, BLUE},
-                                 {PRIMARY_TEXT, TokenDefinition::literal(QStringLiteral("#ffffff"), COLOR)},
-                                 {BACKGROUND, TokenDefinition::reference(ACCENT)},
-                                 {RADIUS, TokenDefinition::literal(8, DIMENSION)},
-                                 {ANIMATION, TokenDefinition::literal(100, builtIn(QStringLiteral("Duration")))},
-                                 {MATERIAL, TokenDefinition::literal(input, tests::acrylicId())}});
-    return theme.value();
+    return {{ACCENT, BLUE},
+            {PRIMARY_TEXT, TokenDefinition::literal(QStringLiteral("#ffffff"), COLOR)},
+            {BACKGROUND, TokenDefinition::reference(ACCENT)},
+            {RADIUS, TokenDefinition::literal(8, DIMENSION)},
+            {ANIMATION, TokenDefinition::literal(100, builtIn(QStringLiteral("Duration")))},
+            {MATERIAL, TokenDefinition::literal(input, tests::acrylicId())}};
 }
 
 void checkIds(const std::vector<TokenId> &actual, const std::vector<TokenId> &expected)
@@ -75,6 +74,17 @@ void unavailableValuesAreMissing(const ThemeSnapshot &snapshot)
 void listsEveryAvailableToken(const ThemeSnapshot &snapshot)
 {
     checkIds(snapshot.tokenIds(), {ACCENT, PRIMARY_TEXT, BACKGROUND, RADIUS, ANIMATION});
+}
+
+void reorderingDeclarationsPreservesSnapshot(const ThemeSnapshot &original,
+                                             std::vector<ThemeDefinition::Entry> declarations)
+{
+    std::reverse(declarations.begin(), declarations.end());
+    const Result<ThemeDefinition> theme = ThemeDefinition::create(declarations);
+    const ThemeSnapshot reordered = ThemePreparation::prepare(theme.value()).snapshot().value();
+    listsEveryAvailableToken(reordered);
+    const ThemeChangeSet changes = ThemeChangeSet::compare(original, reordered);
+    CHECK(changes.isEmpty() && changes.entries().empty());
 }
 
 void emptySnapshotIsDistinctFromFailure()
@@ -482,10 +492,13 @@ void typeQueryDoesNotCopyNativePayload()
 
 int main()
 {
-    const ThemeDefinition theme = baseline();
+    const std::vector<ThemeDefinition::Entry> declarations = baselineDeclarations();
+    const Result<ThemeDefinition> definition = ThemeDefinition::create(declarations);
+    const ThemeDefinition &theme = definition.value();
     const ThemePreparationResult result = ThemePreparation::prepare(theme);
     CHECK(result.succeeded() && result.snapshot());
     listsEveryAvailableToken(result.snapshot().value());
+    reorderingDeclarationsPreservesSnapshot(result.snapshot().value(), declarations);
     unavailableValuesAreMissing(result.snapshot().value());
     emptySnapshotIsDistinctFromFailure();
     requiringOnlyAccentKeepsOtherValues(theme);
