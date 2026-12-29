@@ -535,6 +535,11 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
     subscriber.checkInitialOnly();
 }
 
+widgets::PaletteAuthorization authorizeSelectionPair(QApplication &app)
+{
+    return {&app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+}
+
 void checkPair(QApplication &app,
                BusinessWindow &window,
                const ThemeSnapshot &forest,
@@ -549,8 +554,7 @@ void checkPair(QApplication &app,
         conditions.m_current =
             !context || (context->revision() == 6 && context->state().appearance() == EffectiveAppearance::Light &&
                          ThemeChangeSet::compare(context->state().snapshot(), forest).isEmpty());
-        conditions.m_authorization = PaletteAuthorization{
-            &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+        conditions.m_authorization = authorizeSelectionPair(app);
         return conditions;
     };
     const Appearance before(window);
@@ -703,13 +707,20 @@ struct SwitchObserver final : QObject
     bool m_published = false;
 };
 
+enum class SwitchScenario
+{
+    Normal,
+    PartialThenRetry
+};
+
 void verifySwitch(QApplication &app,
                   BusinessWindow &window,
                   const ThemeSnapshot &forest,
                   std::vector<PaletteMappingEntry> mapping,
-                  bool partial)
+                  SwitchScenario scenario)
 {
     using namespace x76c::style::widgets;
+    const bool partial = scenario == SwitchScenario::PartialThenRetry;
     installBusinessAppearance(window);
     checkBusinessAppearance();
     const Appearance original(window);
@@ -765,8 +776,7 @@ void verifySwitch(QApplication &app,
     CHECK(before.m_style == original.m_style && before.m_font == original.m_font);
     PaletteConditions conditions;
     conditions.m_current = true;
-    conditions.m_authorization = PaletteAuthorization{
-        &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+    conditions.m_authorization = authorizeSelectionPair(app);
     const std::vector<PaletteMappingEntry> retryMapping = mapping;
     const auto recheck = [&observer, &context, &before, &candidate, &mapping, &conditions]()
     {
@@ -836,8 +846,8 @@ void verifySelectionPair(QApplication &app, BusinessWindow &window)
     QApplication::setPalette(changed);
     CHECK(QApplication::palette() == changed);
     checkPair(app, window, forest, mapping, Status::Applied);
-    verifySwitch(app, window, forest, mapping, false);
-    verifySwitch(app, window, forest, mapping, true);
+    verifySwitch(app, window, forest, mapping, SwitchScenario::Normal);
+    verifySwitch(app, window, forest, mapping, SwitchScenario::PartialThenRetry);
 }
 
 widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,

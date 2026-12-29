@@ -79,15 +79,21 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，不开测试也能直接运行。两个目标均只链接公开入口。示例源码在 [examples/](../../examples/)；[独立消费测试](../../tests/integration/)直接编译同一份源码。迁移包验证时只复制对应的示例目录和测试工程，保留相对位置，不复制库源码。
 
-CMake 3.25+、Ninja Multi-Config，在根目录用完整开发预设复跑示例（不同 Qt 使用不同构建目录，Windows 设置相应的 Qt DLL 路径）：
+CMake 3.25+、Ninja Multi-Config，在根目录用完整开发预设复跑示例。为每套工具链设置独立的 `KIT`（如 `linux-x64-qt5.15.16`、`win-x64-qt6.5.3`），`QT_MAJOR` 取 `5` 或 `6`，`QT_PREFIX` 指向该套件，运行时库和插件也切换至该套件。**不能只修改 `QT_PREFIX` 后复用另一套 Qt 的构建目录**，缓存中的 `Qt5_DIR` 或 `Qt6_DIR` 仍会影响选择。
 
 ```sh
-cmake --preset development -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DCMAKE_CXX_STANDARD=17
-cmake --build --preset development-debug --target X76CPathA X76CPathB
-ctest --preset development-debug -V -R '^Examples\.X76CPath[AB]$'
+build_dir="build/development-${KIT:?}"
+cmake --preset development -B "$build_dir" -DQT_DEFAULT_MAJOR_VERSION="${QT_MAJOR:?}" \
+    -DCMAKE_PREFIX_PATH="${QT_PREFIX:?}" -DCMAKE_CXX_STANDARD=17
+for config in Debug Release; do
+    cmake --build "$build_dir" --config "$config" --target X76CPathA X76CPathB
+    ctest --test-dir "$build_dir" -C "$config" -V -R '^Examples\.X76CPath[AB]$'
+done
 ```
 
-用 `development-release` 复跑后两步。`development` 显式开启四项，`default` 不改变库默认选项。B 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、`PAL-56` 窗口及绘制证据、两条流程结果；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
+`development` 显式开启四项，`default` 不改变库默认选项。上例用 `-B` 覆盖预设目录，后两步也必须指定同一目录。`development-debug`、`development-release` 构建与测试预设只用于未覆盖目录、固定单一套件的 `build/development`。CMake 3.16 不使用预设；按[独立主题检查工具](#独立主题检查工具)和[独立业务样式宿主](#独立业务样式宿主)的普通入口，分别在不同目录以 `-DCMAKE_BUILD_TYPE=Debug`、`-DCMAKE_BUILD_TYPE=Release` 配置单配置生成器，使用对应配置的安装包和 Qt 运行库。
+
+B 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、`PAL-56` 窗口及绘制证据、两条流程结果；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
 
 ## 链接形式验收
 
