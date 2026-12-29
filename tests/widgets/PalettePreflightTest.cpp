@@ -1239,6 +1239,36 @@ void checkRestoredBrushes(QApplication &app)
     CHECK(original.m_submitted->brush(BODY.m_group, BODY.m_role).gradient());
 }
 
+// 宿主收到完整换色后把选区改回原状，只留下正文差异；最终配色不能代替两次操作的记录。
+void checkRestoredOriginalPalette(QApplication &app, const Observer &observer)
+{
+    SelectionHost host(app);
+    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const int initialChanges = observer.m_changes;
+    const PaletteApplicationResult original = host.apply();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const int applicationChanges = observer.m_changes;
+    CHECK(host.m_seen && applicationChanges > initialChanges);
+    CHECK(QApplication::palette() == host.m_after && host.m_after != host.m_before);
+    CHECK(original.m_impacts.size() == 1 && original.m_impacts.front().m_after == QBrush(Qt::darkGray));
+
+    const PaletteConditions conditions = restoreConditions(app);
+    const PaletteRestorationResult restored =
+        restorePalette(original.m_impacts, conditions, [&conditions]() { return conditions; });
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(observer.m_changes > applicationChanges && QApplication::palette() == host.m_before);
+    CHECK(restored.wrotePalette() && matchesSubmission(restored.m_submitted, host.m_before));
+    CHECK(restored.m_status == ApplicationStatus::Applied && restored.m_targets.size() == 1);
+    const PaletteRestoration &item = restored.m_targets.front();
+    CHECK(item.m_target.m_group == BODY.m_group && item.m_target.m_role == BODY.m_role);
+    CHECK(item.m_outcome == PaletteRestoration::Outcome::Restored && !item.m_readbackLimit);
+    CHECK(item.m_expected == host.m_before.brush(BODY.m_group, BODY.m_role) && item.m_actual == item.m_expected);
+    CHECK(original.wrotePalette() && matchesSubmission(original.m_submitted, host.m_requested));
+    CHECK(original.m_status == ApplicationStatus::NotSatisfied && original.m_targets.size() == PAIR.size());
+    CHECK(original.m_impacts.front().m_after == QBrush(Qt::darkGray));
+}
+
 // 只在两项恢复都已到达应用后，业务侧才重新选色。
 struct RestoreHost final : QObject
 {
@@ -2091,6 +2121,7 @@ int main(int argc, char **argv)
     checkRestoreRecheck(app, observer);
     checkRestoreTargets(app);
     checkRestoredBrushes(app);
+    checkRestoredOriginalPalette(app, observer);
     checkPartialRestore(app, false);
     checkPartialRestore(app, true);
     checkRestoreLimit(app, false);
