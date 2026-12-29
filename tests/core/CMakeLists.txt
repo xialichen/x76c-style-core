@@ -104,6 +104,7 @@ core_test(X76CThemePatchTest ThemeDefinition.Patch ThemePatchTest.cpp)
 core_test(X76CThemeDraftTest ThemeDefinition.Draft ThemeDraftTest.cpp)
 core_test(X76CThemeValidationTest ThemeDefinition.Validation ThemeValidationTest.cpp)
 core_test(X76CThemePreparationTest ThemePreparation.Native ThemePreparationTest.cpp)
+core_test(X76CThemeSnapshotTest ThemeSnapshot.TokenIds ThemeSnapshotTest.cpp)
 core_test(X76CReferenceTypeTest ThemePreparation.ReferenceType ReferenceTypeTest.cpp)
 core_test(X76CTokenContractTest ThemePreparation.Contract TokenContractTest.cpp)
 
