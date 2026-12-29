@@ -1,6 +1,8 @@
 #include "DeliveryThread.h"
 #include "ThemeSubscriptionSamples.h"
 
+#include <QPointer>
+
 #include <optional>
 #include <thread>
 
@@ -141,12 +143,8 @@ void destroyHandleThenSubscribeAgain()
     CHECK(original.m_changes.empty());
 }
 
-ThemeSubscription queueChangeAndCancel(Preview &preview, Receiver &receiver, Record &original)
+void queueGreenChange(Preview &preview)
 {
-    receiver.initConnections(preview.m_context);
-    ThemeSubscription subscription = original.subscribe(preview.m_context, receiver);
-    checkStart(original, preview.m_blue, 10);
-
     // 仅在提交期间交出上下文。主线程等待交还，不处理接收对象的队列。
     DeliveryThread worker;
     preview.m_context.moveToThread(&worker);
@@ -161,6 +159,76 @@ ThemeSubscription queueChangeAndCancel(Preview &preview, Receiver &receiver, Rec
         },
         Qt::BlockingQueuedConnection));
     CHECK(preview.m_context.thread() == QThread::currentThread());
+}
+
+void destroyReceiverBeforeChangeDelivery()
+{
+    Preview preview;
+    Receiver observer;
+    observer.initConnections(preview.m_context);
+    Record record;
+    std::optional<QObject> receiver(std::in_place);
+    const QPointer<QObject> alive(&receiver.value());
+    ThemeSubscription subscription = record.subscribe(preview.m_context, receiver.value());
+    checkStart(record, preview.m_blue, 10);
+    queueGreenChange(preview);
+    CHECK(observer.m_direct.empty() && record.m_changes.empty());
+    receiver.reset();
+    CHECK(alive.isNull());
+    deliverQueuedCalls();
+    CHECK(observer.m_direct.size() == 1);
+    checkChange(observer.m_direct.front(), preview.m_green, 11);
+    CHECK(record.m_changes.empty());
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
+    CHECK(observer.m_direct.size() == 2);
+    checkChange(observer.m_direct.back(), preview.m_dark, 12);
+    checkStart(record, preview.m_blue, 10);
+    CHECK(record.m_changes.empty());
+    subscription.cancel();
+}
+
+void destroyContextBeforeDelivery(bool pendingChange)
+{
+    Record record;
+    std::optional<ThemeSubscription> subscription;
+    QPointer<QObject> receiver;
+    {
+        DeliveryThread worker;
+        receiver = &worker.receiver();
+        QPointer<ThemeContext> context;
+        {
+            Preview preview;
+            context = &preview.m_context;
+            subscription.emplace(record.subscribe(preview.m_context, worker.receiver()));
+            if (pendingChange)
+            {
+                worker.resumeAndDrain();
+                checkStart(record, preview.m_blue, 10);
+                worker.pause();
+                preview.submit(preview.m_green, 11);
+            }
+            CHECK(record.m_initial.size() == (pendingChange ? 1U : 0U));
+            CHECK(record.m_changes.empty());
+        }
+        CHECK(context.isNull());
+        CHECK(!receiver.isNull());
+        worker.resumeAndDrain();
+        CHECK(record.m_initial.size() == (pendingChange ? 1U : 0U));
+        CHECK(record.m_changes.empty());
+    }
+    CHECK(receiver.isNull());
+    CHECK(subscription.has_value());
+    subscription.value().cancel();
+}
+
+ThemeSubscription queueChangeAndCancel(Preview &preview, Receiver &receiver, Record &original)
+{
+    receiver.initConnections(preview.m_context);
+    ThemeSubscription subscription = original.subscribe(preview.m_context, receiver);
+    checkStart(original, preview.m_blue, 10);
+
+    queueGreenChange(preview);
     CHECK(receiver.m_direct.empty() && original.m_changes.empty());
     subscription.cancel();
     return subscription;
@@ -338,6 +406,9 @@ int main(int argc, char **argv)
     cancelBeforeInitialDelivery();
     cancelOnlyOnePendingRoundTrip();
     destroyHandleThenSubscribeAgain();
+    destroyReceiverBeforeChangeDelivery();
+    destroyContextBeforeDelivery(false);
+    destroyContextBeforeDelivery(true);
     switchContextBeforeOldDelivery();
     resubscribeBeforeOldDelivery();
     stopFromAnotherThreadBeforeOwnerCleanup(false);

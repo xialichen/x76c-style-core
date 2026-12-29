@@ -15,6 +15,7 @@
 namespace x76c::style
 {
 /** @brief 只管理一次主题订阅，不拥有上下文或接收者。
+ *  任一端销毁后不再启动排队中的回调。即使双方均已销毁，仍可安全取消或销毁句柄。
  *  可在任意线程取消订阅或销毁句柄，均立即生效，无须等待上下文所属线程处理清理任务。
  */
 class X76C_STYLECORE_EXPORT ThemeSubscription final
@@ -41,7 +42,9 @@ private:
     std::shared_ptr<Delivery> m_delivery;
 };
 
-/** @brief 由调用方独立持有的主题上下文。仅在所属线程访问；跨线程请交接已取得的状态值。 */
+/** @brief 由调用方独立持有的主题上下文。仅在所属线程访问；跨线程请交接已取得的状态值。
+ *  销毁时不构造最终状态、不增版，不发布主题变化或订阅终止事件，也不替接收者选择回退主题。
+ */
 class X76C_STYLECORE_EXPORT ThemeContext final : public QObject
 {
     Q_OBJECT

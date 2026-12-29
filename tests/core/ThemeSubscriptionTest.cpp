@@ -1,7 +1,10 @@
 #include "ThemeSubscriptionSamples.h"
 
+#include <QPointer>
+
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -198,6 +201,30 @@ void directConnectionOnlyReceivesRealChanges()
     checkChange(receiver.m_direct.back(), preview.m_dark, 12);
 }
 
+void idleContextDestructionPublishesNothing()
+{
+    Record record;
+    Receiver receiver;
+    std::optional<ThemeSubscription> subscription;
+    QPointer<ThemeContext> context;
+    {
+        Preview preview;
+        preview.submit(preview.m_dark, 11);
+        context = &preview.m_context;
+        receiver.initConnections(preview.m_context);
+        subscription.emplace(record.subscribe(preview.m_context, receiver));
+        deliverQueuedCalls();
+        checkStart(record, preview.m_dark, 11);
+        CHECK(preview.m_context.revision() == 11);
+        checkState(preview.m_context.state(), preview.m_dark);
+        CHECK(record.m_changes.empty() && receiver.m_direct.empty());
+    }
+    CHECK(context.isNull());
+    deliverQueuedCalls();
+    CHECK(record.m_initial.size() == 1);
+    CHECK(record.m_changes.empty() && receiver.m_direct.empty());
+}
+
 void rejectsMissingCallbackBeforeDelivery()
 {
     Preview preview;
@@ -242,6 +269,7 @@ int main(int argc, char **argv)
     selfCancellationLetsCurrentCallbackFinish();
     joinsDuringSynchronousChange();
     directConnectionOnlyReceivesRealChanges();
+    idleContextDestructionPublishesNothing();
     rejectsMissingCallbackBeforeDelivery();
     return 0;
 }
