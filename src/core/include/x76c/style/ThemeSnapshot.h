@@ -63,6 +63,57 @@ public:
         return std::type_index(std::get<Native>(found->second)->type());
     }
 
+    /** @brief 完整标识下没有可用值，不区分缺值原因。 */
+    struct Missing final
+    {
+    };
+
+    /** @brief 已有值，但无法确认满足预期类型。 */
+    struct TypeMismatch final
+    {
+    };
+
+    /** @brief 严格查询结果：缺值、类型不匹配或独立持有的值。不回退、补值或记录日志。
+     *  若 T 本身是结果标记类型，按索引 0、1、2 区分三种结果。从结果借用的引用仅在该结果有效且未改变时可用。
+     */
+    template <typename T> using LookupResult = std::variant<Missing, TypeMismatch, T>;
+
+    /** @brief 按完整标识查询原生值，仅存储类型严格匹配 T 时复制，不转换。复制异常原样传播。 */
+    template <typename T> [[nodiscard]] LookupResult<T> lookupNative(const TokenId &id) const
+    {
+        const Values::const_iterator found = m_values->find(id);
+        if (found == m_values->end())
+        {
+            return LookupResult<T>(std::in_place_index<0>);
+        }
+        if (const Native *native = std::get_if<Native>(&found->second))
+        {
+            // 扩展的复制构造可能释放快照，复制期间独立保留载荷。
+            const Native owner = *native;
+            if (const T *value = std::any_cast<T>(owner.get()))
+            {
+                return LookupResult<T>(std::in_place_index<2>, *value);
+            }
+        }
+        return LookupResult<T>(std::in_place_index<1>);
+    }
+
+    /** @brief 按完整标识及预期设计类型查询设计值副本。仅类型身份一致时匹配，不按名称或底层表示推断。 */
+    [[nodiscard]] LookupResult<DesignValue> lookupDesign(const TokenId &id, const DesignType &expected) const
+    {
+        const Values::const_iterator found = m_values->find(id);
+        if (found == m_values->end())
+        {
+            return Missing{};
+        }
+        const DesignValue *value = std::get_if<DesignValue>(&found->second);
+        if (value && value->type().sameIdentity(expected))
+        {
+            return *value;
+        }
+        return TypeMismatch{};
+    }
+
     /** @brief 按完整标识取得保留注册类型身份的设计值副本；原生值或未收录时返回空。 */
     [[nodiscard]] std::optional<DesignValue> designValue(const TokenId &id) const
     {

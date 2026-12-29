@@ -12,3 +12,4 @@
 | --- | ---: | ---: | --- | ---: |
 | [#51](https://github.com/xialichen/x76c-style-core/issues/51) 无需预设名单枚举快照中的可用标识 | 48 | 47 | 通过 | 13 |
 | [#52](https://github.com/xialichen/x76c-style-core/issues/52) 按完整标识识别已解析值的实际类型 | 48 | 47 | 通过 | 13 |
+| [#53](https://github.com/xialichen/x76c-style-core/issues/53) 按预期类型区分匹配、缺值和类型要求未满足 | 48 | 47 | 通过 | 13 |

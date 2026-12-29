@@ -280,6 +280,14 @@ if (result.succeeded())
 
 无需预设类型或提供强类型键，直接调用 `snapshot.actualType(id)`。返回 `std::optional<ThemeSnapshot::ActualType>`，其中 `ActualType` 是 `std::variant<std::type_index, TypeId>`：原生值报告存储类型，设计值报告含命名空间的完整类型标识。标识相同不保证设计类型身份相同。引用沿用目标的实际类型。未提供的可选项和不可用项都返回空，快照不区分缺值原因。见[实际值类型验收](docs/validation/build.md#快照中实际值类型的独立验收)。
 
+已知预期类型时，调用 `snapshot.lookupNative<T>(id)` 或 `snapshot.lookupDesign(id, expected)`（`expected` 是 `DesignType`）。两者分别返回 `ThemeSnapshot::LookupResult<T>` 和 `ThemeSnapshot::LookupResult<DesignValue>`，可用 `std::holds_alternative` 区分：
+
+- `ThemeSnapshot::Missing`：没有可用值，包括未定义和类型不可用。
+- `ThemeSnapshot::TypeMismatch`：已有值，但原生存储类型不符或无法确认设计类型身份一致。查询不转换或重新解析。
+- `T` 或 `DesignValue`：取得值副本。零尺寸、透明色和空字符串也属于成功值。
+
+查询不自动回退、补值或记录日志。见[按预期类型读取验收](docs/validation/build.md#快照按预期类型读取的独立验收)。只需区分有无时也可沿用以下接口：
+
 - 对字面值，主题和契约均未指定类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
 - 由主题或契约指定并成功解析为设计值时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
 

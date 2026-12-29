@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <functional>
 #include <typeindex>
+#include <variant>
 #include <vector>
 
 #include "AcrylicMaterial.h"
@@ -58,6 +59,16 @@ ThemeDefinition baseline()
 void checkIds(const std::vector<TokenId> &actual, const std::vector<TokenId> &expected)
 {
     CHECK(std::is_permutation(actual.begin(), actual.end(), expected.begin(), expected.end()));
+}
+
+void unavailableValuesAreMissing(const ThemeSnapshot &snapshot)
+{
+    const Result<DesignType> color = TypeRegistry{}.find(COLOR);
+    for (const TokenId &id : {X76C_TOKEN_ID("undefined"), MATERIAL})
+    {
+        CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupNative<int>(id)));
+        CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(id, color.value())));
+    }
 }
 
 void listsEveryAvailableToken(const ThemeSnapshot &snapshot)
@@ -174,6 +185,83 @@ void radiusNameDoesNotImplyDimension()
     CHECK(text.snapshot().value().actualType(RADIUS) == ThemeSnapshot::ActualType{typeid(QString)});
 }
 
+void strictNativeLookup()
+{
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{RADIUS, TokenDefinition::literal(6)},
+                                               {ANIMATION, TokenDefinition::literal(6.0)},
+                                               {PRIMARY_TEXT, TokenDefinition::literal(QStringLiteral("6"))}});
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    const ThemeSnapshot::LookupResult<int> number = snapshot.lookupNative<int>(RADIUS);
+    CHECK(std::get<int>(number) == 6);
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<double>(RADIUS)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<int>(ANIMATION)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<int>(PRIMARY_TEXT)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<double>(PRIMARY_TEXT)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<QString>(RADIUS)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<QString>(ANIMATION)));
+    const Result<DesignType> dimension = TypeRegistry{}.find(DIMENSION);
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupDesign(RADIUS, dimension.value())));
+}
+
+void independentDesignLookups()
+{
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{RADIUS, TokenDefinition::literal(6, DIMENSION)}});
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<int>(RADIUS)));
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<double>(RADIUS)));
+    const Result<DesignType> dimension = TypeRegistry{}.find(DIMENSION);
+    const auto readRadius = [&snapshot, &dimension]()
+    {
+        const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(RADIUS, dimension.value());
+        CHECK(std::get<DesignValue>(lookup).asDimension().value().pixels() == 6);
+    };
+    const Result<DesignType> duration = TypeRegistry{}.find(builtIn(QStringLiteral("Duration")));
+    const auto readDuration = [&snapshot, &duration]()
+    {
+        const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(RADIUS, duration.value());
+        CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(lookup));
+    };
+    static bool logged = false;
+    const QtMessageHandler previous =
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) { logged = true; });
+    readRadius();
+    readDuration();
+    readDuration();
+    readRadius();
+    CHECK(std::holds_alternative<ThemeSnapshot::Missing>(snapshot.lookupDesign(MATERIAL, dimension.value())));
+    qInstallMessageHandler(previous);
+    CHECK(!logged);
+    CHECK(snapshot.actualType(RADIUS) == ThemeSnapshot::ActualType{DIMENSION});
+}
+
+void zeroValuesAreAvailableAcrossRegistries()
+{
+    const TypeRegistry source;
+    const TypeRegistry consumer;
+    const ColorInput<ColorInteger> transparentRed{255, 0, 0, 0};
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(transparentRed, COLOR)},
+                                               {RADIUS, TokenDefinition::literal(0, DIMENSION)},
+                                               {PRIMARY_TEXT, TokenDefinition::literal(QStringLiteral(""))}},
+                                              {},
+                                              source);
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    const Result<DesignType> color = consumer.find(COLOR);
+    const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(ACCENT, color.value());
+    const Color actual = std::get<DesignValue>(lookup).asColor().value();
+    CHECK(actual.red() == 65535 && actual.green() == 0 && actual.blue() == 0 && actual.alpha() == 0);
+    const Result<DesignType> dimension = consumer.find(DIMENSION);
+    const ThemeSnapshot::LookupResult<DesignValue> radius = snapshot.lookupDesign(RADIUS, dimension.value());
+    CHECK(std::get<DesignValue>(radius).asDimension().value().pixels() == 0);
+    const ThemeSnapshot::LookupResult<QString> text = snapshot.lookupNative<QString>(PRIMARY_TEXT);
+    CHECK(std::get<QString>(text).isEmpty());
+}
+
 void checkRadiusReference(const TokenDefinition &target, const ThemeSnapshot::ActualType &expected)
 {
     const TokenId spacing = X76C_TOKEN_ID("spacing.small");
@@ -228,6 +316,51 @@ void namespacesDistinguishElevations()
     const ThemeSnapshot snapshot = result.snapshot().value();
     CHECK(snapshot.actualType(card) == ThemeSnapshot::ActualType{modern});
     CHECK(snapshot.actualType(panel) == ThemeSnapshot::ActualType{fluent});
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<int>(card)));
+    const Result<DesignType> elevation = builder.build().find(modern);
+    const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(card, elevation.value());
+    CHECK(std::get<DesignValue>(lookup).asCustom<int>(elevation.value()) == 1);
+}
+
+void nativeLookupCopiesOnlyOnMatch()
+{
+    struct CopyFailure
+    {
+    };
+
+    static int copies = -1;
+
+    struct CopyOnly
+    {
+        CopyOnly() = default;
+        CopyOnly(CopyOnly &&) = delete;
+
+        CopyOnly(const CopyOnly &)
+        {
+            if (copies >= 0 && ++copies > 1)
+            {
+                throw CopyFailure{};
+            }
+        }
+    };
+
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{RADIUS, TokenDefinition::literal(CopyOnly{})}});
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    copies = 0;
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupNative<int>(RADIUS)));
+    CHECK(std::holds_alternative<CopyOnly>(snapshot.lookupNative<CopyOnly>(RADIUS)));
+    CHECK(copies == 1);
+    try
+    {
+        (void)snapshot.lookupNative<CopyOnly>(RADIUS);
+        CHECK(false);
+    }
+    catch (const CopyFailure &)
+    {
+        CHECK(snapshot.actualType(RADIUS) == ThemeSnapshot::ActualType{typeid(CopyOnly)});
+    }
 }
 
 void typeQueryDoesNotCopyNativePayload()
@@ -275,6 +408,7 @@ int main()
     const ThemePreparationResult result = ThemePreparation::prepare(theme);
     CHECK(result.succeeded() && result.snapshot());
     listsEveryAvailableToken(result.snapshot().value());
+    unavailableValuesAreMissing(result.snapshot().value());
     emptySnapshotIsDistinctFromFailure();
     requiringOnlyAccentKeepsOtherValues(theme);
     contractKeepsExtrasWithoutOptionalPlaceholders(theme);
@@ -285,11 +419,15 @@ int main()
     colorTypeIsIndependentOfDeclarationSource(result.snapshot().value());
     equalNumbersKeepDistinctDesignTypes();
     radiusNameDoesNotImplyDimension();
+    strictNativeLookup();
+    independentDesignLookups();
+    zeroValuesAreAvailableAcrossRegistries();
     checkRadiusReference(TokenDefinition::literal(6, DIMENSION), DIMENSION);
     checkRadiusReference(TokenDefinition::literal(6.0, DIMENSION), DIMENSION);
     checkRadiusReference(TokenDefinition::literal(6), std::type_index(typeid(int)));
     materialTypes(theme);
     namespacesDistinguishElevations();
     typeQueryDoesNotCopyNativePayload();
+    nativeLookupCopiesOnlyOnMatch();
     return 0;
 }
