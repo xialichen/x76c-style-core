@@ -757,7 +757,10 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 [ThemeContext.Submission](../../tests/core/ThemeSubmissionTest.cpp) 对照[完整状态与等值快照](scenarios.md#完整状态与等值快照)及[提交结果与版本](scenarios.md#提交结果与版本)：
 
 -   CTX-14、27、29：重复提交或提交等值快照，确认版本 `0` 或 `5`，状态不变、无通知。
+-   CTX-15～17、21：独立准备等值快照，核对三种外观的九种组合；用整圈等价的角度区分保留 `0°` 与采用 `360°`。
 -   CTX-18、28：首次只更换强调色，确认 `1`，仅收到一次 `0 → 1`，核对 `accent` 修改、直接比较结果和外观标志。
+-   CTX-19、20、30、31：分别从版本 `0` 和 `5` 只改外观或同时改色，核对一次增版、一次完整通知和实际 Token 差异。
+-   CTX-22～24：切到 `Unspecified` 不继承明暗，不从深色背景推断外观；分别改变有效外观与原生字符串 `system.appearance`。
 -   CTX-32：切换后切回，确认 `1`、`2`；用 `Qt::QueuedConnection` 延迟交付，分别读取两份完整状态。
 -   CTX-37、38：从 `5` 切换，核对同步观察到的状态、版本与通知，连续提交后重读结果 `6`、`7`、`8`。
 

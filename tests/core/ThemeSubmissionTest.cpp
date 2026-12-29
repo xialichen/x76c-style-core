@@ -8,6 +8,7 @@
 #include <QMetaMethod>
 #include <QtGlobal>
 
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
@@ -73,6 +74,173 @@ void checkState(const ThemeState &actual, const ThemeState &expected)
 {
     CHECK(actual.appearance() == expected.appearance());
     CHECK(ThemeChangeSet::compare(actual.snapshot(), expected.snapshot()).isEmpty());
+}
+
+ThemeStateChangePtr submitChange(ThemeContext &context, const ThemeState &candidate, quint64 previousRevision)
+{
+    const ThemeState before = context.state();
+    CHECK(context.revision() == previousRevision);
+    Observer observer;
+    observer.initConnections(context);
+    const ThemeSubmissionResult result = context.submit(candidate);
+    CHECK(result.status() == Status::Changed);
+    CHECK(result.confirmedRevision() == previousRevision + 1);
+    CHECK(!result.failure());
+    CHECK(context.revision() == previousRevision + 1);
+    checkState(context.state(), candidate);
+    CHECK(observer.m_records.size() == 1);
+    const Observation &record = observer.m_records.front();
+    CHECK(record.m_revision == previousRevision + 1);
+    checkState(record.m_state, candidate);
+    const ThemeStateChangePtr change = record.m_change;
+    CHECK(change && change->previousRevision() == previousRevision);
+    CHECK(change->currentRevision() == previousRevision + 1);
+    checkState(change->state(), candidate);
+    CHECK(change->appearanceChanged() == (before.appearance() != candidate.appearance()));
+    CHECK(change->changes().entries() == ThemeChangeSet::compare(before.snapshot(), candidate.snapshot()).entries());
+    return change;
+}
+
+void submitEquivalent(ThemeContext &context, const ThemeState &candidate)
+{
+    const ThemeState before = context.state();
+    Observer observer;
+    observer.initConnections(context);
+    const ThemeSubmissionResult result = context.submit(candidate);
+    CHECK(result.status() == Status::Unchanged);
+    CHECK(result.confirmedRevision() == 0);
+    CHECK(!result.failure());
+    CHECK(context.revision() == 0);
+    checkState(context.state(), before);
+    CHECK(observer.m_records.empty());
+}
+
+void comparesAllAppearances()
+{
+    const ThemeSnapshot original = accentState(declarationsA().front()).snapshot();
+    const ThemeSnapshot equivalent = accentState(declarationsA().front()).snapshot();
+    constexpr EffectiveAppearance appearances[] = {
+        EffectiveAppearance::Light, EffectiveAppearance::Dark, EffectiveAppearance::Unspecified};
+    for (const EffectiveAppearance start : appearances)
+    {
+        for (const EffectiveAppearance end : appearances)
+        {
+            ThemeContext context(ThemeState(original, start));
+            const ThemeState candidate(equivalent, end);
+            if (start == end)
+            {
+                submitEquivalent(context, candidate);
+            }
+            else
+            {
+                CHECK(submitChange(context, candidate, 0)->changes().isEmpty());
+            }
+        }
+    }
+}
+
+void preservesOrAdoptsEquivalentRotation()
+{
+    const TokenId rotation = X76C_TOKEN_ID("icon.rotation");
+    const Result<TypeId> id = TypeId::create(QStringLiteral("example"), QStringLiteral("Angle"));
+    const Result<DesignType> angle = DesignType::custom<int, int>(
+        id.value(),
+        [](int degrees) { return Result<int>::success(degrees); },
+        [](int left, int right) { return (left % 360 + 360) % 360 == (right % 360 + 360) % 360; });
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(angle.value()).hasValue());
+    const TypeRegistry types = builder.build();
+    const auto prepare = [&rotation, &id, &types](int degrees)
+    {
+        return ThemePreparation::prepareDeclarations(
+                   {{rotation, TokenDefinition::literal(degrees, id.value())}}, {}, types)
+            .snapshot()
+            .value();
+    };
+    const auto read = [&rotation, &angle](const ThemeSnapshot &snapshot)
+    { return snapshot.designValue(rotation).value().asCustom<int>(angle.value()); };
+    const ThemeSnapshot zero = prepare(0);
+    const ThemeSnapshot fullTurn = prepare(360);
+    CHECK(ThemeChangeSet::compare(zero, fullTurn).isEmpty());
+    CHECK(read(zero) == 0 && read(fullTurn) == 360);
+    const ThemeState initial(zero, EffectiveAppearance::Light);
+    ThemeContext unchanged(initial);
+    submitEquivalent(unchanged, ThemeState(fullTurn, EffectiveAppearance::Light));
+    CHECK(read(unchanged.state().snapshot()) == 0);
+
+    ThemeContext changed(initial);
+    const ThemeStateChangePtr change = submitChange(changed, ThemeState(fullTurn, EffectiveAppearance::Dark), 0);
+    CHECK(change->changes().isEmpty());
+    CHECK(read(changed.state().snapshot()) == 360);
+    CHECK(read(change->state().snapshot()) == 360);
+}
+
+void switchesToDark(quint64 revision)
+{
+    const ThemeState blue = accentState(declarationsA().front());
+    const ThemeState purple = accentState(declarationsB().front());
+    for (const bool changeAccent : {false, true})
+    {
+        ThemeContext context(revision % 2 == 0 ? blue : purple);
+        for (quint64 step = 1; step <= revision; ++step)
+        {
+            CHECK(context.submit((revision - step) % 2 == 0 ? blue : purple).confirmedRevision() == step);
+        }
+        checkState(context.state(), blue);
+        const ThemeState candidate(changeAccent ? purple.snapshot() : blue.snapshot(), EffectiveAppearance::Dark);
+        const ThemeStateChangePtr change = submitChange(context, candidate, revision);
+        const ThemeChangeSet changes = change->changes();
+        if (changeAccent)
+        {
+            CHECK(changes.entries().size() == 1);
+            CHECK(changes.kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+        }
+        else
+        {
+            CHECK(changes.isEmpty());
+        }
+    }
+}
+
+void clearsDarkAppearance()
+{
+    const ThemeSnapshot blue = accentState(declarationsA().front()).snapshot();
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Dark));
+    const ThemeState candidate(blue, EffectiveAppearance::Unspecified);
+    CHECK(submitChange(context, candidate, 0)->changes().isEmpty());
+}
+
+void doesNotInferAppearanceFromBackground()
+{
+    ThemeContext context(accentState(declarationsA().front()));
+    const ThemeSnapshot black =
+        ThemePreparation::prepareDeclarations(
+            {{BACKGROUND, TokenDefinition::literal(QStringLiteral("#000000"), builtIn(QStringLiteral("Color")))}})
+            .snapshot()
+            .value();
+    const ThemeState candidate(black, EffectiveAppearance::Unspecified);
+    const ThemeStateChangePtr change = submitChange(context, candidate, 0);
+    const Color background = context.state().snapshot().designValue(BACKGROUND).value().asColor().value();
+    CHECK(background.red() == 0 && background.green() == 0 && background.blue() == 0);
+    CHECK(change->changes().kind(BACKGROUND) == ThemeChangeSet::Kind::Added);
+}
+
+void keepsAppearanceTokenIndependent()
+{
+    const TokenId token = X76C_TOKEN_ID("system.appearance");
+    const auto prepare = [&token](const QString &text)
+    { return ThemePreparation::prepareDeclarations({{token, TokenDefinition::literal(text)}}).snapshot().value(); };
+    const ThemeSnapshot light = prepare(QStringLiteral("Light"));
+    ThemeContext context(ThemeState(light, EffectiveAppearance::Light));
+    const ThemeStateChangePtr first = submitChange(context, ThemeState(light, EffectiveAppearance::Dark), 0);
+    CHECK(first->changes().isEmpty());
+    CHECK(context.state().snapshot().nativeValue<QString>(token) == QStringLiteral("Light"));
+
+    const ThemeState candidate(prepare(QStringLiteral("Unspecified")), EffectiveAppearance::Dark);
+    const ThemeStateChangePtr second = submitChange(context, candidate, 1);
+    CHECK(second->changes().entries().size() == 1);
+    CHECK(second->changes().kind(token) == ThemeChangeSet::Kind::Modified);
+    CHECK(context.state().snapshot().nativeValue<QString>(token) == QStringLiteral("Unspecified"));
 }
 
 void changesAccent()
@@ -248,6 +416,13 @@ int main(int argc, char **argv)
     deliversQueuedChanges();
     confirmsInitialRevision();
     changesAccent();
+    comparesAllAppearances();
+    preservesOrAdoptsEquivalentRotation();
+    switchesToDark(0);
+    switchesToDark(5);
+    clearsDarkAppearance();
+    doesNotInferAppearanceFromBackground();
+    keepsAppearanceTokenIndependent();
     rejectsRepeatDuringPublication();
     reportsComparisonFailure();
     retainsConfirmedRevisions();

@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)，或[创建独立主题上下文](#创建独立主题上下文)并[提交配色和接收变更](#提交配色和接收变更)。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)，或[创建独立主题上下文](#创建独立主题上下文)并[提交配色与外观并接收变更](#提交配色和接收变更)。
 
 ## 创建第一个 Token 标识
 
@@ -431,7 +431,9 @@ const quint64 revision = context.revision(); // 本上下文从 0 开始
 const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, EffectiveAppearance::Light));
 ```
 
-`result.status()` 区分 `Changed`、`Unchanged` 和 `Failed`。前两者通过 `confirmedRevision()` 给出本次确认的版本（包括 `0`）；失败时没有确认版本，`failure()` 给出原因。快照等值且外观相同时保留原状态和版本。
+`result.status()` 区分 `Changed`、`Unchanged` 和 `Failed`。前两者通过 `confirmedRevision()` 给出本次确认的版本（包括 `0`）；失败时没有确认版本，`failure()` 给出原因。快照等值且外观相同时保留原快照和版本。
+
+仅切换明暗时，可提交 `ThemeState(context.state().snapshot(), EffectiveAppearance::Dark)`。若同时传入另一份等值快照，外观变化也会让整份候选状态生效，Token 变更集为空。配色与外观同时改变也只增版、通知一次。`Unspecified` 不沿用原外观；背景色和普通 Token `system.appearance` 都不决定有效外观。
 
 观察者可连接 `ThemeContext::sig_stateChanged`。仅真实变化在生效后发出一次 `ThemeStateChangePtr`，可直接或排队接收，无初始同步。用 `previousRevision()`、`currentRevision()` 核对版本，`state()`、`changes()` 和 `appearanceChanged()` 分别给出该次完整新状态、Token 变更集和外观变化标志。跨线程接收时只读通知，不回查上下文。见[提交与信号验收](docs/validation/build.md#主题提交与信号验收)。
 
