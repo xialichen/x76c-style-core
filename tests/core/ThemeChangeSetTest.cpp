@@ -1,10 +1,14 @@
 #include <x76c/style/ThemeChangeSet.h>
 
 #include "ChangeSetSamples.h"
+#include "ConcurrentOperations.h"
 
 #include <QtGlobal>
 
 #include <algorithm>
+#include <memory>
+#include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -61,6 +65,34 @@ void checkForward(const ThemeChangeSet &forward)
     checkEntries(
         forward,
         {{BORDER, Kind::Added}, {ANIMATION, Kind::Removed}, {ACCENT, Kind::Modified}, {BACKGROUND, Kind::Modified}});
+}
+
+void checkIndependentChanges(const ThemeChangeSet &changes)
+{
+    checkForward(changes);
+    for (const ThemeChangeSet::Entry &entry : changes.entries())
+    {
+        CHECK(changes.kind(entry.first) == entry.second);
+    }
+    CHECK(!changes.kind(RADIUS));
+    CHECK(!changes.kind(X76C_TOKEN_ID("window.material")));
+}
+
+void readsAfterSnapshotRelease()
+{
+    std::unique_ptr<const ThemeChangeSet> changes =
+        std::make_unique<const ThemeChangeSet>(ThemeChangeSet::compare(snapshotA(), snapshotB()));
+    checkIndependentChanges(*changes);
+    tests::runTogether(
+        [&changes]()
+        {
+            for (int iteration = 0; iteration < 100; ++iteration)
+            {
+                checkIndependentChanges(*changes);
+            }
+        });
+    std::thread worker([owner = std::move(changes)]() mutable { owner.reset(); });
+    worker.join();
 }
 
 void comparesReorderedDeclarations()
@@ -307,6 +339,7 @@ void onlyMatchingIdentitiesInvokeComparator()
 
 int main()
 {
+    readsAfterSnapshotRelease();
     const ThemeSnapshot a = snapshotA();
     const ThemeSnapshot b = snapshotB();
     const ThemeChangeSet forward = ThemeChangeSet::compare(a, b);

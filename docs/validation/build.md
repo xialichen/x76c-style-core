@@ -561,6 +561,16 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
 - [#61](https://github.com/xialichen/x76c-style-core/issues/61) · [DIFF-07～10](scenarios.md#比较方向与差异归类)：读回三份快照的颜色、圆角和中间独有的边框，只比较首尾，核对仅圆角修改；另验等值更名及仅改变大小写均为一移除、一新增。
 - [DIFF-34](scenarios.md#变更集的内容)、[DIFF-37](scenarios.md#差异比较与变更集独立性)：分别重排 A、B 的声明，仍得原四条记录；在正向比较之间插入反向比较，每次都复查首次保留的变更集。
 
+[#64](https://github.com/xialichen/x76c-style-core/issues/64) 复用两个链接 `Threads::Threads` 的测试目标：
+
+- [DIFF-31](scenarios.md#变更集的内容)、[DIFF-39～40](scenarios.md#差异比较与变更集独立性)：用上面的 `ThemeChangeSet.Compare` 命令。释放准备结果和快照 A、B 后，对同一份变更集先串行、再由四个线程并发判空、枚举并查询四条变化、未变圆角和缺失材质。读取线程汇合后，将唯一持有移交另一线程释放。
+- [DIFF-32](scenarios.md#变更集的内容)：运行 [ThemeSnapshot.Lifetime](../../tests/core/ThemeSnapshotLifetimeTest.cpp)。只在起点提供 `window.material`，用两个弱引用分别确认材质值先清理、注册表和设计类型释放后类型实现再清理。此后查询并枚举唯一的 `Removed` 记录。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSnapshotLifetimeTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]Lifetime$' --output-on-failure
+```
+
 [#63](https://github.com/xialichen/x76c-style-core/issues/63) 的 [ThemeChangeSet.Reference](../../tests/core/ReferenceChangeSetTest.cpp) 按[路径 A](../roadmap/first-milestone.md#a--独立处理主题数据) 步骤 1～4 使用内存定义、补丁和就绪快照，不创建应用对象或主题运行时。
 
 ```sh

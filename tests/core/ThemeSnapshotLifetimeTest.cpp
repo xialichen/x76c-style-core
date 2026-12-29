@@ -1,3 +1,4 @@
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 
@@ -278,6 +279,34 @@ std::unique_ptr<ThemeSnapshot> readSharedSnapshot(CleanupObservation &observatio
     return owner;
 }
 
+void removalOutlivesMaterialAndType()
+{
+    CleanupObservation observation;
+    std::optional<ThemeChangeSet> changes;
+    {
+        const DesignType type = trackedMaterialType(observation);
+        TypeRegistryBuilder builder;
+        CHECK(builder.registerType(type).hasValue());
+        const TypeRegistry registry = builder.build();
+        {
+            const ThemeSnapshot from =
+                prepare({{MATERIAL, TokenDefinition::literal(blueMaterial(), type.id())}}, registry);
+            const std::optional<TrackedMaterial> delivered = read(from, MATERIAL, type).asCustom<TrackedMaterial>(type);
+            CHECK(delivered && delivered->m_value);
+            observation.m_delivered = delivered->m_value;
+            changes = ThemeChangeSet::compare(from, prepare({}));
+            CHECK(!observation.m_delivered.expired() && !observation.m_implementation.expired());
+        }
+        CHECK(observation.m_delivered.expired());
+        CHECK(!observation.m_implementation.expired());
+    }
+    CHECK(observation.m_implementation.expired());
+    const std::vector<ThemeChangeSet::Entry> expected{{MATERIAL, ThemeChangeSet::Kind::Removed}};
+    CHECK(changes && !changes->isEmpty());
+    CHECK(changes->kind(MATERIAL) == ThemeChangeSet::Kind::Removed);
+    CHECK(changes->entries() == expected);
+}
+
 void concurrentReadsThenLastReleaseOnWorker()
 {
     CleanupObservation observation;
@@ -304,4 +333,5 @@ int main()
     independentDesignValueKeepsItsMaterial();
     independentNativeCopyKeepsItsEdits();
     concurrentReadsThenLastReleaseOnWorker();
+    removalOutlivesMaterialAndType();
 }
