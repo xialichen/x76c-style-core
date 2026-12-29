@@ -801,6 +801,7 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 - `checkWholeSelection` 核对三项选区映射，再逐个加入[整组预检](scenarios.md#映射整组预检)的五个反例及保留目标渐变的约束。检查诊断标识和参数、未进入写前复核、无写入记录、无调色板事件及原画刷不变；每例之后重新授权合法映射并核对整份提交内容和回读。要排查临时写入或恢复，可在 `checkRefused` 内对 `QApplication::setPalette` 设函数断点，应无命中。
 - [#102](https://github.com/xialichen/x76c-style-core/issues/102) 的 [PAL-99、100](scenarios.md#主题提交与后端联合验收)：`checkRefused` 复用上述反例，确认 Ocean 版本 5 不变且无提交结果。`checkRejectedSubmission` 在真实 4 → 5 同步通知中协调切换，核对预检成功、提交因重入失败、无后端执行和额外发布。`checkSwitchAffinity`、`checkUnchangedHandoff`、`checkSwitchCallbacks` 分别覆盖线程归属、无变化提交的交接，以及权限缩小、复核与观察者异常。
 - [#103](https://github.com/xialichen/x76c-style-core/issues/103) 的 `checkIndependentResults`（PAL-35、[77～79](scenarios.md#等值换色与独立结果)）：蓝转紫时空映射和目标已满足均不写，后端结果先于唯一的 `5 → 6` 通知。等值紫色提交确认 `5` 且无通知，绿选区写回紫色，紫选区不写。用 `PaletteProbe::polish` 对照提交记录与实际画刷，每例再发未授权请求，确认预检拒绝。提交失败对照上面的 `checkRejectedSubmission`，仅提交与独立换色对照业务宿主的 `verifyFreshAuthorization`。
+- [#104](https://github.com/xialichen/x76c-style-core/issues/104) 的 [PAL-101～103、105、107](scenarios.md#主题提交与后端联合验收)：`checkFailureAfterPublication` 先提交发布再独立换色。`checkPostCommitWrite` 在实际收到两组新色后同步改色，核对全部未满足、仅活动组满足及非活动组回读抛异常。首个同步通知内逐项检查后端记录、来源与诊断，核对 Forest 及 `5 → 6`；处理事件后检查无重试、补偿或额外通知，再验证旧授权失效。`checkUnchangedIsolationFailure` 对照无变化提交后违反隔离约束也不发布。
 - [#94](https://github.com/xialichen/x76c-style-core/issues/94) 的 `checkExactHighlight` 复用 `PaletteMapping.Preview` 的 PAL-36～53 样本，对照完整候选、`m_submitted`、目标记录和应用调色板，逐层核对纯色与 16 位 RGBA，并检查未映射画刷。PAL-70～74 覆盖相邻等级、两种 Alpha 输入、透明红换透明蓝、同色非纯色及无填充换透明紫。宿主用 `PaletteProbe::polish` 观察首次设置，再次授权应返回 `AlreadySatisfied`，无提交内容且不再触发调色板处理。
 - [#96](https://github.com/xialichen/x76c-style-core/issues/96) 的 `checkInvalidation` 和 `checkRecheck` 核对明确撤权、请求过期、写入目标失效及无法确认时的整组拒绝。`checkAuthorizationChanges`（PAL-60、61）将授权缩至活动组，分别在非活动组已满足和未满足时核对 `TargetNotAuthorized` 的标识、来源、组和角色及整组未写；扩大到全部组时只提交原映射，核对整份调色板和目标记录。
 - [#98](https://github.com/xialichen/x76c-style-core/issues/98) 的 `checkFailedWrite`、`checkPartialWrite`、`checkLimitedReadback` 覆盖 [PAL-82～84、86、87](scenarios.md#后端执行与实际结果)。`SelectionHost` 在应用调色板事件中确认两组新色均已到达，再同步改色或排队更新非活动组。对照整份提交内容、逐项结论和诊断参数，区分同一终态的缺值拒绝与写后失败，重试及宿主改色后重读旧记录。`checkReadbackError` 另验观测回调异常或空原因不掩盖另一项失败。
@@ -914,7 +915,7 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeContextTest
 -   CTX-34、35：从 `5` 切到 B，同步回调分别尝试提交 C 或刚生效的 B，均返回 `ReentrantSubmission` 且无确认版本。外层确认 `6`，两名其他观察者各收到一次 B，处理待交付事件后状态仍为 B。
 -   CTX-36：外层返回后显式重试 C，确认 `7`，核对双方交付记录并重读之前的成功与失败结果。
 -   CTX-37、38：从 `5` 切换，核对同步观察到的状态、版本与通知，连续提交后重读结果 `6`、`7`、`8`。
--   CTX-42（运行时侧）：确认 `6` 后交付排队的独立失败报告，重读原成功结果、当前状态和唯一的 `5 → 6` 通知。实际换色失败及同次切换时序留给 SPEC-06 的 PAL-102、104～105 联验。
+-   CTX-42（运行时侧）：确认 `6` 后交付排队的独立失败报告，重读原成功结果、当前状态和唯一的 `5 → 6` 通知。实际换色失败及同次切换时序见 `Widgets.PalettePreflight` 的 `checkPostCommitWrite`（PAL-102、105），成功路径见业务宿主 `verifySwitch`（PAL-104）。
 
 另在公开注册的自定义比较器内依次提交当前状态和不同状态，核对重入拒绝、比较器抛异常后的恢复和正常发布。再用同线程 A → B → A 的同步回调链确认只有返回 A 的请求被拒绝，两边均完成交付。
 

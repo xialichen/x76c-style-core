@@ -1957,6 +1957,7 @@ void checkSwitchCallbacks(QApplication &app, bool throws)
     const PaletteSwitchResult result = switchPalette(ocean.m_context, forest, PAIR, initial, recheck, completed);
     CHECK(result.m_submission && result.m_submission->confirmedRevision() == 6 && result.m_application);
     checkDenied(*result.m_application, reason);
+    CHECK(result.isPartialSuccess());
     if (!throws)
     {
         checkTarget(result.m_application->m_diagnostics.front(), PAIR.back());
@@ -1997,6 +1998,126 @@ PaletteConditions unexpectedRecheck()
 }
 
 using SubmissionStatus = ThemeSubmissionResult::Status;
+
+void checkForest(const ThemeContext &context, const ThemeState &forest)
+{
+    CHECK(context.revision() == 6 && context.state().appearance() == forest.appearance());
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), forest.snapshot()).isEmpty());
+}
+
+void checkFailureAfterPublication(QApplication &app)
+{
+    SelectionHost host(app);
+    OceanContext ocean;
+    ThemeContext &context = ocean.m_context;
+    const ThemeState forest(host.m_snapshot, EffectiveAppearance::Light);
+    int publications = 0;
+    const ThemeSubscription subscription = context.subscribe(
+        context,
+        [](ThemeState, quint64 start) { CHECK(start == 5); },
+        [&publications, &context, &forest, &host](ThemeStateChangePtr change)
+        {
+            CHECK(!host.m_seen && change->previousRevision() == 5 && change->currentRevision() == 6);
+            checkForest(context, forest);
+            ++publications;
+        });
+    const ThemeSubmissionResult submitted = context.submit(forest);
+    CHECK(publications == 1 && submitted.status() == SubmissionStatus::Changed && submitted.confirmedRevision() == 6);
+    const PaletteApplicationResult failed = host.apply();
+    checkPairResult(host, failed, ApplicationStatus::NotSatisfied, host.m_before);
+    CHECK(QApplication::palette() == host.m_before && publications == 1);
+    CHECK(submitted.status() == SubmissionStatus::Changed && submitted.confirmedRevision() == 6);
+    checkForest(context, forest);
+}
+
+void checkPostCommitWrite(QApplication &app, ApplicationStatus expected)
+{
+    SelectionHost host(app);
+    if (expected != ApplicationStatus::NotSatisfied)
+    {
+        host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    }
+    PaletteConditions latest = allowed(app);
+    std::optional<ReadbackError> unknown;
+    if (expected == ApplicationStatus::Unconfirmed)
+    {
+        unknown = ReadbackError{QPalette::Inactive, QStringLiteral("ReadbackCheckFailed")};
+        latest.m_readbackLimit = [&host](PaletteTarget target) -> std::optional<QString>
+        {
+            CHECK(host.m_seen);
+            if (target.m_group == QPalette::Inactive && target.m_role == QPalette::Highlight)
+            {
+                throw std::runtime_error("Inactive selection unavailable");
+            }
+            return std::nullopt;
+        };
+    }
+    OceanContext ocean;
+    ThemeContext &context = ocean.m_context;
+    const ThemeState forest(host.m_snapshot, EffectiveAppearance::Light);
+    const PaletteProbe &probe = dynamic_cast<PaletteProbe &>(*QApplication::style());
+    int publications = 0;
+    int checks = 0;
+    std::optional<PaletteApplicationResult> reported;
+    const ThemeSubscription subscription = context.subscribe(
+        context,
+        [](ThemeState, quint64 start) { CHECK(start == 5); },
+        [&publications, &reported, &host, &context, &forest, expected, &unknown](ThemeStateChangePtr change)
+        {
+            CHECK(reported && change->previousRevision() == 5 && change->currentRevision() == 6);
+            checkPairResult(host, *reported, expected, host.m_after, unknown);
+            checkForest(context, forest);
+            CHECK(ThemeChangeSet::compare(change->state().snapshot(), forest.snapshot()).isEmpty());
+            ++publications;
+        });
+    const auto recheck = [&context, &forest, &latest, &checks]()
+    {
+        checkForest(context, forest);
+        ++checks;
+        return latest;
+    };
+    const auto completed = [&reported, &publications](const PaletteApplicationResult &backend)
+    {
+        CHECK(!reported && publications == 0);
+        reported = backend;
+    };
+    const PaletteSwitchResult result = switchPalette(context, forest, PAIR, allowed(app), recheck, completed);
+    CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == PAIR.size());
+    CHECK(result.m_submission && result.m_submission->status() == SubmissionStatus::Changed);
+    CHECK(result.m_submission->confirmedRevision() == 6 && result.m_application && publications == 1);
+    CHECK(result.isPartialSuccess() == (expected != ApplicationStatus::Unconfirmed));
+    const int polishes = probe.m_polishes;
+    QCoreApplication::processEvents();
+    CHECK(probe.m_polishes == polishes && QApplication::palette() == host.m_after);
+    CHECK(checks == 1 && publications == 1);
+    checkForest(context, forest);
+
+    PaletteConditions unauthorized;
+    unauthorized.m_current = true;
+    checkDenied(applyPalette(host.m_snapshot, PAIR, unauthorized, unexpectedRecheck),
+                WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    CHECK(probe.m_polishes == polishes && publications == 1);
+    checkPairResult(host, *result.m_application, expected, host.m_after, unknown);
+}
+
+void checkUnchangedIsolationFailure(QApplication &app)
+{
+    SelectionHost host(app);
+    host.adjustBodyAfterWrite();
+    ThemeContext context(ThemeState(host.m_snapshot, EffectiveAppearance::Light));
+    const ThemeSubscription subscription = context.subscribe(
+        context, [](ThemeState, quint64 start) { CHECK(start == 0); }, [](ThemeStateChangePtr) { CHECK(false); });
+    PaletteConditions conditions = allowed(app);
+    conditions.m_preserveBrushes = {BODY};
+    conditions.m_canPreserveBrushes = {BODY};
+    const PaletteSwitchResult result =
+        switchPalette(context, context.state(), PAIR, conditions, [&conditions]() { return conditions; });
+    CHECK(result.m_submission && result.m_submission->status() == SubmissionStatus::Unchanged);
+    CHECK(result.m_submission->confirmedRevision() == 0 && context.revision() == 0);
+    CHECK(host.m_seen && result.m_application &&
+          result.m_application->m_status == ApplicationStatus::ConstraintViolated);
+    CHECK(result.isPartialSuccess());
+}
 
 void checkIndependentResults(QApplication &app,
                              SubmissionStatus submission,
@@ -2041,6 +2162,7 @@ void checkIndependentResults(QApplication &app,
         switchPalette(context, forest, mapping, allowed(app), [&app]() { return allowed(app); }, completed);
     CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == mapping.size());
     CHECK(result.m_submission && result.m_submission->status() == submission);
+    CHECK(!result.isPartialSuccess());
     CHECK(result.m_submission->confirmedRevision() == revision && context.revision() == revision);
     CHECK(context.state().appearance() == EffectiveAppearance::Light);
     CHECK(ThemeChangeSet::compare(context.state().snapshot(), (changed ? forest : initial).snapshot()).isEmpty());
@@ -2070,6 +2192,7 @@ void checkIndependentResults(QApplication &app,
         switchPalette(context, ocean.m_ocean, {PAIR.front()}, unauthorized, unexpectedRecheck);
     rejected(next.m_preflight, WidgetPaletteDiagnostics::paletteAuthorizationRequired());
     CHECK(!next.m_submission && !next.m_application);
+    CHECK(!next.isPartialSuccess());
     CHECK(context.revision() == revision && publications == (changed ? 1 : 0));
     CHECK(probe.m_polishes == previous && QApplication::palette() == after);
 }
@@ -2112,6 +2235,7 @@ void checkRejectedSubmission(QApplication &app, const Observer &observer)
             switchPalette(ocean.m_context, forest, PAIR, allowed(app), unexpectedRecheck);
         CHECK(attempt.m_preflight.hasValue() && attempt.m_preflight.value().size() == 2);
         CHECK(attempt.m_submission && attempt.m_submission->status() == ThemeSubmissionResult::Status::Failed);
+        CHECK(!attempt.isPartialSuccess());
         CHECK(attempt.m_submission->failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);
         CHECK(!attempt.m_submission->confirmedRevision() && !attempt.m_application);
         ocean.checkOcean();
@@ -2372,6 +2496,11 @@ int main(int argc, char **argv)
     checkTransparentRgb(app);
     checkBrushReplacement(app);
     checkNoFill(app);
+    checkUnchangedIsolationFailure(app);
+    checkFailureAfterPublication(app);
+    checkPostCommitWrite(app, ApplicationStatus::NotSatisfied);
+    checkPostCommitWrite(app, ApplicationStatus::PartiallyApplied);
+    checkPostCommitWrite(app, ApplicationStatus::Unconfirmed);
     checkFailedWrite(app);
     checkPartialWrite(app);
     checkLimitedReadback(app);
