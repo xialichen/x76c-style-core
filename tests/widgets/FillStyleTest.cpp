@@ -1,0 +1,120 @@
+#include "FillStyle.h"
+#include "ButtonPreview.h"
+
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeSubmissionResult.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QApplication>
+#include <QColor>
+#include <QImage>
+#include <QPalette>
+#include <QString>
+#include <QStyle>
+#include <QUuid>
+#include <QtGlobal>
+
+namespace
+{
+using namespace x76c::style;
+using namespace x76c::style::examples;
+using namespace x76c::style::tests;
+const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
+const TokenId TEXT = X76C_TOKEN_ID("color.text");
+
+ThemeState colors(const QString &accent)
+{
+    const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    TokenContract contract;
+    contract.m_items[ACCENT] = {color.value(), true};
+    contract.m_items[TEXT] = {color.value(), true};
+    ThemePreparationOptions options;
+    options.m_contract = contract;
+    const ThemePreparationResult ready = ThemePreparation::prepareDeclarations(
+        {{ACCENT, TokenDefinition::literal(accent)}, {TEXT, TokenDefinition::literal(QStringLiteral("#ffffff"))}},
+        {},
+        {},
+        options);
+    CHECK(ready.succeeded());
+    return ThemeState(ready.snapshot().value(), EffectiveAppearance::Light);
+}
+
+void checkButton(ButtonPreview &button, const QColor &expected)
+{
+    const QImage pixels = button.capture();
+    const QColor body = pixels.pixelColor(pixels.width() / 4, pixels.height() / 2);
+    qInfo("ADOPT-78 Qt=%s platform=%s exposed=1 body=%s",
+          qVersion(),
+          qPrintable(QApplication::platformName()),
+          qPrintable(body.name()));
+    CHECK(body == expected);
+    // 只统计字形内部的实色像素，不要求抗锯齿边缘全部等于文字色。
+    int foreground = 0;
+    for (int y = pixels.height() / 4; y < 3 * pixels.height() / 4; ++y)
+    {
+        for (int x = pixels.width() * 2 / 5; x < pixels.width() * 3 / 5; ++x)
+        {
+            if (pixels.pixelColor(x, y) == QColor(Qt::white))
+            {
+                ++foreground;
+            }
+        }
+    }
+    qInfo("ADOPT-78 opaque white text pixels=%d", foreground);
+    CHECK(foreground > 0);
+}
+
+void fillWithoutWidth()
+{
+    prepareButtonPalette();
+    QStyle *const original = QApplication::style();
+    const QPalette palette = QApplication::palette();
+    CHECK(palette.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
+    CHECK(palette.color(QPalette::Active, QPalette::Button) == QColor(128, 128, 128));
+    const QUuid source = QUuid::createUuid();
+    ThemeContext context(colors(QStringLiteral("#0000ff")));
+    FillStyle style(context, source);
+    const Adoption initial = style.adoption();
+    CHECK(initial.m_status == Adoption::Status::Adopted);
+    CHECK(!initial.m_instance.isNull());
+    CHECK(initial.m_attempt.m_source == source && initial.m_attempt.m_revision == 0);
+    CHECK(initial.m_active && initial.m_active->m_source == source && initial.m_active->m_revision == 0);
+    CHECK(style.state() && style.state()->appearance() == EffectiveAppearance::Light);
+    CHECK(!style.state()->snapshot().designValue(X76C_TOKEN_ID("border.width")));
+    ButtonPreview button(style);
+    checkButton(button, Qt::blue);
+    CHECK(context.submit(colors(QStringLiteral("#00ff00"))).confirmedRevision() == 1);
+    const Adoption changed = style.adoption();
+    CHECK(changed.m_instance == initial.m_instance && changed.m_status == Adoption::Status::Adopted);
+    CHECK(changed.m_attempt.m_source == source && changed.m_attempt.m_revision == 1);
+    CHECK(changed.m_active && changed.m_active->m_source == source && changed.m_active->m_revision == 1);
+    checkButton(button, Qt::green);
+
+    // 交付不等于采用：当前上下文已经没有颜色，按钮仍使用最近成功采用的完整状态。
+    const ThemeSnapshot empty = ThemePreparation::prepareDeclarations({}).snapshot().value();
+    CHECK(context.submit(ThemeState(empty, EffectiveAppearance::Dark)).confirmedRevision() == 2);
+    const Adoption rejected = style.adoption();
+    CHECK(rejected.m_status == Adoption::Status::Retained && rejected.m_instance == initial.m_instance);
+    CHECK(rejected.m_attempt.m_source == source && rejected.m_attempt.m_revision == 2);
+    CHECK(rejected.m_active && rejected.m_active->m_source == source && rejected.m_active->m_revision == 1);
+    CHECK(!rejected.m_diagnostics.isEmpty());
+    CHECK(rejected.m_diagnostics.front().id() == ConsumerDiagnostics::missingValue());
+    CHECK(style.state()->appearance() == EffectiveAppearance::Light);
+    checkButton(button, Qt::green);
+    CHECK(QApplication::style() == original && QApplication::palette() == palette);
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    fillWithoutWidth();
+    return 0;
+}

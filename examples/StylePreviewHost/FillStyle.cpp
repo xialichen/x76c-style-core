@@ -1,0 +1,82 @@
+#include "FillStyle.h"
+
+#include <x76c/style/Color.h>
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QColor>
+#include <QPainter>
+#include <QString>
+#include <QStyleOptionButton>
+
+namespace x76c::style::examples
+{
+namespace
+{
+const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
+const TokenId TEXT = X76C_TOKEN_ID("color.text");
+
+QColor buttonColor(const ThemeState &state, const TokenId &token)
+{
+    const Color color = state.snapshot().designValue(token).value().asColor().value();
+    return QColor::fromRgba64(color.red(), color.green(), color.blue(), color.alpha());
+}
+
+DesignType colorType()
+{
+    const Result<TypeId> id = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    const Result<DesignType> type = TypeRegistry{}.find(id.value());
+    return type.value();
+}
+} // namespace
+
+FillStyle::FillStyle(ThemeContext &context, const QUuid &source)
+    : m_subscription(context.subscribe(
+          *this,
+          [this, source](ThemeState state, quint64 revision) { consider(state, source, revision); },
+          [this, source](ThemeStateChangePtr change) { consider(change->state(), source, change->currentRevision()); }))
+{
+}
+
+void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
+{
+    static const DesignType COLOR = colorType();
+    const ConsumerCheck check = ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}});
+    m_adoption.m_attempt = {source, revision};
+    m_adoption.m_diagnostics = check.diagnostics();
+    if (!check.satisfied())
+    {
+        m_adoption.m_status = m_state ? Adoption::Status::Retained : Adoption::Status::Unavailable;
+        return;
+    }
+    m_state = state;
+    m_adoption.m_status = Adoption::Status::Adopted;
+    m_adoption.m_active = m_adoption.m_attempt;
+}
+
+void FillStyle::drawControl(ControlElement element,
+                            const QStyleOption *option,
+                            QPainter *painter,
+                            const QWidget *widget) const
+{
+    if (element != CE_PushButton)
+    {
+        QCommonStyle::drawControl(element, option, painter, widget);
+        return;
+    }
+    const QStyleOptionButton *button = qstyleoption_cast<const QStyleOptionButton *>(option);
+    if (!button || !m_state)
+    {
+        return;
+    }
+    painter->fillRect(button->rect, buttonColor(*m_state, ACCENT));
+    painter->save();
+    painter->setPen(buttonColor(*m_state, TEXT));
+    painter->drawText(button->rect, Qt::AlignCenter, button->text);
+    painter->restore();
+}
+} // namespace x76c::style::examples

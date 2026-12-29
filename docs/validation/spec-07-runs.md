@@ -15,3 +15,13 @@
 
 - [ThemeState.Reconciliation](../../tests/core/ThemeStateReconciliationTest.cpp)：在同一上下文取得 `7 → 8`、`8 → 9` 和 `9 → 10` 三份真实通知。以实际采用的 `7` 判断，第一份可复用，最后一份不能。后者只新增宽度、外观不变；从 `7` 到 `10` 的完整比较则是强调色和宽度各一次修改、`Dark → Light`，不改写通知或推进采用版本。另测迟到、重复、失效关系、不同来源、无已采用状态和无法确认起点，单独核对只变外观和只变 Token。
 - 完整预设：Qt 5 每配置 67/67，Qt 6 每配置 66/66，共 532 次通过。`ThemeStateReconciliation.h` 独立编译，迁移核心包 16/16 通过，不依赖 Widgets。
+
+## 独立样式与实际呈现
+
+使用完整开发预设的 Widgets 测试，另在仓库外把对应的测试源、[普通按钮夹具](../../tests/widgets/ButtonPreview.h) 和所需的[示例源码](../../examples/StylePreviewHost) 复制到同一目录。迁移完整安装包，`find_package(X76CStyleCore CONFIG REQUIRED)` 只取核心，宿主另找匹配的 Qt Widgets。用 `X76C::StyleCore` 和 `Qt5::Widgets` 或 `Qt6::Widgets` 链接，不使用 `X76C::StyleWidgets`。四套环境各测动态、静态安装及 Debug、Release。Windows 使用 `windows` 平台，若需从重定向的标准错误读取 Qt 日志，在子进程设置 `QT_FORCE_STDERR_LOGGING=1`、`QT_LOGGING_TO_CONSOLE=1`；Linux 在 WSLg 使用 `xcb`。等待窗口曝光和真实绘制，再抓取按钮图像，不比较整幅截图。
+
+### #109 · 仅填充样式（ADOPT-78）
+
+- [Widgets.FillStyle](../../tests/widgets/FillStyleTest.cpp)：只带 `FillStyle.cpp`、`FillStyle.h` 和 `Adoption.h`。宿主先设橙色选区、灰色按钮和黑色按钮文字。只向普通按钮提供填充样式，不提供宽度或描边实现。主题的白字不变，版本 `0` 和 `1` 的按钮左侧主体实测分别为 `#0000ff` 和 `#00ff00`，中央字形均有不透明白色像素，不要求抗锯齿边缘为纯白。
+- 独立反例：提交空快照与 `Dark` 到版本 `2`。同一实例报告已尝试 `2`、缺值、保留 `1`，实际仍为绿色、白字和 `Light`。应用样式实例及调色板保持原样。这不是两个样式共享主题时的紫色缺宽序列。
+- 完整预设：Qt 5 每配置 68/68，Qt 6 每配置 67/67，共 540 次通过。独立迁移包 16/16 通过。
