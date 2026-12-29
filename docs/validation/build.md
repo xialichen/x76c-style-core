@@ -592,6 +592,37 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Material$' --output
 - [DIFF-36](scenarios.md#差异比较与变更集独立性)：换表前后重比旧快照，等值无变化，仅染色不同则只有材质为 `Modified`。用原子计数和同定义正对照核实：同名独立定义无论表示相同还是不同，均不调用双方比较器。
 - [DIFF-38](scenarios.md#差异比较与变更集独立性)：以单侧圆角区分正反方向，并发比较结果分别对照串行基准，比较前后核对两端可用项及原值。
 
+## 独立主题检查工具
+
+[#65](https://github.com/xialichen/x76c-style-core/issues/65) 的 [ThemeSnapshotHost](../../tests/integration/ThemeSnapshotHost/) 是独立 C++17 工程，只链接 `X76C::StyleCore`。两种接入运行同一宿主，不用 Widgets、应用对象、主题上下文、显示服务或外部主题文件。
+
+从仓库根目录执行。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向按[安装包消费](#tokenid-安装包消费)迁移后的匹配安装前缀。使用干净目录，源码接入时不要加载已安装的 StyleCore。Windows 动态库运行时将 Qt 的 `bin` 加入 `PATH`，安装包接入时再加入迁移前缀的 `bin`。多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。
+
+```sh
+cmake -S tests/integration/ThemeSnapshotHost -B build/snapshot-source -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/snapshot-source --target ThemeSnapshotHost
+(cd build/snapshot-source && ctest -V -R '^ThemeSnapshot\.SourceHost$')
+
+consumer=$(mktemp -d)
+cp -R tests/integration/ThemeSnapshotHost "$consumer/src"
+cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+    -DTHEME_SNAPSHOT_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build "$consumer/build" --target ThemeSnapshotHost
+(cd "$consumer/build" && ctest -V -R '^ThemeSnapshot\.InstalledHost$')
+```
+
+[驱动](../../tests/integration/ThemeSnapshotHost/main.cpp) 按[路径 A](../roadmap/first-milestone.md#a--独立处理主题数据)准备输入，检查有序覆盖、等值固定背景后修改强调色、移除覆盖恢复跟随，以及仅缩小显式必需集合时快照不变。另验契约必需项缺失、引用缺失与循环、可选项缺失、类型冲突、非法值和实现不可用；同一材质在 `Reject` 下移除可选声明才成为额外项。
+
+对照[验收场景](scenarios.md)，查看 CTest 输出的前后值和变化类别，不要求行序：
+
+- DIFF-33：首表两端各四项、并集五项、四条变化。两项蓝变紫，新增 `2 px`，移除 `150 ms`，圆角仍为 `6 px`。释放快照后再按标识查询变更集。
+- SNAP-24：[检查方](../../tests/integration/ThemeSnapshotHost/Inspector.cpp) 不接收名单或注册表，识别原生整数、颜色和完整自定义材质类型标识，不解释材质字段。
+- SNAP-39：按尺寸读取时长得到类型不匹配，识别实际类型后读到 12 毫秒。
+- SNAP-41：反复查未提供的可选颜色，核对缺值、可用标识以及 Qt 消息计数为零。
+- SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
+- DIFF-41：路径 A 只做内存数据操作，不加载资源。确认准备时调用过材质解析器，检查时计数不增加，输入、契约与注册表不变。生效状态、版本、通知、应用外观和业务副作用留给路径 B 与 #5、#6 联验。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。

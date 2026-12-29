@@ -405,6 +405,12 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。安全交接后，多个线程可同时对同一份变更集判空、枚举和查询。全部访问结束后，可在非创建线程释放最后一份变更集。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
+### 只凭快照生成对照表
+
+[ThemeSnapshotHost](tests/integration/ThemeSnapshotHost/) 将准备和检查分开。[检查方](tests/integration/ThemeSnapshotHost/Inspector.cpp) 的 `inspector::inspect(before, after)` 只接收两份快照，合并两端的 `tokenIds()`，用 `actualType()` 识别类型，向各自的快照取值，再用变更集标出变化。两端各有四项时，表中可以有五行：两项颜色由蓝变紫，新增宽度 2，移除时长 150 毫秒，圆角 6 不变。未变化的圆角仍在表里，但不在变更集里。
+
+[宿主驱动](tests/integration/ThemeSnapshotHost/main.cpp) 另演示有序覆盖、固定与恢复引用、调整必需项和契约拒绝。按[源码与迁移安装包步骤](docs/validation/build.md#独立主题检查工具)运行，无需应用对象或显示服务。
+
 ## 提交一条诊断的参数
 
 扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。
