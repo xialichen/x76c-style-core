@@ -389,6 +389,8 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 用 `isEmpty()` 判空，`entries()` 取得全部 `(TokenId, Kind)` 记录的副本，每个变化标识只出现一次，顺序不保证。`kind(id)` 按完整标识查询，只有终点有值为 `Added`，只有起点有值为 `Removed`。两端都有值但[解析值不同或无法确认相等](docs/architecture/theme-model.md#设计值相等性)时为 `Modified`。例如 `accent` 改色，引用它的 `button.background` 也会单独列为修改。未变化或两端均无值时返回 `std::nullopt`。
 
+同一份快照与自身或其副本比较始终为空。独立准备的快照之间，原生值只有存储类型相同且能确认值相等才算未变化。原生整数 `6` 改为浮点数 `6.0` 或设计值 `Dimension(6)` 都是 `Modified`。无法可靠判等的原生值也记为 `Modified`，不影响其他项的比较。
+
 变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
 ## 提交一条诊断的参数

@@ -547,6 +547,7 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-
 ```
 
 - [DIFF-01～04](scenarios.md#比较方向与差异归类)：正反向比较，核对增删互换、引用随目标修改、等值圆角不变；与空快照双向比较，另验两份独立空快照。
+- [#58](https://github.com/xialichen/x76c-style-core/issues/58) · [DIFF-05、11～13、18～19](scenarios.md#比较方向与差异归类)：原生整数 `6` 与 `6`、`7`、`6.0` 和 `Dimension(6)` 分别比较。用 `custom.data` 保存并读回没有原生判等规则的 `std::vector<int>`，核对自比较和与快照副本比较均为空，同一输入独立准备两次则报告修改。将该项加入 A、B 后核对全部五条变化。
 - [DIFF-22～27、30、35](scenarios.md#变更集的内容)：未提交的 A → B 恰有四条记录；逐项查询并检查圆角及缺失材质均无记录，再次枚举核对标识、类别及出现次数，不约束顺序。
 
 ## 独立主题编辑器宿主
