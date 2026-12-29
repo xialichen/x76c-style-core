@@ -316,6 +316,14 @@ void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const Desig
     CHECK(purple.designValue(ACCENT).value().asColor() == EXPECTED_PURPLE);
 }
 
+widgets::PaletteConditions authorizeHighlight(QApplication &app)
+{
+    widgets::PaletteConditions conditions;
+    conditions.m_current = true;
+    conditions.m_authorization = widgets::PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+    return conditions;
+}
+
 void verifyPreflight(QApplication &app, BusinessWindow &window)
 {
     const Appearance before(window);
@@ -329,9 +337,7 @@ void verifyPreflight(QApplication &app, BusinessWindow &window)
     Subscriber subscriber;
     const ThemeSubscription subscription = subscriber.subscribe(context);
     const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
-    widgets::PaletteConditions conditions;
-    conditions.m_current = true;
-    conditions.m_authorization = widgets::PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+    widgets::PaletteConditions conditions = authorizeHighlight(app);
     CHECK(widgets::preflightPalette(purple, mapping, conditions).hasValue());
     before.checkUnchanged(window);
     conditions.m_authorization.reset();
@@ -356,13 +362,7 @@ void verifyApplication(QApplication &app, BusinessWindow &window)
     Subscriber subscriber;
     const ThemeSubscription subscription = subscriber.subscribe(context);
     const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
-    const auto authorize = [&app]()
-    {
-        PaletteConditions conditions;
-        conditions.m_current = true;
-        conditions.m_authorization = PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
-        return conditions;
-    };
+    const auto authorize = [&app]() { return authorizeHighlight(app); };
     const Appearance before(window);
     BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
     const int polishes = style.m_polishes;
@@ -513,13 +513,7 @@ widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,
                                                        const QPalette &output)
 {
     using namespace x76c::style::widgets;
-    const auto authorize = [&app]()
-    {
-        PaletteConditions conditions;
-        conditions.m_current = true;
-        conditions.m_authorization = PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
-        return conditions;
-    };
+    const auto authorize = [&app]() { return authorizeHighlight(app); };
     window.m_requests.push_back(Write::Palette);
     QApplication::setPalette(input);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
@@ -609,8 +603,14 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
 
     // PAL-15：放弃候选后再生成错误映射，不交付部分结果。
     const TokenId missing = X76C_TOKEN_ID("selection.missing");
-    const Result<QPalette> failed =
-        generatePalette(purple, {mapping.front(), {missing, QPalette::Inactive, QPalette::Highlight}}, dark);
+    const std::vector<PaletteMappingEntry> invalid{mapping.front(), {missing, QPalette::Inactive, QPalette::Highlight}};
+    const Result<QPalette> failed = generatePalette(purple, invalid, dark);
+    inspect(blue, purple, inputs.m_elevation);
+    CHECK(invalid.size() == 2);
+    CHECK(invalid[0].m_source == ACCENT && invalid[0].m_group == QPalette::Active &&
+          invalid[0].m_role == QPalette::Highlight);
+    CHECK(invalid[1].m_source == missing && invalid[1].m_group == QPalette::Inactive &&
+          invalid[1].m_role == QPalette::Highlight);
     CHECK(!failed.hasValue() && failed.failureReason());
     const Diagnostic &reason = *failed.failureReason();
     CHECK(reason.id() == PaletteDiagnostics::missingValue() && reason.severity() == DiagnosticSeverity::Error);
