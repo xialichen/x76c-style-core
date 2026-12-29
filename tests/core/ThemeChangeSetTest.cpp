@@ -5,6 +5,7 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <variant>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -41,6 +42,42 @@ void comparesActualNativeTypes()
                                     .snapshot()
                                     .value();
     checkEntries(ThemeChangeSet::compare(before, after), {{BORDER, Kind::Modified}});
+}
+
+void comparesNativeInteger()
+{
+    const auto snapshot = [](const TokenDefinition &radius)
+    { return ThemePreparation::prepareDeclarations({{RADIUS, radius}}).snapshot().value(); };
+    const ThemeSnapshot six = snapshot(TokenDefinition::literal(6));
+    checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6))), {});
+    checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(7))), {{RADIUS, Kind::Modified}});
+    checkEntries(
+        ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension"))))),
+        {{RADIUS, Kind::Modified}});
+    checkEntries(ThemeChangeSet::compare(six, snapshot(TokenDefinition::literal(6.0))), {{RADIUS, Kind::Modified}});
+}
+
+void comparesNativeDataWithoutEqualityRule()
+{
+    const TokenId data = X76C_TOKEN_ID("custom.data");
+    const std::vector<int> stops{10, 20};
+    const ThemeDefinition::Entry input{data, TokenDefinition::literal(stops)};
+    const ThemeSnapshot first = ThemePreparation::prepareDeclarations({input}).snapshot().value();
+    CHECK(std::get<std::vector<int>>(first.lookupNative<std::vector<int>>(data)) == stops);
+    checkEntries(ThemeChangeSet::compare(first, first), {});
+    checkEntries(ThemeChangeSet::compare(first, ThemeSnapshot{first}), {});
+
+    // 再次准备同一份输入，不能因载荷共享就判为相等。
+    const ThemeSnapshot second = ThemePreparation::prepareDeclarations({input}).snapshot().value();
+    CHECK(std::get<std::vector<int>>(second.lookupNative<std::vector<int>>(data)) == stops);
+    checkEntries(ThemeChangeSet::compare(first, second), {{data, Kind::Modified}});
+
+    checkEntries(ThemeChangeSet::compare(snapshotA({{input}}), snapshotB({{input}})),
+                 {{BORDER, Kind::Added},
+                  {ANIMATION, Kind::Removed},
+                  {ACCENT, Kind::Modified},
+                  {BACKGROUND, Kind::Modified},
+                  {data, Kind::Modified}});
 }
 
 void onlyMatchingIdentitiesInvokeComparator()
@@ -112,6 +149,8 @@ int main()
     const ThemeSnapshot anotherEmpty = ThemePreparation::prepareDeclarations({}).snapshot().value();
     checkEntries(ThemeChangeSet::compare(empty, anotherEmpty), {});
     comparesActualNativeTypes();
+    comparesNativeInteger();
+    comparesNativeDataWithoutEqualityRule();
     onlyMatchingIdentitiesInvokeComparator();
     return 0;
 }

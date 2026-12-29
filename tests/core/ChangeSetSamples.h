@@ -3,6 +3,8 @@
 
 #include <x76c/style/ThemePreparation.h>
 
+#include <vector>
+
 namespace x76c::style::tests::samples
 {
 inline const TokenId ACCENT = X76C_TOKEN_ID("accent");
@@ -17,25 +19,27 @@ inline TypeId builtIn(const QString &name)
     return type.value();
 }
 
-inline ThemeSnapshot snapshotA()
+inline ThemeSnapshot snapshotA(const std::vector<std::vector<ThemeLayer::Entry>> &layers = {})
 {
     return ThemePreparation::prepareDeclarations(
                {{ACCENT, TokenDefinition::literal(QStringLiteral("#0000ff"), builtIn(QStringLiteral("Color")))},
                 {BACKGROUND, TokenDefinition::reference(ACCENT)},
                 {RADIUS, TokenDefinition::literal(6, builtIn(QStringLiteral("Dimension")))},
-                {ANIMATION, TokenDefinition::literal(150, builtIn(QStringLiteral("Duration")))}})
+                {ANIMATION, TokenDefinition::literal(150, builtIn(QStringLiteral("Duration")))}},
+               layers)
         .snapshot()
         .value();
 }
 
-inline ThemeSnapshot snapshotB()
+inline ThemeSnapshot snapshotB(const std::vector<std::vector<ThemeLayer::Entry>> &layers = {})
 {
     const TypeId dimension = builtIn(QStringLiteral("Dimension"));
     return ThemePreparation::prepareDeclarations(
                {{ACCENT, TokenDefinition::literal(QStringLiteral("#800080"), builtIn(QStringLiteral("Color")))},
                 {BACKGROUND, TokenDefinition::reference(ACCENT)},
                 {RADIUS, TokenDefinition::literal(6.0, dimension)},
-                {BORDER, TokenDefinition::literal(2, dimension)}})
+                {BORDER, TokenDefinition::literal(2, dimension)}},
+               layers)
         .snapshot()
         .value();
 }
