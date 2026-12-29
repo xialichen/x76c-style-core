@@ -578,34 +578,41 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
         CHECK(ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
         subscriber.checkInitialOnly();
     };
-    const auto checkPreviewOnly = [&window, &before, &style, polishes, &dark, &original, &checkTheme]()
+    const auto checkPreviewOnly =
+        [&blue, &purple, &inputs, &mapping, &window, &before, &style, polishes, &dark, &original, &checkTheme]()
     {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationFontChange);
         before.checkUnchanged(window);
         CHECK(style.m_polishes == polishes && dark == original);
+        inspect(blue, purple, inputs.m_elevation);
+        CHECK(mapping.size() == 1 && mapping.front().m_source == ACCENT &&
+              mapping.front().m_group == QPalette::Active && mapping.front().m_role == QPalette::Highlight);
         checkTheme();
+    };
+    const auto checkNoWriteAccess = [&purple, &mapping, &checkPreviewOnly]()
+    {
+        checkPreviewOnly();
+        PaletteConditions denied;
+        denied.m_current = true;
+        const PaletteApplicationResult refused = applyPalette(purple, mapping, denied, {});
+        CHECK(refused.m_status == PaletteApplicationResult::Status::Rejected && !refused.wrotePalette());
+        CHECK(refused.m_diagnostics.size() == 1 &&
+              refused.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+        checkPreviewOnly();
     };
     // PAL-05、09：应用使用浅色，设置页显式预览深色，不提供写入权限。
     {
         const QPalette candidate = checked(generatePalette(purple, mapping, dark));
         CHECK(candidate == expected);
-        checkPreviewOnly();
+        checkNoWriteAccess();
     }
-    checkPreviewOnly();
-    PaletteConditions denied;
-    denied.m_current = true;
-    const PaletteApplicationResult refused = applyPalette(purple, mapping, denied, {});
-    CHECK(refused.m_status == PaletteApplicationResult::Status::Rejected && !refused.wrotePalette());
-    CHECK(refused.m_diagnostics.size() == 1 &&
-          refused.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
-    checkPreviewOnly();
+    checkNoWriteAccess();
 
     // PAL-15：放弃候选后再生成错误映射，不交付部分结果。
     const TokenId missing = X76C_TOKEN_ID("selection.missing");
     const std::vector<PaletteMappingEntry> invalid{mapping.front(), {missing, QPalette::Inactive, QPalette::Highlight}};
     const Result<QPalette> failed = generatePalette(purple, invalid, dark);
-    inspect(blue, purple, inputs.m_elevation);
     CHECK(invalid.size() == 2);
     CHECK(invalid[0].m_source == ACCENT && invalid[0].m_group == QPalette::Active &&
           invalid[0].m_role == QPalette::Highlight);
@@ -620,7 +627,7 @@ void verifyPreview(QApplication &app, BusinessWindow &window)
     CHECK(token && token->getIf<QString>() && *token->getIf<QString>() == missing.toString());
     CHECK(group && group->getIf<qint64>() && *group->getIf<qint64>() == QPalette::Inactive);
     CHECK(role && role->getIf<qint64>() && *role->getIf<qint64>() == QPalette::Highlight);
-    checkPreviewOnly();
+    checkNoWriteAccess();
 
     // PAL-14：确认时只复用映射，不复用预览时的底色。
     QPalette previewExpected = light;
