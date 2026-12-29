@@ -198,6 +198,60 @@ void advanceTo(ThemeContext &context, quint64 revision, const ThemeState &odd, c
     }
 }
 
+void initialStateOutlivesSubscription()
+{
+    Record record;
+    {
+        Preview preview;
+        QObject receiver;
+        {
+            ThemeSubscription subscription = record.subscribe(preview.m_context, receiver);
+            checkStart(record, preview.m_blue, 10);
+            subscription.cancel();
+        }
+        preview.submit(preview.m_green, 11);
+        deliverQueuedCalls();
+    }
+    CHECK(record.m_changes.empty());
+    checkStart(record, ThemeState(accentSnapshot(QStringLiteral("#0000ff")), EffectiveAppearance::Light), 10);
+}
+
+void notificationAndResultsOutliveContext()
+{
+    tests::FailingAccent accent;
+    ThemeStateChangePtr retained;
+    std::optional<ThemeSubmissionResult> changed;
+    std::optional<ThemeSubmissionResult> failed;
+    {
+        const ThemeState blue(accent.snapshot({0, 0, 255}), EffectiveAppearance::Light);
+        const ThemeState green(accent.snapshot({0, 255, 0}), EffectiveAppearance::Light);
+        ThemeContext context(blue);
+        advanceTo(context, 10, green, blue);
+        Record record;
+        QObject receiver;
+        ThemeSubscription subscription = record.subscribe(context, receiver);
+        checkStart(record, blue, 10);
+        changed = context.submit(green);
+        checkSuccess(changed.value(), Status::Changed, 11);
+        CHECK(context.revision() == 11);
+        checkState(context.state(), green);
+        CHECK(record.m_changes.size() == 1);
+        retained = record.m_changes.front();
+
+        accent.failNextComparison();
+        failed = context.submit(blue);
+        checkFailure(failed.value(), Failure::InternalError);
+        deliverQueuedCalls();
+        CHECK(context.revision() == 11);
+        checkState(context.state(), green);
+        CHECK(record.m_changes.size() == 1);
+        subscription.cancel();
+    }
+    checkChange(retained, ThemeState(accent.snapshot({0, 255, 0}), EffectiveAppearance::Light), 11);
+    checkSuccess(changed.value(), Status::Changed, 11);
+    checkFailure(failed.value(), Failure::InternalError);
+}
+
 void onlyRealChangesAfterTen()
 {
     tests::FailingAccent accent;
@@ -254,6 +308,8 @@ int main(int argc, char **argv)
     submissionResultsAndNotifications();
     typographyFollowsFailedSubmission();
     onlyRealChangesAfterTen();
+    initialStateOutlivesSubscription();
+    notificationAndResultsOutliveContext();
     reentryDoesNotInterruptDelivery(true);
     reentryDoesNotInterruptDelivery(false);
     return 0;

@@ -34,7 +34,9 @@ public:
         return m_state;
     }
 
-    /** @brief 取得可独立保留的 Token 变更集副本，不包含外观标志。 */
+    /** @brief 取得可独立保留的 Token 变更集副本，不包含外观标志。
+     *  完整通知持有新状态；仅保留变更集不会延长快照、设计值或类型实现的生命周期。
+     */
     [[nodiscard]] ThemeChangeSet changes() const
     {
         return m_changes;
