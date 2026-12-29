@@ -128,9 +128,18 @@ void independentProblemsSurviveCorrection()
 
 DesignType newDefinition(const TypeId &id)
 {
-    const auto definition =
+    const Result<DesignType> definition =
         DesignType::custom<int, int>(id, [](int value) { return Result<int>::success(value); }, std::equal_to<int>{});
     return definition.value();
+}
+
+Diagnostic requireTypeMismatch(const ConsumerCheck &check)
+{
+    CHECK(!check.satisfied());
+    const QVector<Diagnostic> problems = check.diagnostics();
+    CHECK(!problems.isEmpty());
+    CHECK(problems.first().id() == ConsumerDiagnostics::typeMismatch());
+    return problems.first();
 }
 
 void equalNamesDoNotProveIdentity()
@@ -146,12 +155,9 @@ void equalNamesDoNotProveIdentity()
             .value();
     CHECK(ConsumerCheck::evaluate(snapshot, {{stroke, original}}).satisfied());
     const ConsumerCheck check = ConsumerCheck::evaluate(snapshot, {{stroke, newDefinition(id.value())}});
-    CHECK(!check.satisfied());
-    const QVector<Diagnostic> problems = check.diagnostics();
-    CHECK(!problems.isEmpty());
-    CHECK(problems.first().id() == ConsumerDiagnostics::typeMismatch());
-    CHECK(argument(problems.first(), QStringLiteral("actualNamespace")) == QStringLiteral("vendor"));
-    CHECK(argument(problems.first(), QStringLiteral("actualLocalName")) == QStringLiteral("Stroke"));
+    const Diagnostic problem = requireTypeMismatch(check);
+    CHECK(argument(problem, QStringLiteral("actualNamespace")) == QStringLiteral("vendor"));
+    CHECK(argument(problem, QStringLiteral("actualLocalName")) == QStringLiteral("Stroke"));
 }
 
 void nativeIntegerIsNotADimension()
@@ -159,18 +165,14 @@ void nativeIntegerIsNotADimension()
     const ThemeSnapshot snapshot =
         ThemePreparation::prepareDeclarations({{WIDTH, TokenDefinition::literal(4)}}).snapshot().value();
     const ConsumerCheck check = ConsumerCheck::evaluate(snapshot, {{WIDTH, DIMENSION}});
-    CHECK(!check.satisfied());
-    const QVector<Diagnostic> problems = check.diagnostics();
-    CHECK(!problems.isEmpty());
-    CHECK(problems.first().id() == ConsumerDiagnostics::typeMismatch());
-    CHECK(argument(problems.first(), QStringLiteral("actualNativeType")) == QStringLiteral("int"));
-    CHECK(!problems.first().arguments().find(QStringLiteral("actualNamespace")));
-    CHECK(!problems.first().arguments().find(QStringLiteral("actualLocalName")));
+    const Diagnostic problem = requireTypeMismatch(check);
+    CHECK(argument(problem, QStringLiteral("actualNativeType")) == QStringLiteral("int"));
+    CHECK(!problem.arguments().find(QStringLiteral("actualNamespace")));
+    CHECK(!problem.arguments().find(QStringLiteral("actualLocalName")));
     const ThemeSnapshot floating =
         ThemePreparation::prepareDeclarations({{WIDTH, TokenDefinition::literal(4.0)}}).snapshot().value();
     const ConsumerCheck other = ConsumerCheck::evaluate(floating, {{WIDTH, DIMENSION}});
-    CHECK(!other.satisfied());
-    CHECK(argument(other.diagnostics().first(), QStringLiteral("actualNativeType")) == QStringLiteral("other"));
+    CHECK(argument(requireTypeMismatch(other), QStringLiteral("actualNativeType")) == QStringLiteral("other"));
 }
 } // namespace
 
