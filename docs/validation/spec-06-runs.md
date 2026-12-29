@@ -70,6 +70,30 @@
 
   独立工程和宿主子目录各核对 8 种开关组合以及不传项目选项的默认目标。复跑源码和移走原安装目录的静态、动态包：完整包按需提供 Widgets，无 Widgets 套件仍可只用核心。另在四套环境各用 CMake 3.16.8 的普通入口（Windows NMake、Linux Unix Makefiles），按配置分目录复跑 Debug、Release 的源码接入与静态、动态迁移包接入。每个环境每种配置各执行 21 次宿主，其中 5 次核对真实窗口。新版 CMake 每个环境另执行 38 次宿主，合计 320 次，不含单独的 C++20 编译选项检查。完整开发预设下四套环境分目录运行 Debug、Release，合计 508 次 CTest 执行；另按文档在 Linux 指定套件独立目录交替复跑 Qt 5 → 6 → 5。本轮只验 A、B，不包含路径 C。
 
+## #106 独立宿主实载与绘制证据
+
+对 `BusinessStyleHost` 单独采集加载记录，不用开发预设中 `X76CPathB` 的输出代替。下表每格 8 次，分别为上面四套环境的 Debug 和 Release。两列均用 C++17，复核的是 48 个接入组合，不重复计入前述 320 次宿主运行。普通入口在 Windows 使用 NMake，在 Linux 使用 Unix Makefiles。
+
+| 业务宿主接入方式 | CMake 3.16.8 普通入口 | Ninja Multi-Config 独立工程 | 实测的 `X76CStyleCore`、`X76CStyleWidgets` 来源 | PAL-56（回读 / 实绘） |
+| --- | ---: | ---: | --- | --- |
+| 源码子目录，动态链接 | 8/8 | 8/8 | 宿主构建树内的两个动态库 | `#800080` / `#00ff00` |
+| 迁移完整动态包 | 8/8 | 8/8 | 迁移后前缀的 `bin/`（Windows）或 `lib/`（Linux） | `#800080` / `#00ff00` |
+| 迁移完整静态包 | 8/8 | 8/8 | 未加载上述两个动态库；Qt 仍动态加载 | `#800080` / `#00ff00` |
+
+三种接入均核对编译和运行 Qt 版本、进程实际加载的 Core、Gui、Widgets 以及平台插件。Windows 读取运行中宿主的 `Process.Modules`，Linux 从 `LD_DEBUG=libs` 取 `calling init:` 路径；两边再与 `QT_DEBUG_PLUGINS=1` 的 `loaded library` 记录交叉核对。完整路径逐一匹配对应套件后，以下只列相对套件根目录的实载路径。`{模块}` 分别为 `Core`、`Gui`、`Widgets`，`{主版本}` 为 `5` 或 `6`。
+
+| 环境与套件 | 配置 | Qt 模块 | 平台插件 |
+| --- | --- | --- | --- |
+| Windows 5.15.2 和 6.5.3，`msvc2019_64` | Debug | `bin/Qt{主版本}{模块}d.dll` | `plugins/platforms/qwindowsd.dll` |
+| Windows 5.15.2 和 6.5.3，`msvc2019_64` | Release | `bin/Qt{主版本}{模块}.dll` | `plugins/platforms/qwindows.dll` |
+| WSLg 5.15.16，`x64-linux-dynamic` | Debug | `debug/lib/libQt5{模块}.so.5` | `debug/plugins/platforms/libqxcb.so` |
+| WSLg 5.15.16，`x64-linux-dynamic` | Release | `lib/libQt5{模块}.so.5` | `plugins/platforms/libqxcb.so` |
+| WSLg 6.5.3，`gcc_64` | Debug、Release | `lib/libQt6{模块}.so.6` | `plugins/platforms/libqxcb.so` |
+
+48 份记录都包含 `exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00`。同一进程还核对 B1～B5 结束时版本 1、通知 1 次，以及 Ocean → Forest 仅通知一次 5 → 6、后端部分完成后独立重试成功、再次授权免写。窗口绘制与回读分别判定。
+
+## 核心逐票回归
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
