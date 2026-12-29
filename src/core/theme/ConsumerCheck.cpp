@@ -22,6 +22,19 @@ DiagnosticId ConsumerDiagnostics::typeMismatch()
 
 namespace
 {
+QString nativeTypeName(std::type_index type)
+{
+    if (type == typeid(int))
+    {
+        return QStringLiteral("int");
+    }
+    if (type == typeid(double))
+    {
+        return QStringLiteral("double");
+    }
+    return QStringLiteral("other");
+}
+
 Diagnostic problem(const ConsumerRequirement &requirement, const std::optional<ThemeSnapshot::ActualType> &actual)
 {
     const TypeId expected = requirement.m_expected.id();
@@ -36,8 +49,7 @@ Diagnostic problem(const ConsumerRequirement &requirement, const std::optional<T
     }
     else if (actual)
     {
-        const bool isInt = std::get<std::type_index>(*actual) == typeid(int);
-        entries.append({QStringLiteral("actualNativeType"), isInt ? QStringLiteral("int") : QStringLiteral("other")});
+        entries.append({QStringLiteral("actualNativeType"), nativeTypeName(std::get<std::type_index>(*actual))});
     }
     const DiagnosticArgumentsCreationResult arguments = DiagnosticArguments::create(entries);
     return Diagnostic::create(actual ? ConsumerDiagnostics::typeMismatch() : ConsumerDiagnostics::missingValue(),
@@ -57,7 +69,12 @@ ConsumerCheck ConsumerCheck::evaluate(const ThemeSnapshot &snapshot,
     {
         if (!std::holds_alternative<DesignValue>(snapshot.lookupDesign(requirement.m_token, requirement.m_expected)))
         {
-            result.m_diagnostics.append(problem(requirement, snapshot.actualType(requirement.m_token)));
+            const std::optional<ThemeSnapshot::ActualType> actual = snapshot.actualType(requirement.m_token);
+            result.m_diagnostics.append(problem(requirement, actual));
+            if (actual && std::holds_alternative<std::type_index>(*actual))
+            {
+                result.m_nativeTypes.emplace(requirement.m_token, std::get<std::type_index>(*actual));
+            }
         }
     }
     return result;

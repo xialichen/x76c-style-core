@@ -8,6 +8,9 @@
 
 #include <QVector>
 
+#include <map>
+#include <optional>
+#include <typeindex>
 #include <vector>
 
 namespace x76c::style
@@ -31,8 +34,8 @@ namespace ConsumerDiagnostics
 
 /** @brief TypeMismatch：有值但类型身份不匹配。实际为设计值时必含 QString 参数
  * actualNamespace 和 actualLocalName；即使与预期同名也不代表身份相同。
- * 原生值改含 QString 参数 actualNativeType：int 表示原生 int，other 表示其他存储类型。
- * 需要精确核对其他原生类型时，使用当前快照的 storageType()，不以编译器的类型名作为契约。
+ * 原生值改含 QString 参数 actualNativeType：int、double 或 other（其他原生类型）。
+ * 用 ConsumerCheck::actualNativeType() 核对精确身份，不以编译器的类型名作为契约。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId typeMismatch();
 } // namespace ConsumerDiagnostics
@@ -51,6 +54,19 @@ public:
         return m_diagnostics.isEmpty();
     }
 
+    /** @brief 按诊断中的完整标识查询发生错型的原生类型。无此问题时返回空。
+     *  不保留原生值或快照；调用者须确保相关类型实现至少在使用类型身份期间有效。
+     */
+    [[nodiscard]] std::optional<std::type_index> actualNativeType(const TokenId &token) const
+    {
+        const auto position = m_nativeTypes.find(token);
+        if (position == m_nativeTypes.end())
+        {
+            return std::nullopt;
+        }
+        return position->second;
+    }
+
     /** @brief 返回独立的诊断集合，顺序不保证。 */
     [[nodiscard]] QVector<Diagnostic> diagnostics() const
     {
@@ -60,6 +76,7 @@ public:
 private:
     ConsumerCheck() = default;
     QVector<Diagnostic> m_diagnostics;
+    std::map<TokenId, std::type_index> m_nativeTypes;
 };
 } // namespace x76c::style
 #endif // X76C_STYLE_CONSUMERCHECK_H

@@ -13,6 +13,7 @@
 #include <QtGlobal>
 
 #include <functional>
+#include <typeindex>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -138,7 +139,10 @@ Diagnostic requireTypeMismatch(const ConsumerCheck &check)
     CHECK(!check.satisfied());
     const QVector<Diagnostic> problems = check.diagnostics();
     CHECK(!problems.isEmpty());
-    CHECK(problems.first().id() == ConsumerDiagnostics::typeMismatch());
+    for (const Diagnostic &problem : problems)
+    {
+        CHECK(problem.id() == ConsumerDiagnostics::typeMismatch());
+    }
     return problems.first();
 }
 
@@ -172,7 +176,37 @@ void nativeIntegerIsNotADimension()
     const ThemeSnapshot floating =
         ThemePreparation::prepareDeclarations({{WIDTH, TokenDefinition::literal(4.0)}}).snapshot().value();
     const ConsumerCheck other = ConsumerCheck::evaluate(floating, {{WIDTH, DIMENSION}});
-    CHECK(argument(requireTypeMismatch(other), QStringLiteral("actualNativeType")) == QStringLiteral("other"));
+    CHECK(argument(requireTypeMismatch(other), QStringLiteral("actualNativeType")) == QStringLiteral("double"));
+}
+
+struct CustomWidth
+{
+    int m_value;
+};
+
+void nativeIdentityOutlivesSnapshot()
+{
+    const ConsumerCheck check = ConsumerCheck::evaluate(
+        ThemePreparation::prepareDeclarations(
+            {{WIDTH, TokenDefinition::literal(CustomWidth{4})}, {TEXT, TokenDefinition::literal(4.0)}, {ACCENT, BLUE}})
+            .snapshot()
+            .value(),
+        OUTLINE);
+    bool customReported = false;
+    for (const Diagnostic &problem : check.diagnostics())
+    {
+        CHECK(problem.id() == ConsumerDiagnostics::typeMismatch());
+        if (argument(problem, QStringLiteral("tokenId")) == WIDTH.toString())
+        {
+            CHECK(argument(problem, QStringLiteral("actualNativeType")) == QStringLiteral("other"));
+            customReported = true;
+        }
+    }
+    CHECK(customReported);
+    CHECK(check.actualNativeType(WIDTH) == std::type_index(typeid(CustomWidth)));
+    CHECK(check.actualNativeType(TEXT) == std::type_index(typeid(double)));
+    CHECK(!check.actualNativeType(ACCENT));
+    CHECK(!check.actualNativeType(X76C_TOKEN_ID("unrelated")));
 }
 } // namespace
 
@@ -182,5 +216,6 @@ int main()
     independentProblemsSurviveCorrection();
     equalNamesDoNotProveIdentity();
     nativeIntegerIsNotADimension();
+    nativeIdentityOutlivesSnapshot();
     return 0;
 }
