@@ -1990,22 +1990,18 @@ void checkUnchangedHandoff(QApplication &app)
     ocean.checkOcean();
 }
 
+PaletteConditions unexpectedRecheck()
+{
+    CHECK(false);
+    return {};
+}
+
 void checkSwitchAffinity(QApplication &app)
 {
     OceanContext ocean;
     const ThemeState forest(selectionSnapshot(), EffectiveAppearance::Light);
     const auto attempt = [&app, &forest, &ocean]()
-    {
-        return switchPalette(ocean.m_context,
-                             forest,
-                             PAIR,
-                             allowed(app),
-                             []()
-                             {
-                                 CHECK(false);
-                                 return PaletteConditions{};
-                             });
-    };
+    { return switchPalette(ocean.m_context, forest, PAIR, allowed(app), unexpectedRecheck); };
     const PaletteSwitchResult worker = std::async(std::launch::async, attempt).get();
     CHECK(!worker.m_submission && !worker.m_application);
     rejected(worker.m_preflight, WidgetPaletteDiagnostics::guiThreadRequired());
@@ -2034,15 +2030,8 @@ void checkRejectedSubmission(QApplication &app, const Observer &observer)
     {
         CHECK(++publications == 1 && change->previousRevision() == 4 && change->currentRevision() == 5);
         ocean.checkOcean();
-        const PaletteSwitchResult attempt = switchPalette(ocean.m_context,
-                                                          forest,
-                                                          PAIR,
-                                                          allowed(app),
-                                                          []()
-                                                          {
-                                                              CHECK(false);
-                                                              return PaletteConditions{};
-                                                          });
+        const PaletteSwitchResult attempt =
+            switchPalette(ocean.m_context, forest, PAIR, allowed(app), unexpectedRecheck);
         CHECK(attempt.m_preflight.hasValue() && attempt.m_preflight.value().size() == 2);
         CHECK(attempt.m_submission && attempt.m_submission->status() == ThemeSubmissionResult::Status::Failed);
         CHECK(attempt.m_submission->failure() == ThemeSubmissionResult::Failure::ReentrantSubmission);

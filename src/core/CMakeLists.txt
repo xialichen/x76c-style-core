@@ -33,6 +33,13 @@ target_compile_features(X76CStyleCore PUBLIC cxx_std_17)
 target_include_directories(X76CStyleCore PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
 target_link_libraries(X76CStyleCore PUBLIC Qt${X76CStyleCore_QtMajor}::Core Qt${X76CStyleCore_QtMajor}::Gui)
 
+# 交接只用于同一次构建中的后端和发布测试。不开放整个 theme 目录，不安装或导出。
+if(X76C_STYLECORE_BUILD_WIDGETS OR X76C_STYLECORE_BUILD_TESTS)
+    configure_file(theme/ThemeTransaction.h handoff/ThemeTransaction.h COPYONLY)
+    add_library(X76CThemeTransaction INTERFACE)
+    target_include_directories(X76CThemeTransaction INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/handoff")
+endif()
+
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 set(packageDir "${CMAKE_INSTALL_LIBDIR}/cmake/X76CStyleCore")
