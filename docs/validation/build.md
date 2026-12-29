@@ -57,6 +57,8 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 ## 可选目标验收
 
+以下是首期目标矩阵。当前 [#106](https://github.com/xialichen/x76c-style-core/issues/106) 只核对其中已交付的 A、B，含 C 的两行暂按 A、B 验收。示例和测试同时开启时，已有示例也注册为 CTest 用例。
+
 分别用干净构建目录验证独立构建和子目录接入。以下三列依次对应 `X76C_STYLECORE_BUILD_WIDGETS`、`X76C_STYLECORE_BUILD_EXAMPLES`、`X76C_STYLECORE_BUILD_TESTS`。核对项目实际生成的库和可执行目标，而不只检查缓存变量。
 
 | Widgets | 示例 | 测试 | 生成的库 | 生成的示例 | 测试范围 |
@@ -72,6 +74,20 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 -   不传项目选项时，即使宿主启用测试且 Qt Widgets 可用，结果也应与首行一致。完整开发预设应与末行一致。两种情况下默认链接形式均为动态库。
 -   禁用 Qt Widgets 包查找，前四组仍应能在具备各自必要依赖的环境中构建。显式开启 Widgets 则须在配置阶段报告缺失依赖，不得自动退回仅核心。
+
+### 示例 A 和 B
+
+普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，不开测试也能直接运行。两个目标均只链接公开入口。源码和迁移包的独立工程名、选项及测试名不变。
+
+CMake 3.25+、Ninja Multi-Config，在根目录用完整开发预设复跑示例（不同 Qt 使用不同构建目录，Windows 设置相应的 Qt DLL 路径）：
+
+```sh
+cmake --preset development -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DCMAKE_CXX_STANDARD=17
+cmake --build --preset development-debug --target X76CPathA X76CPathB
+ctest --preset development-debug -V -R '^Examples\.X76CPath[AB]$'
+```
+
+用 `development-release` 复跑后两步。`development` 显式开启四项，`default` 不改变库默认选项。B 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、`PAL-56` 窗口及绘制证据、两条流程结果；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
 
 ## 链接形式验收
 
@@ -813,7 +829,12 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 
 ### 独立业务样式宿主
 
-[#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 是路径 B 的无换色请求对照。源码宿主显式启用适配层，仅链接 `X76C::StyleWidgets`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
+[#89](https://github.com/xialichen/x76c-style-core/issues/89) 的 [BusinessStyleHost](../../tests/integration/BusinessStyleHost/) 包含路径 B 的无换色请求对照。源码宿主显式启用适配层，仅链接 `X76C::StyleWidgets`，不使用样式注册、标准主题或管理器。`QT_PREFIX` 指向带 Widgets 的 Qt 套件，运行时使用匹配的平台插件。Windows 的 DLL 路径同上。
+
+[#106](https://github.com/xialichen/x76c-style-core/issues/106) 在同一个宿主中分别检查：
+
+- `verifyFreshAuthorization` 连跑 B1～B5：按契约查询、只提交、只改活动组选区；宿主换样式、字体和正文后，确认绿色仍在，再授权从绿写紫。等值提交和非法颜色准备后分别发起未授权请求，检查拒绝、版本与通知。
+- `verifySwitch` 先跑正常写入，再从独立的 Ocean 版本 5 开始。Forest 预览保留纹理 A；应用改用 B，完整写入后才由宿主干预非活动组选区。检查 `PartiallyApplied`、未满足目标、整次部分成功和结果先于唯一的 5 → 6 通知。后两次只调用 `applyPalette`，重新确认目标与授权，分别检查 `Applied`、`AlreadySatisfied`、旧结果及保留的画刷。
 
 两种宿主均包含真实窗口绘制检查，请在 Windows 桌面（`windows`）或 WSLg 图形会话（`QT_QPA_PLATFORM=xcb`）运行。缺少图形会话时将 PAL-56 记为未完成，不用无头插件替代。保留下方 `ctest -V` 输出的 `PAL-56` 行，逐环境记录 Qt 版本、平台插件、窗口暴露状态和四项颜色证据。
 

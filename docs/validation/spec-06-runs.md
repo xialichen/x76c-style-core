@@ -57,6 +57,19 @@
 
 - **#105 · 独立后端重试**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复核真实失败后的独立换色、新授权和旧目标失效时的拦截。
 
+- **#106 · 完整业务宿主**：用[完整开发预设](build.md#示例-a-和-b)在下列四套环境各复跑 Debug、Release。路径 A 不需要 Widgets 或显示服务。路径 B 的编译与运行 Qt 版本一致；平台插件按 `QT_DEBUG_PLUGINS=1` 的实际加载记录核对。Linux 另核对 `moc` 和加载器的库路径，按 Qt 5 → 6 → 5 复跑，均来自相应套件。
+
+  | 环境 | CMake（Ninja Multi-Config） | 编译和运行 Qt | 平台插件（Debug / Release） |
+  | --- | --- | --- | --- |
+  | Windows x64 | 3.30.0-rc4 | 5.15.2 | `qwindowsd.dll` / `qwindows.dll` |
+  | Windows x64 | 3.30.0-rc4 | 6.5.3 | `qwindowsd.dll` / `qwindows.dll` |
+  | Ubuntu 24.04.2 x64 · WSLg | 3.28.3 | 5.15.16 | `libqxcb.so` / `libqxcb.so` |
+  | Ubuntu 24.04.2 x64 · WSLg | 3.28.3 | 6.5.3 | `libqxcb.so` / `libqxcb.so` |
+
+  八次路径 B 示例均显示真实窗口（`exposed=1`），候选和回读为 `#800080`，业务样式绘制与选区中心像素为 `#00ff00`。B1～B5 从蓝写紫、业务选绿后再次写紫；等值提交与非法颜色后仍为版本 1、一次通知，均无续权。另一序列中预览保留纹理 A，实际应用保留 B；仅 `Inactive / Highlight` 未满足，首次结果为 `PartiallyApplied`，先取得结果再通知一次 5 → 6。两次新授权依次为 `Applied`、`AlreadySatisfied`，没有再提交或发布。
+
+  独立工程和宿主子目录各核对 8 种开关组合以及不传项目选项的默认目标。复跑源码和移走原安装目录的静态、动态包：完整包按需提供 Widgets，无 Widgets 套件仍可只用核心。另以 CMake 3.16.8 的普通入口复跑 Release（Windows NMake、Linux Unix Makefiles）。本轮只验 A、B，不包含路径 C。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -82,3 +95,4 @@
 | [#103](https://github.com/xialichen/x76c-style-core/issues/103) 提交无变化也可换色，主题变化也可无需写入 | 61 | 60 | 通过 | 19 |
 | [#104](https://github.com/xialichen/x76c-style-core/issues/104) 主题已提交后，换色失败不能回退主题或扣留通知 | 61 | 60 | 通过 | 19 |
 | [#105](https://github.com/xialichen/x76c-style-core/issues/105) 只重试仍有效的换色目标，不重新提交主题 | 61 | 60 | 通过 | 19 |
+| [#106](https://github.com/xialichen/x76c-style-core/issues/106) 用同一独立宿主复跑路径 B 与 Ocean → Forest 完整场景 | 61 | 60 | 通过 | 19 |

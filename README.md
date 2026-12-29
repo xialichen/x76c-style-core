@@ -8,6 +8,12 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 启用可选的 Widgets 组件后，应用可[单次应用调色板](#单次应用调色板)，也可[协调主题提交与换色](#协调主题提交与换色)。
 
+## 运行示例
+
+在已配置 Qt 套件的环境中，用 `cmake -S . -B build/examples -DX76C_STYLECORE_BUILD_EXAMPLES=ON` 配置，再用 `cmake --build build/examples --config Debug --target X76CPathA` 构建[主题快照检查工具](tests/integration/ThemeSnapshotHost/)。它只依赖核心，不需要应用对象、主题上下文或显示服务。
+
+配置时另加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON` 可构建 `X76CPathB`。在图形会话中运行这个[业务样式宿主](tests/integration/BusinessStyleHost/)，它会短暂显示选区、检查实际绘制，演示单次授权换色以及 Ocean → Forest 部分完成后的重试与免写，然后自动退出。见[完整开发预设和复跑步骤](docs/validation/build.md#示例-a-和-b)。
+
 ## 创建第一个 Token 标识
 
 宿主提供 Qt 5.15 或 Qt 6.5 及以上的 Core、Gui 开发组件。假设项目位于宿主的 `third_party/x76c-style-core` 目录，已有可执行目标 `MyApp`：
