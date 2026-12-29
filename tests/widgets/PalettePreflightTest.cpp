@@ -17,7 +17,7 @@
 
 #include "../core/PaletteMappingSamples.h"
 
-#include "../integration/BusinessStyleHost/PaletteChecks.h"
+#include "../../examples/BusinessStyleHost/PaletteChecks.h"
 
 #include <QApplication>
 #include <QBrush>
@@ -63,7 +63,7 @@
 namespace
 {
 using namespace x76c::style;
-using x76c::style::tests::matchesSubmission;
+using x76c::style::examples::matchesSubmission;
 using namespace x76c::style::widgets;
 using namespace x76c::style::tests::samples;
 

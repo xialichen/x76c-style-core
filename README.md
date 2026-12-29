@@ -10,9 +10,9 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 ## 运行示例
 
-在已配置 Qt 套件的环境中，用 `cmake -S . -B build/examples -DX76C_STYLECORE_BUILD_EXAMPLES=ON` 配置，再用 `cmake --build build/examples --config Debug --target X76CPathA` 构建[主题快照检查工具](tests/integration/ThemeSnapshotHost/)。它只依赖核心，不需要应用对象、主题上下文或显示服务。
+在已配置 Qt 套件的环境中，用 `cmake -S . -B build/examples -DX76C_STYLECORE_BUILD_EXAMPLES=ON` 配置，再用 `cmake --build build/examples --config Debug --target X76CPathA` 构建[主题快照检查工具](examples/ThemeSnapshotHost/)。它只依赖核心，不需要应用对象、主题上下文或显示服务。
 
-配置时另加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON` 可构建 `X76CPathB`。在图形会话中运行这个[业务样式宿主](tests/integration/BusinessStyleHost/)，它会短暂显示选区、检查实际绘制，演示单次授权换色以及 Ocean → Forest 部分完成后的重试与免写，然后自动退出。见[完整开发预设和复跑步骤](docs/validation/build.md#示例-a-和-b)。
+配置时另加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON` 可构建 `X76CPathB`。在图形会话中运行这个[业务样式宿主](examples/BusinessStyleHost/)，它会短暂显示选区、检查实际绘制，演示单次授权换色以及 Ocean → Forest 部分完成后的重试与免写，然后自动退出。见[完整开发预设和复跑步骤](docs/validation/build.md#示例-a-和-b)。
 
 ## 创建第一个 Token 标识
 
@@ -415,9 +415,9 @@ bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
 
 ### 只凭快照生成对照表
 
-[ThemeSnapshotHost](tests/integration/ThemeSnapshotHost/) 将准备和检查分开。[检查方](tests/integration/ThemeSnapshotHost/Inspector.cpp) 的 `inspector::inspect(before, after)` 只接收两份快照，合并两端的 `tokenIds()`，用 `actualType()` 识别类型，向各自的快照取值，再用变更集标出变化。两端各有四项时，表中可以有五行：两项颜色由蓝变紫，新增宽度 2，移除时长 150 毫秒，圆角 6 不变。未变化的圆角仍在表里，但不在变更集里。
+[ThemeSnapshotHost](examples/ThemeSnapshotHost/) 将准备和检查分开。[检查方](examples/ThemeSnapshotHost/Inspector.cpp) 的 `inspector::inspect(before, after)` 只接收两份快照，合并两端的 `tokenIds()`，用 `actualType()` 识别类型，向各自的快照取值，再用变更集标出变化。两端各有四项时，表中可以有五行：两项颜色由蓝变紫，新增宽度 2，移除时长 150 毫秒，圆角 6 不变。未变化的圆角仍在表里，但不在变更集里。
 
-[宿主驱动](tests/integration/ThemeSnapshotHost/main.cpp) 另演示有序覆盖、固定与恢复引用、调整必需项和契约拒绝。按[源码与迁移安装包步骤](docs/validation/build.md#独立主题检查工具)运行，无需应用对象或显示服务。
+[宿主驱动](examples/ThemeSnapshotHost/main.cpp) 另演示有序覆盖、固定与恢复引用、调整必需项和契约拒绝。按[源码与迁移安装包步骤](docs/validation/build.md#独立主题检查工具)运行，无需应用对象或显示服务。
 
 ## 预览调色板换色
 
@@ -497,7 +497,7 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
     conditions, currentConditions);
 ```
 
-`m_status` 区分拒绝、空映射、目标已满足和写入后的完成情况。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
+`m_status` 区分拒绝、空映射、目标已满足和写入后的完成情况。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](examples/BusinessStyleHost/main.cpp)的 `verifyApplication`。
 
 在没有授权、隔离或证据异常时，写入后全部满足为 `Applied`，全部未满足为 `NotSatisfied`，两者都有为 `PartiallyApplied`。只要有一项无法可靠确认，就返回 `Unconfirmed`，保留其余目标的结论。重试或宿主改色不改写旧结果和诊断。
 
@@ -552,7 +552,7 @@ const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
 
 只提交主题用 `context.submit()`，不触发换色。之后独立调用 `widgets::applyPalette()` 只返回本次后端结果，即使失败也不改写先前提交或重复通知。
 
-见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
+见[业务宿主](examples/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
 
 ### 只重试换色
 

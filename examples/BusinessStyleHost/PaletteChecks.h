@@ -1,5 +1,5 @@
-#ifndef X76C_STYLE_TESTS_BUSINESSSTYLEHOST_PALETTECHECKS_H
-#define X76C_STYLE_TESTS_BUSINESSSTYLEHOST_PALETTECHECKS_H
+#ifndef X76C_STYLE_EXAMPLES_BUSINESSSTYLEHOST_PALETTECHECKS_H
+#define X76C_STYLE_EXAMPLES_BUSINESSSTYLEHOST_PALETTECHECKS_H
 
 #include <QBrush>
 #include <QColor>
@@ -10,7 +10,7 @@
 
 #include <optional>
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 // 提交记录独立保存像素，不能用 Qt 的纹理缓存标识判断画刷内容。
 inline bool matchesSubmission(const std::optional<QPalette> &submitted, const QPalette &expected)
@@ -47,5 +47,5 @@ inline bool matchesSubmission(const std::optional<QPalette> &submitted, const QP
     }
     return true;
 }
-} // namespace x76c::style::tests
-#endif // X76C_STYLE_TESTS_BUSINESSSTYLEHOST_PALETTECHECKS_H
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_BUSINESSSTYLEHOST_PALETTECHECKS_H
