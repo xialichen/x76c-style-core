@@ -1,9 +1,13 @@
+#include <x76c/style/Diagnostic.h>
+#include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
@@ -21,7 +25,9 @@
 #include <QPixmapCache>
 #include <QPointer>
 #include <QSize>
+#include <QString>
 #include <QStyle>
+#include <QTransform>
 #include <QWidget>
 
 #include <algorithm>
@@ -499,6 +505,158 @@ void verifySelectionPair(QApplication &app, BusinessWindow &window)
     checkPair(app, window, forest, mapping, Status::Applied);
 }
 
+widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,
+                                                       BusinessWindow &window,
+                                                       const std::vector<PaletteMappingEntry> &mapping,
+                                                       const QPalette &input,
+                                                       const ThemeSnapshot &snapshot,
+                                                       const QPalette &output)
+{
+    using namespace x76c::style::widgets;
+    const auto authorize = [&app]()
+    {
+        PaletteConditions conditions;
+        conditions.m_current = true;
+        conditions.m_authorization = PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+        return conditions;
+    };
+    window.m_requests.push_back(Write::Palette);
+    QApplication::setPalette(input);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(QApplication::palette() == input);
+    const Appearance before(window);
+    const BusinessStyle &style = dynamic_cast<BusinessStyle &>(*before.m_style);
+    const int count = style.m_polishes;
+    const std::size_t events = window.m_appearanceEvents.size();
+    const PaletteApplicationResult result = applyPalette(snapshot, mapping, authorize(), authorize);
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
+    CHECK(result.m_submitted == output && result.m_targets.size() == 1);
+    const PaletteObservation &item = result.m_targets.front();
+    CHECK(item.m_mapping.m_source == ACCENT && item.m_mapping.m_group == QPalette::Active &&
+          item.m_mapping.m_role == QPalette::Highlight);
+    CHECK(item.m_expected == output.brush(QPalette::Active, QPalette::Highlight) && item.m_actual == item.m_expected);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(QApplication::palette() == output && QApplication::font() == before.m_font);
+    CHECK(before.m_style && QApplication::style() == before.m_style.data() && style.m_polishes > count);
+    CHECK(window.m_appearanceEvents.size() > events);
+    for (std::size_t i = events; i < window.m_appearanceEvents.size(); ++i)
+    {
+        CHECK(window.m_appearanceEvents[i] == QEvent::ApplicationPaletteChange);
+    }
+    return result;
+}
+
+void verifyPreview(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    const Inputs inputs;
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber subscriber;
+    const ThemeSubscription subscription = subscriber.subscribe(context);
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
+    QPalette light = QApplication::palette();
+    light.setColor(QPalette::Active, QPalette::WindowText, Qt::black);
+    light.setColor(QPalette::Active, QPalette::Window, Qt::white);
+    light.setColor(QPalette::Active, QPalette::Highlight, Qt::blue);
+    window.m_requests.push_back(Write::Palette);
+    QApplication::setPalette(light);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationFontChange);
+    const Appearance before(window);
+    CHECK(before.m_palette == light);
+    const BusinessStyle &style = dynamic_cast<BusinessStyle &>(*before.m_style);
+    const int polishes = style.m_polishes;
+    QPalette dark = light;
+    dark.setColor(QPalette::Active, QPalette::WindowText, Qt::white);
+    dark.setColor(QPalette::Active, QPalette::Window, QColor(48, 48, 48));
+    const QPalette original = dark;
+    const QBrush target(QColor(128, 0, 128));
+    QPalette expected = dark;
+    expected.setBrush(QPalette::Active, QPalette::Highlight, target);
+    const auto checkTheme = [&context, &blue, &subscriber]()
+    {
+        CHECK(context.revision() == 0 && context.state().appearance() == EffectiveAppearance::Light);
+        CHECK(ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
+        subscriber.checkInitialOnly();
+    };
+    const auto checkPreviewOnly = [&window, &before, &style, polishes, &dark, &original, &checkTheme]()
+    {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationFontChange);
+        before.checkUnchanged(window);
+        CHECK(style.m_polishes == polishes && dark == original);
+        checkTheme();
+    };
+    // PAL-05、09：应用使用浅色，设置页显式预览深色，不提供写入权限。
+    {
+        const QPalette candidate = checked(generatePalette(purple, mapping, dark));
+        CHECK(candidate == expected);
+        checkPreviewOnly();
+    }
+    checkPreviewOnly();
+    PaletteConditions denied;
+    denied.m_current = true;
+    const PaletteApplicationResult refused = applyPalette(purple, mapping, denied, {});
+    CHECK(refused.m_status == PaletteApplicationResult::Status::Rejected && !refused.wrotePalette());
+    CHECK(refused.m_diagnostics.size() == 1 &&
+          refused.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    checkPreviewOnly();
+
+    // PAL-15：放弃候选后再生成错误映射，不交付部分结果。
+    const TokenId missing = X76C_TOKEN_ID("selection.missing");
+    const Result<QPalette> failed =
+        generatePalette(purple, {mapping.front(), {missing, QPalette::Inactive, QPalette::Highlight}}, dark);
+    CHECK(!failed.hasValue() && failed.failureReason());
+    const Diagnostic &reason = *failed.failureReason();
+    CHECK(reason.id() == PaletteDiagnostics::missingValue() && reason.severity() == DiagnosticSeverity::Error);
+    const DiagnosticArgumentValue *token = reason.arguments().find(QStringLiteral("tokenId"));
+    const DiagnosticArgumentValue *group = reason.arguments().find(QStringLiteral("group"));
+    const DiagnosticArgumentValue *role = reason.arguments().find(QStringLiteral("role"));
+    CHECK(token && token->getIf<QString>() && *token->getIf<QString>() == missing.toString());
+    CHECK(group && group->getIf<qint64>() && *group->getIf<qint64>() == QPalette::Inactive);
+    CHECK(role && role->getIf<qint64>() && *role->getIf<qint64>() == QPalette::Highlight);
+    checkPreviewOnly();
+
+    // PAL-14：确认时只复用映射，不复用预览时的底色。
+    QPalette previewExpected = light;
+    previewExpected.setBrush(QPalette::Active, QPalette::Highlight, target);
+    const QPalette preview = checked(generatePalette(purple, mapping, light));
+    CHECK(preview == previewExpected && light == before.m_palette);
+    checkPreviewOnly();
+    const PaletteApplicationResult first = applyAfterHostChange(app, window, mapping, dark, purple, expected);
+    checkTheme();
+    CHECK(preview == previewExpected && preview != *first.m_submitted);
+
+    // PAL-55：宿主只换按钮纹理，重新授权时将选区从紫色换回蓝色。
+    QImage tile(2, 1, QImage::Format_RGB32);
+    tile.fill(Qt::yellow);
+    tile.setPixelColor(1, 0, Qt::red);
+    QBrush replacement(tile);
+    replacement.setTransform(QTransform::fromScale(2, 3));
+    QPalette changed = QApplication::palette();
+    const QBrush previous = changed.brush(QPalette::Active, QPalette::Button);
+    CHECK(previous.style() == Qt::TexturePattern && previous.textureImage() != tile);
+    CHECK(previous.transform() != replacement.transform());
+    changed.setBrush(QPalette::Active, QPalette::Button, replacement);
+    QPalette finalPalette = changed;
+    finalPalette.setColor(QPalette::Active, QPalette::Highlight, QColor(0, 90, 200));
+    const PaletteApplicationResult second = applyAfterHostChange(app, window, mapping, changed, blue, finalPalette);
+    for (const QPalette &palette : {*second.m_submitted, QApplication::palette()})
+    {
+        const QBrush button = palette.brush(QPalette::Active, QPalette::Button);
+        CHECK(button.style() == Qt::TexturePattern && button.textureImage() == tile);
+        CHECK(button.transform() == replacement.transform());
+    }
+    checkTheme();
+    CHECK(first.m_submitted == expected && first.m_targets.front().m_actual == target);
+    CHECK(preview == previewExpected && dark == original);
+}
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -582,4 +740,5 @@ int main(int argc, char **argv)
     verifyPreflight(application, window);
     verifyApplication(application, window);
     verifySelectionPair(application, window);
+    verifyPreview(application, window);
 }
