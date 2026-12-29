@@ -2,7 +2,6 @@
 #define X76C_STYLE_THEMECHANGESET_H
 
 #include <x76c/style/StyleCoreExport.h>
-#include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/TokenId.h>
 
 #include <optional>
@@ -11,6 +10,8 @@
 
 namespace x76c::style
 {
+class ThemeSnapshot;
+
 /** @brief 独立只读的主题变更集。仅保留变化标识和类别，不持有快照、值或类型实现。 */
 class ThemeChangeSet final
 {
