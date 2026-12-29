@@ -1,7 +1,10 @@
 #ifndef X76C_STYLE_THEMECONTEXT_H
 #define X76C_STYLE_THEMECONTEXT_H
 
+#include <x76c/style/StyleCoreExport.h>
 #include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeSubmissionResult.h>
 
 #include <QObject>
 #include <QtGlobal>
@@ -9,11 +12,19 @@
 namespace x76c::style
 {
 /** @brief 由调用方独立持有的主题上下文。仅在所属线程访问；跨线程请交接已取得的状态值。 */
-class ThemeContext final : public QObject
+class X76C_STYLECORE_EXPORT ThemeContext final : public QObject
 {
+    Q_OBJECT
+
+Q_SIGNALS:
+    /** @brief 仅在真实变更生效后发出一次非空通知，不提供初始同步。
+     *  支持 Qt 排队连接。跨线程接收者应读取通知本身，不回查上下文。
+     */
+    void sig_stateChanged(x76c::style::ThemeStateChangePtr change);
+
 public:
     /** @brief 直接采用完整初始状态，不重新准备快照或推断外观。 */
-    explicit ThemeContext(const ThemeState &initialState) : m_state(initialState) {}
+    explicit ThemeContext(const ThemeState &initialState);
 
     /** @brief 取得当前完整状态的副本，可在上下文销毁后继续读取。 */
     [[nodiscard]] ThemeState state() const
@@ -27,9 +38,17 @@ public:
         return m_revision;
     }
 
+    /** @brief 在所属线程提交完整候选状态，不重新准备快照。
+     *  快照等值且外观相同时保留原状态及版本；否则成功时采用整个候选状态并增版一次。
+     *  从比较到同步发布结束，拒绝对本上下文的重入提交。比较器异常报告为内部失败。
+     *  失败不改变状态或版本，不发出通知。调用方须保证上下文存活至返回，槽不得抛出异常。
+     */
+    [[nodiscard]] ThemeSubmissionResult submit(ThemeState candidate);
+
 private:
     ThemeState m_state;
     quint64 m_revision = 0;
+    bool m_submitting = false;
 };
 } // namespace x76c::style
 #endif // X76C_STYLE_THEMECONTEXT_H

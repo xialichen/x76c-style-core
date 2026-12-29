@@ -14,16 +14,19 @@ endif()
 add_library(X76C::StyleCore ALIAS X76CStyleCore)
 
 set_target_properties(X76CStyleCore PROPERTIES
+    AUTOMOC ON
     EXPORT_NAME StyleCore
     DEFINE_SYMBOL X76C_STYLECORE_BUILD
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN YES
 )
 target_sources(X76CStyleCore PRIVATE
+    include/x76c/style/ThemeContext.h
     diagnostics/Diagnostic.cpp
     diagnostics/DiagnosticArguments.cpp
     theme/NativeEquality.cpp
     theme/ThemeChangeSet.cpp
+    theme/ThemeContext.cpp
     theme/ThemeDefinition.cpp
     theme/ThemePreparation.cpp
     tokens/TokenId.cpp

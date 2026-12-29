@@ -11,3 +11,4 @@
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#66](https://github.com/xialichen/x76c-style-core/issues/66) 从显式就绪快照创建并读取独立主题上下文 | 54 | 53 | 通过 | 16 |
+| [#67](https://github.com/xialichen/x76c-style-core/issues/67) 提交配色并从结果和 Qt 信号核对真实变化 | 55 | 54 | 通过 | 18 |
