@@ -36,6 +36,19 @@
 
 - **#101 · 业务绘制**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。验证真实窗口使用业务样式绘制的颜色独立于调色板的候选和实际回读。
 
+  以下是源码宿主的 `BusinessStyle.SourceHost` 实测记录。Linux 使用 WSLg 会话的 X11 套接字（已核对与 WSLg 的 `X0` 为同一套接字），没有使用无头平台。真实窗口暴露并完成绘制后先读取业务样式收到的选区画刷和实际采用的颜色，再用控件选区中心像素交叉核对；未用截图代替写入或样式调用证据。
+
+| 图形环境 | 配置 | 宿主输出 |
+| --- | --- | --- |
+| Windows | Debug | `PAL-56 Qt=5.15.2 platform=windows exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| Windows | Release | `PAL-56 Qt=5.15.2 platform=windows exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| Windows | Debug | `PAL-56 Qt=6.5.3 platform=windows exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| Windows | Release | `PAL-56 Qt=6.5.3 platform=windows exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| WSL2 / WSLg | Debug | `PAL-56 Qt=5.15.16 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| WSL2 / WSLg | Release | `PAL-56 Qt=5.15.16 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| WSL2 / WSLg | Debug | `PAL-56 Qt=6.5.3 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+| WSL2 / WSLg | Release | `PAL-56 Qt=6.5.3 platform=xcb exposed=1 candidate=solid:#800080 readback=solid:#800080 style=#00ff00 pixel=#00ff00` |
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
