@@ -799,9 +799,17 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 
 另验缺少任一回调时在交付前拒绝建立订阅。
 
+[ThemeContext.Consumers](../../tests/core/ThemeConsumersTest.cpp) 用两份持续订阅分别记录初始同步和后续通知，独立核对提交结果与上下文：
+
+-   CTX-12：两方均收到跨契约的 B，仍要求 `button.radius` 的一方保留 A，另一方采用 B，上下文仍为 B。实际样式接入由 SPEC-07 联验。
+-   CTX-25：从蓝色 `Light` 同时切换到紫色 `Dark`，两份同步回调立即读到与通知相同的完整状态和版本 `1`。
+-   [提交结果与通知验收](scenarios.md#提交结果与通知验收)：从 `0` 逐行核对强调色、重复及等值提交、仅外观、两者同时变化和内部失败。另验一方重入提交相同或不同状态均失败，两方各收到一次完整的 `5 → 6`。
+-   独立重跑强调色、仅外观、无变化、内部失败、字号变化，版本依次为 `1、2、2、2、3`。
+-   SUB-10：单个 `accent` 从蓝色 `Light` 的 `10` 切到绿色 `Light` 的 `11`，重复提交和比较异常均不通知，最后仅改为 `Dark`。每份订阅只收到 `10 → 11`、`11 → 12`。
+
 ```sh
-cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest
-(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication)$' --output-on-failure)
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest X76CThemeConsumersTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication|Consumers)$' --output-on-failure)
 ```
 
 ## 独立主题运行时宿主
