@@ -1,3 +1,4 @@
+#include <x76c/style/Color.h>
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
@@ -11,6 +12,7 @@
 #include <x76c/style/ThemeStateChange.h>
 #include <x76c/style/ThemeSubmissionResult.h>
 #include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
 #include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 #include <x76c/style/widgets/PaletteSwitch.h>
@@ -537,13 +539,16 @@ void checkPair(QApplication &app,
                BusinessWindow &window,
                const ThemeSnapshot &forest,
                const std::vector<PaletteMappingEntry> &mapping,
-               widgets::PaletteApplicationResult::Status status)
+               widgets::PaletteApplicationResult::Status status,
+               const ThemeContext *context = nullptr)
 {
     using namespace x76c::style::widgets;
-    const auto authorize = [&app]()
+    const auto authorize = [&app, context, &forest]()
     {
         PaletteConditions conditions;
-        conditions.m_current = true;
+        conditions.m_current =
+            !context || (context->revision() == 6 && context->state().appearance() == EffectiveAppearance::Light &&
+                         ThemeChangeSet::compare(context->state().snapshot(), forest).isEmpty());
         conditions.m_authorization = PaletteAuthorization{
             &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
         return conditions;
@@ -610,12 +615,61 @@ struct SwitchObserver final : QObject
                     ++m_initials;
                 },
                 [](ThemeStateChangePtr) { CHECK(false); });
+            // 仅在实际观测到完整写入后干预一次；重试不再改色。
+            if (m_partial)
+            {
+                QApplication::setPalette(*m_partial);
+            }
         }
         return QObject::eventFilter(watched, event);
     }
 
+    static void checkInactiveFailure(const widgets::PaletteApplicationResult &result)
+    {
+        bool propagated = false;
+        int failures = 0;
+        for (const Diagnostic &report : result.m_diagnostics)
+        {
+            if (report.severity() == DiagnosticSeverity::Info)
+            {
+                propagated |= report.id() == widgets::WidgetPaletteDiagnostics::applicationPalettePropagation();
+                continue;
+            }
+            ++failures;
+            CHECK(report.id() == widgets::WidgetPaletteDiagnostics::targetNotSatisfied() &&
+                  report.severity() == DiagnosticSeverity::Error);
+            const DiagnosticArgumentValue *token = report.arguments().find(QStringLiteral("tokenId"));
+            const DiagnosticArgumentValue *group = report.arguments().find(QStringLiteral("group"));
+            const DiagnosticArgumentValue *role = report.arguments().find(QStringLiteral("role"));
+            CHECK(token && token->getIf<QString>() && *token->getIf<QString>() == QStringLiteral("selection.inactive"));
+            CHECK(group && group->getIf<qint64>() && *group->getIf<qint64>() == QPalette::Inactive);
+            CHECK(role && role->getIf<qint64>() && *role->getIf<qint64>() == QPalette::Highlight);
+        }
+        CHECK(propagated && failures == 1);
+    }
+
     void checkBackend(const widgets::PaletteApplicationResult &result) const
     {
+        if (m_partial)
+        {
+            CHECK(result.m_status == widgets::PaletteApplicationResult::Status::PartiallyApplied);
+            CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
+            CHECK(result.m_targets.size() == 2 && result.m_impacts.empty() && result.m_fontChanged == false);
+            for (const widgets::PaletteObservation &target : result.m_targets)
+            {
+                const QPalette::ColorGroup group = target.m_mapping.m_group;
+                CHECK(group == QPalette::Active || group == QPalette::Inactive);
+                CHECK(target.m_mapping.m_source ==
+                      (group == QPalette::Active ? ACCENT : X76C_TOKEN_ID("selection.inactive")));
+                CHECK(target.m_mapping.m_role == QPalette::Highlight && !target.m_readbackLimit);
+                CHECK(target.m_expected == m_expected.brush(group, QPalette::Highlight));
+                CHECK(target.m_actual == m_partial->brush(group, QPalette::Highlight));
+                CHECK(target.satisfied() == (group == QPalette::Active));
+            }
+            CHECK(result.m_targets[0].m_mapping.m_group != result.m_targets[1].m_mapping.m_group);
+            checkInactiveFailure(result);
+            return;
+        }
         CHECK(result.m_status == widgets::PaletteApplicationResult::Status::Applied);
         CHECK(result.wrotePalette() && matchesSubmission(result.m_submitted, m_expected));
         CHECK(result.m_targets.size() == 2 && result.m_targets[0].satisfied() && result.m_targets[1].satisfied());
@@ -635,13 +689,14 @@ struct SwitchObserver final : QObject
         checkBackend(*m_backend);
         checkForest(change->state());
         checkForest(m_context.state());
-        CHECK(QApplication::palette() == m_expected);
+        CHECK(QApplication::palette() == m_partial.value_or(m_expected));
         m_published = true;
     }
 
     ThemeContext &m_context;
     ThemeState m_forest;
     QPalette m_expected;
+    std::optional<QPalette> m_partial;
     int m_rechecks = 0;
     int m_initials = 0;
     std::optional<ThemeSubscription> m_joined;
@@ -652,12 +707,13 @@ struct SwitchObserver final : QObject
 void verifySwitch(QApplication &app,
                   BusinessWindow &window,
                   const ThemeSnapshot &forest,
-                  std::vector<PaletteMappingEntry> mapping)
+                  std::vector<PaletteMappingEntry> mapping,
+                  bool partial)
 {
     using namespace x76c::style::widgets;
     installBusinessAppearance(window);
     checkBusinessAppearance();
-    const Appearance before(window);
+    const Appearance original(window);
     const ThemeSnapshot ocean =
         ThemePreparation::prepareDeclarations(
             {{ACCENT, TokenDefinition::literal(BLUE, COLOR)},
@@ -670,21 +726,49 @@ void verifySwitch(QApplication &app,
         const ThemeState state(ocean, next % 2 ? EffectiveAppearance::Light : EffectiveAppearance::Dark);
         CHECK(context.submit(state).confirmedRevision() == next);
     }
-    QPalette expected = before.m_palette;
+    QPalette expected = original.m_palette;
     expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
     expected.setColor(QPalette::Inactive, QPalette::Highlight, QColor(128, 96, 144));
     ThemeState candidate(forest, EffectiveAppearance::Light);
     SwitchObserver observer(context, candidate, expected);
     app.installEventFilter(&observer);
+    int initialSyncs = 0;
     const ThemeSubscription subscription = context.subscribe(
         observer,
-        [&ocean](ThemeState state, quint64 revision)
-        { CHECK(revision == 5 && ThemeChangeSet::compare(state.snapshot(), ocean).isEmpty()); },
+        [&ocean, &initialSyncs](ThemeState state, quint64 revision)
+        {
+            CHECK(revision == 5 && ThemeChangeSet::compare(state.snapshot(), ocean).isEmpty());
+            ++initialSyncs;
+        },
         [&observer](ThemeStateChangePtr change) { observer.published(change); });
+    CHECK(initialSyncs == 1);
+    if (partial)
+    {
+        const QPalette preview = checked(generatePalette(forest, mapping, original.m_palette));
+        CHECK(preview == expected);
+        original.checkUnchanged(window);
+        QImage texture = original.m_palette.button().textureImage();
+        texture.setPixelColor(1, 0, Qt::yellow);
+        QPalette revised = original.m_palette;
+        revised.setBrush(QPalette::Button, QBrush(texture));
+        QApplication::setPalette(revised);
+        CHECK(QApplication::palette() == revised && preview == expected);
+        CHECK(preview.button().textureImage().pixelColor(1, 0) == QColor(Qt::blue));
+        CHECK(QApplication::palette().button().textureImage().pixelColor(1, 0) == QColor(Qt::yellow));
+        CHECK(context.revision() == 5 && !observer.m_published && !observer.m_backend);
+        CHECK(ThemeChangeSet::compare(context.state().snapshot(), ocean).isEmpty());
+        expected.setBrush(QPalette::Button, QBrush(texture));
+        observer.m_expected = expected;
+        observer.m_partial = revised;
+        observer.m_partial->setColor(QPalette::Active, QPalette::Highlight, QColor(PURPLE));
+    }
+    const Appearance before(window);
+    CHECK(before.m_style == original.m_style && before.m_font == original.m_font);
     PaletteConditions conditions;
     conditions.m_current = true;
     conditions.m_authorization = PaletteAuthorization{
         &app, {{QPalette::Active, QPalette::Highlight}, {QPalette::Inactive, QPalette::Highlight}}};
+    const std::vector<PaletteMappingEntry> retryMapping = mapping;
     const auto recheck = [&observer, &context, &before, &candidate, &mapping, &conditions]()
     {
         CHECK(++observer.m_rechecks == 1 && !observer.m_published && QApplication::palette() == before.m_palette);
@@ -700,14 +784,31 @@ void verifySwitch(QApplication &app,
                       conditions,
                       recheck,
                       [&observer](const PaletteApplicationResult &backend) { observer.completed(backend); });
-    CHECK(observer.m_published && observer.m_rechecks == 1 && observer.m_initials == 1);
+    CHECK(initialSyncs == 1 && observer.m_published && observer.m_rechecks == 1 && observer.m_initials == 1);
     CHECK(result.m_preflight.hasValue() && result.m_preflight.value().size() == 2);
     CHECK(result.m_submission && result.m_submission->status() == ThemeSubmissionResult::Status::Changed);
     CHECK(result.m_submission->confirmedRevision() == 6 && result.m_application);
     observer.checkBackend(*result.m_application);
     observer.checkForest(context.state());
-    CHECK(QApplication::palette() == expected && QApplication::style() == before.m_style.data() &&
-          QApplication::font() == before.m_font);
+    CHECK(result.isPartialSuccess() == partial);
+    CHECK(QApplication::palette() == observer.m_partial.value_or(expected) &&
+          QApplication::style() == before.m_style.data() && QApplication::font() == before.m_font);
+    if (partial)
+    {
+        // Forest 仍是应用选择的目标。每次都重新授权，只调用后端，不重复提交。
+        using Status = PaletteApplicationResult::Status;
+        for (Status status : {Status::Applied, Status::AlreadySatisfied})
+        {
+            checkPair(app, window, forest, retryMapping, status, &context);
+            observer.checkForest(context.state());
+            CHECK(observer.m_published && observer.m_initials == 1 && result.isPartialSuccess());
+            observer.checkBackend(*result.m_application);
+            CHECK(QApplication::palette() == expected && QApplication::style() == original.m_style.data() &&
+                  QApplication::font() == original.m_font);
+        }
+        std::printf("Ocean -> Forest 5->6 notifications=1 texture=A->B PartiallyApplied (Inactive/Highlight), retry "
+                    "Applied, AlreadySatisfied (no write)\n");
+    }
 }
 
 void verifySelectionPair(QApplication &app, BusinessWindow &window)
@@ -736,7 +837,8 @@ void verifySelectionPair(QApplication &app, BusinessWindow &window)
     QApplication::setPalette(changed);
     CHECK(QApplication::palette() == changed);
     checkPair(app, window, forest, mapping, Status::Applied);
-    verifySwitch(app, window, forest, mapping);
+    verifySwitch(app, window, forest, mapping, false);
+    verifySwitch(app, window, forest, mapping, true);
 }
 
 widgets::PaletteApplicationResult applyAfterHostChange(QApplication &app,
@@ -1115,25 +1217,36 @@ void verifyFreshAuthorization(QApplication &app, BusinessWindow &window)
 {
     using namespace x76c::style::widgets;
     installBusinessAppearance(window);
+    checkBusinessAppearance();
+    const Appearance before(window);
     const Inputs inputs;
     const ThemeSnapshot blue =
         ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
-    const ThemeSnapshot purple =
-        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
-              EXPECTED_PURPLE);
+    before.checkUnchanged(window);
     ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
     Subscriber subscriber;
     const ThemeSubscription subscription = subscriber.subscribe(context);
+    subscriber.checkInitialOnly();
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    before.checkUnchanged(window);
     const ThemeSubmissionResult submitted = context.submit(ThemeState(purple, EffectiveAppearance::Light));
     CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
     subscriber.checkPublished(purple);
+    before.checkUnchanged(window);
     const auto authorize = [&app]() { return authorizeHighlight(app); };
     const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
     QPalette expected = QApplication::palette();
     expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    CHECK(checked(generatePalette(context.state().snapshot(), mapping, before.m_palette)) == expected);
+    before.checkUnchanged(window);
     const PaletteApplicationResult first = applyPalette(context.state().snapshot(), mapping, authorize(), authorize);
     CHECK(first.m_status == PaletteApplicationResult::Status::Applied &&
           matchesSubmission(first.m_submitted, expected));
+    CHECK(first.m_targets.size() == 1 && first.m_targets.front().satisfied());
+    CHECK(first.m_impacts.empty() && first.m_fontChanged == false);
+    CHECK(QApplication::style() == before.m_style.data() && QApplication::font() == before.m_font);
     CHECK(QApplication::palette() == expected);
 
     expected.setColor(QPalette::Active, QPalette::Text, Qt::white);
@@ -1152,10 +1265,48 @@ void verifyFreshAuthorization(QApplication &app, BusinessWindow &window)
     CHECK(next.m_targets.size() == 1 &&
           next.m_targets.front().m_actual == expected.brush(QPalette::Active, QPalette::Highlight));
     CHECK(QApplication::palette() == expected);
+    CHECK(next.m_targets.front().satisfied() && next.m_impacts.empty() && next.m_fontChanged == false);
     host.checkRetained(true);
     CHECK(context.revision() == 1 && context.state().appearance() == EffectiveAppearance::Light);
     CHECK(ThemeChangeSet::compare(context.state().snapshot(), purple).isEmpty());
     subscriber.checkPublished(purple);
+
+    // B5：即使目标已满足，下一次请求仍须取得自己的授权。
+    const Appearance after(window);
+    const int polishes = host.m_base->m_polishes;
+    const auto checkNoRenewal = [&purple, &mapping, &context, &subscriber, &after, &window, &host, polishes]()
+    {
+        PaletteConditions missing;
+        missing.m_current = true;
+        const PaletteApplicationResult denied = applyPalette(purple, mapping, missing, {});
+        CHECK(!denied.wrotePalette() && denied.m_status == PaletteApplicationResult::Status::Rejected);
+        CHECK(denied.m_diagnostics.size() == 1 &&
+              denied.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+        CHECK(context.revision() == 1 && ThemeChangeSet::compare(context.state().snapshot(), purple).isEmpty());
+        subscriber.checkPublished(purple);
+        after.checkUnchanged(window);
+        CHECK(host.m_base->m_polishes == polishes);
+    };
+    const ThemeSubmissionResult same = context.submit(ThemeState(purple, EffectiveAppearance::Light));
+    CHECK(same.status() == ThemeSubmissionResult::Status::Unchanged && same.confirmedRevision() == 1);
+    checkNoRenewal();
+    const ThemeLayer invalid =
+        checked(ThemeLayer::create({{ACCENT, TokenDefinition::literal(QStringLiteral("#gg0080"))}}));
+    const ThemePreparationResult rejected =
+        ThemePreparation::prepare(inputs.m_base, {invalid}, inputs.m_registry, inputs.m_options);
+    CHECK(!rejected.succeeded() && !rejected.snapshot());
+    bool located = false;
+    for (const Diagnostic &report : rejected.diagnostics())
+    {
+        const std::optional<ThemeDiagnostics::InvalidDesignValueDetails> details =
+            ThemeDiagnostics::invalidDesignValueDetails(report);
+        located |= details && details->m_tokenId == ACCENT && details->m_type == COLOR && details->m_primary &&
+                   details->m_cause == TypeDiagnostics::invalidInput();
+    }
+    CHECK(located);
+    checkNoRenewal();
+    std::printf("B1-B5 revision=1 notifications=1 Applied blue->purple, Applied green->purple, Unchanged, invalid "
+                "accent rejected\n");
 }
 
 void verifyNarrowerMapping(QApplication &app, BusinessWindow &window)
@@ -1288,7 +1439,7 @@ void verifyNoRequest(BusinessWindow &window)
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
-    qInfo("Qt %s, platform %s", qVersion(), qPrintable(QApplication::platformName()));
+    qInfo("Qt build=%s runtime=%s platform=%s", QT_VERSION_STR, qVersion(), qPrintable(QApplication::platformName()));
     BusinessWindow window;
     window.ensurePolished();
     installBusinessAppearance(window);

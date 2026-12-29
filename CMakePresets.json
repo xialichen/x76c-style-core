@@ -29,6 +29,16 @@
                 "lhs": "$env{VCPKG_ROOT}",
                 "rhs": ""
             }
+        },
+        {
+            "name": "development",
+            "inherits": "base",
+            "cacheVariables": {
+                "X76C_STYLECORE_BUILD_SHARED": "ON",
+                "X76C_STYLECORE_BUILD_WIDGETS": "ON",
+                "X76C_STYLECORE_BUILD_EXAMPLES": "ON",
+                "X76C_STYLECORE_BUILD_TESTS": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -50,6 +60,16 @@
         {
             "name": "vcpkg-release",
             "configurePreset": "vcpkg",
+            "configuration": "Release"
+        },
+        {
+            "name": "development-debug",
+            "configurePreset": "development",
+            "configuration": "Debug"
+        },
+        {
+            "name": "development-release",
+            "configurePreset": "development",
             "configuration": "Release"
         }
     ],
@@ -84,6 +104,18 @@
             "inherits": "base",
             "configurePreset": "vcpkg",
             "configuration": "Release"
+        },
+        {
+            "name": "development-debug",
+            "configurePreset": "development",
+            "configuration": "Debug",
+            "inherits": "base"
+        },
+        {
+            "name": "development-release",
+            "configurePreset": "development",
+            "configuration": "Release",
+            "inherits": "base"
         }
     ]
 }
