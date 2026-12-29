@@ -11,6 +11,7 @@
 #include <typeindex>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace x76c::style
 {
@@ -22,6 +23,20 @@ public:
     [[nodiscard]] bool isEmpty() const noexcept
     {
         return m_values->empty();
+    }
+
+    /** @brief 返回全部可用值的完整 Token 标识副本，每个标识恰好出现一次，顺序不保证。
+     *  不按必需项或契约声明筛选；引用方与目标分别列出。空快照返回空列表。
+     */
+    [[nodiscard]] std::vector<TokenId> tokenIds() const
+    {
+        std::vector<TokenId> ids;
+        ids.reserve(m_values->size());
+        for (const Values::value_type &entry : *m_values)
+        {
+            ids.push_back(entry.first);
+        }
+        return ids;
     }
 
     /** @brief 是否收录此完整标识的可用值，与预期类型无关。 */

@@ -480,6 +480,20 @@ ctest --test-dir build/core -C Debug -R '^ThemePreparation[.]Contract$' --output
 
 另验单项与分层取交集、空集与无限制、未声明或未分层的目标、声明不能补足缺失定义、自引用及诊断参数损坏。
 
+## 快照标识枚举的独立验收
+
+[#51](https://github.com/xialichen/x76c-style-core/issues/51) 的 [ThemeSnapshot.TokenIds](../../tests/core/ThemeSnapshotTest.cpp) 对照[快照中的可用项](scenarios.md#快照中的可用项)，只用公开接口，按完整标识和出现次数核对，不检查顺序。 `BUILD_DIR` 指向已启用测试的构建目录。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSnapshotTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-on-failure
+```
+
+- SNAP-01、03、04：基准、仅要求强调色、契约要求三项颜色时都列出五项，不为不可用材质或缺少的可选边框占位。
+- SNAP-02：合法空快照列出零项；缺少必需项时不交付快照。
+- SNAP-07～09：多级引用和大小写不同的同色标识分别列出，点号前缀不生成父项。
+- SNAP-11：逐项取值，查询缺失颜色与不可用材质后再次核对列表。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。
@@ -585,3 +599,5 @@ cmake --build "$consumer/build" --target ThemePatchHost
 验收检查 `button.background` 的字面值或引用目标及 `accent` 的当前定义。颜色字面值均显式声明 `Color`，以原始文本交付；不将原始引用当成已解析颜色，不在此处判定快照差异。
 
 各项实测版本及增量结果见 [SPEC-03 独立施工验证](spec-03-runs.md)。
+
+各项实测版本及增量结果见 [SPEC-04 独立施工验证](spec-04-runs.md)。

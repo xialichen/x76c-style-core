@@ -276,7 +276,7 @@ if (result.succeeded())
 
 `prepare()` 和 `prepareDeclarations()` 的最后一个参数可省略。`options.m_requiredTokens` 只要求本次必须取得哪些值，不筛选快照。上例只要求 `accent`，仍可取得独立解析成功的 `button.radius`。调用者显式要求的项缺失时，`ThemeDiagnostics::missingRequiredTokenDetails()` 指出缺项；空主题在无要求时产生空快照，缺少必需项时仅交付空定义。
 
-扁平主题无需分层。快照可独立保留：
+扁平主题无需分层。快照可独立保留。只拿到一份 `ThemeSnapshot` 时，用 `snapshot.tokenIds()` 取得全部可用项的完整标识（`std::vector<TokenId>` 副本），再逐项查询。每个标识只出现一次，顺序不保证；引用方和目标分别列出。合法空快照返回空列表，准备失败则没有快照。见[枚举验收](docs/validation/build.md#快照标识枚举的独立验收)。
 
 - 对字面值，主题和契约均未指定类型时，`storageType(id)` 和 `nativeValue<T>(id)` 按实际原生类型读取，不把整数推断为尺寸，也不把 `#0000ff` 文本推断为颜色。
 - 显式指定已注册类型时，用 `designValue(id)` 取得设计值，再用 `asColor()`、`asDimension()`、`asDuration()` 或 `asCustom<T>(type)` 读取。自定义类型须与注册时的定义身份一致。此时 `contains(id)` 为真，原生类型和值查询均为空。
