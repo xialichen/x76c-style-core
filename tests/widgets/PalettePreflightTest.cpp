@@ -28,11 +28,13 @@
 #include <QStyle>
 #include <QTransform>
 #include <QWidget>
+#include <QtGlobal>
 
 #include <QString>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <future>
 #include <optional>
 #include <stdexcept>
@@ -765,6 +767,12 @@ struct SelectionHost final : QObject
         return QObject::eventFilter(watched, event);
     }
 
+    void adjustBodyAfterWrite()
+    {
+        m_after = m_requested;
+        m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    }
+
     void finishInactive()
     {
         QPalette palette = QApplication::palette();
@@ -989,7 +997,7 @@ void checkStyleImpact(QApplication &app, bool predicted)
     const PaletteImpact &impact = result.m_impacts.front();
     CHECK(impact.m_target.m_group == BODY.m_group && impact.m_target.m_role == BODY.m_role);
     CHECK(impact.m_before == QBrush(Qt::black) && impact.m_after == QBrush(Qt::darkGray));
-    CHECK(impact.m_origin == PaletteImpact::Origin::Style);
+    CHECK(impact.m_origin == PaletteImpact::Origin::Style && !impact.m_unauthorizedWrite);
     CHECK(std::any_of(result.m_diagnostics.begin(),
                       result.m_diagnostics.end(),
                       [](const Diagnostic &report)
@@ -999,8 +1007,7 @@ void checkStyleImpact(QApplication &app, bool predicted)
 PaletteApplicationResult applyHostChange(QApplication &app, const PaletteConditions &conditions)
 {
     SelectionHost host(app);
-    host.m_after = host.m_requested;
-    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    host.adjustBodyAfterWrite();
     const PaletteApplicationResult result =
         applyPalette(host.m_snapshot, PAIR, allowed(app), [&conditions]() { return conditions; });
     CHECK(host.m_seen && result.m_submitted == host.m_requested && result.m_impacts.size() == 1);
@@ -1103,10 +1110,30 @@ void checkBodyIsolation(QApplication &app)
     CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
 }
 
-void checkTextureIsolation(QApplication &app, const QBrush &replacement, bool changed)
+void checkGradientIsolation(QApplication &app)
 {
     SelectionHost host(app);
-    const QBrush original = tileBrush(Qt::blue);
+    const QBrush gradient = blueGradient();
+    host.m_before.setBrush(BODY.m_group, BODY.m_role, gradient);
+    host.m_requested.setBrush(BODY.m_group, BODY.m_role, gradient);
+    host.m_after = host.m_requested;
+    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::blue);
+    QApplication::setPalette(host.m_before);
+    PaletteConditions initial = allowed(app);
+    initial.m_preserveGradients = {BODY};
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, initial, [&app]() { return allowed(app); });
+    CHECK(host.m_seen && result.m_submitted == host.m_requested);
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_impacts.size() == 1);
+    const Diagnostic &report = findImpactDiagnostic(
+        result, WidgetPaletteDiagnostics::brushIsolationViolated(), QStringLiteral("BrushIsolationViolated"));
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == BODY.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
+}
+
+void checkTextureIsolation(QApplication &app, const QBrush &original, const QBrush &replacement, bool changed)
+{
+    SelectionHost host(app);
     host.m_before.setBrush(BODY.m_group, BODY.m_role, original);
     host.m_requested.setBrush(BODY.m_group, BODY.m_role, original);
     host.m_after = host.m_requested;
@@ -1126,37 +1153,49 @@ void checkTextureIsolation(QApplication &app, const QBrush &replacement, bool ch
 
 void checkTextureChanges(QApplication &app)
 {
-    checkTextureIsolation(app, tileBrush(Qt::blue), false);
-    checkTextureIsolation(app, tileBrush(Qt::red), true);
     const QBrush tile = tileBrush(Qt::blue);
+    checkTextureIsolation(app, tile, tileBrush(Qt::blue), false);
+    checkTextureIsolation(app, tile, tileBrush(Qt::red), true);
     QBrush converted(tile.textureImage().convertToFormat(QImage::Format_RGBA64));
     converted.setTransform(tile.transform());
-    checkTextureIsolation(app, converted, false);
+    checkTextureIsolation(app, tile, converted, false);
     QBrush shifted = tile;
     shifted.setTransform(QTransform::fromTranslate(4, 5));
-    checkTextureIsolation(app, shifted, true);
+    checkTextureIsolation(app, tile, shifted, true);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+    // 两种浮点存储格式的红色差异不能量化到同一整数等级。
+    QImage precise(1, 1, QImage::Format_RGBA32FPx4);
+    const float channels[] = {0.250001F, 0.0F, 0.0F, 1.0F};
+    std::memcpy(precise.bits(), channels, sizeof(channels));
+    const QImage rounded = precise.convertToFormat(QImage::Format_RGBA16FPx4);
+    checkTextureIsolation(app, QBrush(rounded), QBrush(precise), true);
+#endif
 }
 
-void checkUnauthorizedBrush(QApplication &app)
+void checkUnauthorizedBrush(QApplication &app, bool adjustedByStyle)
 {
     SelectionHost host(app);
-    host.m_after = host.m_requested;
-    host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::darkGray);
+    host.adjustBodyAfterWrite();
     PaletteConditions latest = allowed(app);
     latest.m_effects = {{BODY, true}};
-    latest.m_evidence = [&host]()
+    latest.m_evidence = [&host, adjustedByStyle]()
     {
         // 受控后端为本次额外设置提供操作记录，不从终态推断。
         CHECK(host.m_seen);
         PaletteEvidence evidence;
         evidence.m_adapterWrites = {BODY};
+        if (adjustedByStyle)
+        {
+            evidence.m_styleChanges = {BODY};
+        }
         return evidence;
     };
     const PaletteApplicationResult result = applyPalette(host.m_snapshot, PAIR, latest, [&latest]() { return latest; });
     CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_submitted == host.m_requested);
     CHECK(result.m_targets.size() == 2 && result.m_targets.front().satisfied() && result.m_targets.back().satisfied());
-    CHECK(result.m_impacts.size() == 1 &&
-          result.m_impacts.front().m_origin == PaletteImpact::Origin::UnauthorizedWrite);
+    CHECK(result.m_impacts.size() == 1 && result.m_impacts.front().m_unauthorizedWrite);
+    CHECK(result.m_impacts.front().m_origin ==
+          (adjustedByStyle ? PaletteImpact::Origin::Style : PaletteImpact::Origin::Unknown));
     const Diagnostic &report = findImpactDiagnostic(
         result, WidgetPaletteDiagnostics::unauthorizedBrushWrite(), QStringLiteral("UnauthorizedBrushWrite"));
     CHECK(report.severity() == DiagnosticSeverity::Error);
@@ -1528,8 +1567,10 @@ int main(int argc, char **argv)
     checkFontLimit(app, true);
     checkEvidenceFailure(app);
     checkBodyIsolation(app);
+    checkGradientIsolation(app);
     checkTextureChanges(app);
-    checkUnauthorizedBrush(app);
+    checkUnauthorizedBrush(app, false);
+    checkUnauthorizedBrush(app, true);
     checkFontChange(app, false);
     checkFontChange(app, true);
 }

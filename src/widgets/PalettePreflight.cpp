@@ -20,6 +20,7 @@
 #include <QThread>
 #include <QTransform>
 #include <QVector>
+#include <QtGlobal>
 
 #include <algorithm>
 #include <functional>
@@ -276,7 +277,23 @@ bool sameBrush(const QBrush &left, const QBrush &right)
         return leftImage == rightImage;
     }
     // 存储格式本身不是外观差异；不能降到 8 位或先预乘 Alpha。
-    return leftImage.convertToFormat(QImage::Format_RGBA64) == rightImage.convertToFormat(QImage::Format_RGBA64);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+    // 浮点纹理不能经 16 位整数通道中转，否则会丢失微小差异或超出 [0, 1] 的颜色。
+    const auto floatingPoint = [](QImage::Format format)
+    {
+        return format == QImage::Format_RGBX16FPx4 || format == QImage::Format_RGBA16FPx4 ||
+               format == QImage::Format_RGBA16FPx4_Premultiplied || format == QImage::Format_RGBX32FPx4 ||
+               format == QImage::Format_RGBA32FPx4 || format == QImage::Format_RGBA32FPx4_Premultiplied;
+    };
+    const QImage::Format comparisonFormat = floatingPoint(leftImage.format()) || floatingPoint(rightImage.format())
+                                                ? QImage::Format_RGBA32FPx4
+                                                : QImage::Format_RGBA64;
+#else
+    constexpr QImage::Format comparisonFormat = QImage::Format_RGBA64;
+#endif
+    const QImage leftPixels = leftImage.convertToFormat(comparisonFormat);
+    const QImage rightPixels = rightImage.convertToFormat(comparisonFormat);
+    return !leftPixels.isNull() && leftPixels == rightPixels;
 }
 
 void observeImpacts(PaletteApplicationResult &result,
@@ -297,17 +314,15 @@ void observeImpacts(PaletteApplicationResult &result,
             }
             const QBrush &before = input.brush(target.m_group, target.m_role);
             const QBrush &after = actual.brush(target.m_group, target.m_role);
-            if (contains(evidence.m_adapterWrites, target) ||
-                !sameBrush(before, result.m_submitted->brush(target.m_group, target.m_role)))
+            const bool unauthorized = contains(evidence.m_adapterWrites, target) ||
+                                      !sameBrush(before, result.m_submitted->brush(target.m_group, target.m_role));
+            const bool changed = !sameBrush(before, after);
+            if (unauthorized || changed)
             {
-                result.m_impacts.push_back({target, before, after, PaletteImpact::Origin::UnauthorizedWrite});
-            }
-            else if (!sameBrush(before, after))
-            {
-                const PaletteImpact::Origin origin = contains(evidence.m_styleChanges, target)
+                const PaletteImpact::Origin origin = changed && contains(evidence.m_styleChanges, target)
                                                          ? PaletteImpact::Origin::Style
                                                          : PaletteImpact::Origin::Unknown;
-                result.m_impacts.push_back({target, before, after, origin});
+                result.m_impacts.push_back({target, before, after, origin, unauthorized});
             }
         }
     }
@@ -390,7 +405,7 @@ void checkImpacts(PaletteApplicationResult &result,
     }
     for (const PaletteImpact &impact : result.m_impacts)
     {
-        if (impact.m_origin == PaletteImpact::Origin::UnauthorizedWrite)
+        if (impact.m_unauthorizedWrite)
         {
             result.m_status = Status::ConstraintViolated;
             result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::unauthorizedBrushWrite(),
@@ -398,7 +413,10 @@ void checkImpacts(PaletteApplicationResult &result,
                                                    QStringLiteral("The adapter wrote an unmapped brush."),
                                                    location(impact.m_target)));
         }
-        if (contains(conditions.m_preserveBrushes, impact.m_target) && !sameBrush(impact.m_before, impact.m_after))
+        const bool preserveGradient =
+            impact.m_before.gradient() && contains(conditions.m_preserveGradients, impact.m_target);
+        if ((preserveGradient || contains(conditions.m_preserveBrushes, impact.m_target)) &&
+            !sameBrush(impact.m_before, impact.m_after))
         {
             result.m_status = Status::ConstraintViolated;
             result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::brushIsolationViolated(),
@@ -544,7 +562,9 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
                               QStringLiteral("An unavoidable palette effect requires acceptance."),
                               arguments);
             }
-            if (contains(conditions.m_preserveBrushes, effect.m_target))
+            if (contains(conditions.m_preserveBrushes, effect.m_target) ||
+                (contains(conditions.m_preserveGradients, effect.m_target) &&
+                 QApplication::palette().brush(effect.m_target.m_group, effect.m_target.m_role).gradient()))
             {
                 return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
                               QStringLiteral("An unavoidable effect conflicts with brush isolation."),
@@ -572,6 +592,7 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     }
     const bool preserveFont = conditions.m_preserveFont;
     const std::vector<PaletteTarget> preserveBrushes = conditions.m_preserveBrushes;
+    const std::vector<PaletteTarget> preserveGradients = conditions.m_preserveGradients;
     std::optional<PaletteConditions> latest;
     try
     {
@@ -595,6 +616,8 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     }
     latest->m_preserveFont = preserveFont || latest->m_preserveFont;
     latest->m_preserveBrushes.insert(latest->m_preserveBrushes.end(), preserveBrushes.begin(), preserveBrushes.end());
+    latest->m_preserveGradients.insert(
+        latest->m_preserveGradients.end(), preserveGradients.begin(), preserveGradients.end());
     const Result<Mapping> current = preflightPalette(snapshot, mapping, *latest);
     if (!current.hasValue())
     {

@@ -64,20 +64,20 @@ struct PaletteObservation final
     std::optional<QString> m_readbackLimit = std::nullopt; ///< 有值表示无法确认，记录本项目标的限制原因。
 };
 
-/** @brief 设置前后应用调色板中映射外的画刷差异。 */
+/** @brief 映射外画刷的实际差异及独立的写入审计记录。 */
 struct PaletteImpact final
 {
     /** @brief 只按本次独立证据归因。 */
     enum class Origin
     {
-        Unknown,          ///< 无法确定来源。
-        Style,            ///< 已确认由样式引起。
-        UnauthorizedWrite ///< 有适配层主动越权写入证据，即使最终无色差也报告。
+        Unknown, ///< 无法确定来源。
+        Style    ///< 已确认由样式引起。
     };
     PaletteTarget m_target;            ///< 受影响的画刷。
     QBrush m_before;                   ///< 写前应用画刷。
     QBrush m_after;                    ///< 写后应用画刷。
-    Origin m_origin = Origin::Unknown; ///< 差异来源。
+    Origin m_origin = Origin::Unknown; ///< 写后差异的已知来源，不以主动写入推断终态。
+    bool m_unauthorizedWrite = false;  ///< 有适配层主动越权写入证据，即使最终无色差或样式介入也报告。
 };
 
 /** @brief 独立的单次后端结果，不包含主题提交或持续授权。 */
