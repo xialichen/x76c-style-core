@@ -799,6 +799,13 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 
 另验缺少任一回调时在交付前拒绝建立订阅。
 
+[ThemeContext.Delivery](../../tests/core/ThemeDeliveryTest.cpp) 在 `QCoreApplication` 中用信号量暂停、恢复接收线程，用同队列屏障确认此前的交付已处理：
+
+-   SUB-02、05：在 `10` 建立一份订阅，另将建立请求排到上下文线程，在 `11` 执行。恢复后前者从蓝色 `Light` 的 `10` 接续一次变化，后者只取得绿色 `Light` 的 `11`。
+-   SUB-08、09：分别在初始同步排队和已交付时连续切换到 `13`。直接比较首尾快照和外观，核对初始 `10` 及三次变化：仅 `accent`、仅外观、两者同时改变。
+-   SUB-11：两个接收线程各从 `10` 开始，快方收到 `12` 后恢复慢方，分别核对完整序列。
+-   SUB-14：到 `13` 后仅把首份通知交给另一线程，仍读到 `10 → 11` 的绿色 `Light` 和对应差异。另从蓝色 `Light` 的 `1` 切到红色 `Light` 的 `2`、红色 `Dark` 的 `3`，延迟交接两份通知并重读首份。
+
 [ThemeContext.Consumers](../../tests/core/ThemeConsumersTest.cpp) 用两份持续订阅分别记录初始同步和后续通知，独立核对提交结果与上下文：
 
 -   CTX-12：两方均收到跨契约的 B，仍要求 `button.radius` 的一方保留 A，另一方采用 B，上下文仍为 B。实际样式接入由 SPEC-07 联验。
@@ -808,8 +815,8 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 -   SUB-10：单个 `accent` 从蓝色 `Light` 的 `10` 切到绿色 `Light` 的 `11`，重复提交和比较异常均不通知，最后仅改为 `Dark`。每份订阅只收到 `10 → 11`、`11 → 12`。
 
 ```sh
-cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest X76CThemeConsumersTest
-(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication|Consumers)$' --output-on-failure)
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubscriptionTest X76CThemePublicationTest X76CThemeConsumersTest X76CThemeDeliveryTest
+(cd "$BUILD_DIR" && ctest -C Debug -R '^ThemeContext\.(Subscription|Publication|Consumers|Delivery)$' --output-on-failure)
 ```
 
 ## 独立主题运行时宿主
