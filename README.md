@@ -4,7 +4,7 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)。
+**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)。
 
 ## 创建第一个 Token 标识
 
@@ -366,6 +366,26 @@ button.m_allowedTargetLayers = std::set<QString>{roles};
 - C：覆盖 `accent` 为紫色，移除 `preview.note`。两项均为紫色，契约兼容，无诊断。
 
 历史结果由编辑器持有。即使释放输入，仍可读回 A 的原始断点和 B 的蓝色快照。按[源码与迁移安装包运行步骤](docs/validation/build.md#独立主题编辑器宿主)查看每步验证摘要，无需应用对象或 Widgets。
+
+## 直接比较就绪快照
+
+已有两份 `ThemeSnapshot` 时，直接指定起点和终点。候选快照无需提交或重新准备，比较不需要应用对象、Widgets 或主题运行时。
+
+```cpp
+#include <x76c/style/ThemeChangeSet.h>
+
+using namespace x76c::style;
+
+bool accentModified(const ThemeSnapshot &before, const ThemeSnapshot &after)
+{
+    const ThemeChangeSet changes = ThemeChangeSet::compare(before, after);
+    return changes.kind(X76C_TOKEN_ID("accent")) == ThemeChangeSet::Kind::Modified;
+}
+```
+
+用 `isEmpty()` 判空，`entries()` 取得全部 `(TokenId, Kind)` 记录的副本，每个变化标识只出现一次，顺序不保证。`kind(id)` 按完整标识查询，只有终点有值为 `Added`，只有起点有值为 `Removed`。两端都有值但[解析值不同或无法确认相等](docs/architecture/theme-model.md#设计值相等性)时为 `Modified`。例如 `accent` 改色，引用它的 `button.background` 也会单独列为修改。未变化或两端均无值时返回 `std::nullopt`。
+
+变更集不持有快照、值、类型实现或历史。需要前后值时请自行保留两端快照。见[快照比较验收](docs/validation/build.md#快照比较的独立验收)。
 
 ## 提交一条诊断的参数
 
