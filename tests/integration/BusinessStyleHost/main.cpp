@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -159,6 +158,8 @@ const TypeId COLOR = checked(TypeId::create(QStringLiteral("x76c.style"), QStrin
 const TypeId ELEVATION = checked(TypeId::create(QStringLiteral("business"), QStringLiteral("Elevation")));
 const QString BLUE = QStringLiteral("#005ac8");
 const QString PURPLE = QStringLiteral("#800080");
+const Color EXPECTED_BLUE = checked(Color::from8Bit({0, 90, 200}));
+const Color EXPECTED_PURPLE = checked(Color::from8Bit({128, 0, 128}));
 std::atomic<int> parseCalls{0};
 
 struct Inputs final
@@ -227,7 +228,7 @@ struct Subscriber final : QObject
     {
         CHECK(revision == 0 && m_changes.empty());
         CHECK(state.appearance() == EffectiveAppearance::Light);
-        CHECK(state.snapshot().designValue(ACCENT).value().asColor() == checked(Color::from8Bit({0, 90, 200})));
+        CHECK(state.snapshot().designValue(ACCENT).value().asColor() == EXPECTED_BLUE);
         ++m_initials;
     }
 
@@ -274,8 +275,8 @@ void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const Desig
     }
     const ThemeChangeSet changes = ThemeChangeSet::compare(blue, purple);
     CHECK(changes.entries().size() == 1 && changes.kind(ACCENT) == ThemeChangeSet::Kind::Modified);
-    CHECK(blue.designValue(ACCENT).value().asColor() == checked(Color::from8Bit({0, 90, 200})));
-    CHECK(purple.designValue(ACCENT).value().asColor() == checked(Color::from8Bit({128, 0, 128})));
+    CHECK(blue.designValue(ACCENT).value().asColor() == EXPECTED_BLUE);
+    CHECK(purple.designValue(ACCENT).value().asColor() == EXPECTED_PURPLE);
 }
 
 void verifyNoRequest(BusinessWindow &window)
@@ -284,8 +285,8 @@ void verifyNoRequest(BusinessWindow &window)
     // PREP-21、PAL-98：在已有业务外观上准备，随后在蓝色生效期间检查两种草稿。
     const Inputs inputs;
     inputs.checkUnchanged();
-    const ThemeSnapshot blue = ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options),
-                                     checked(Color::from8Bit({0, 90, 200})));
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
     inputs.checkUnchanged();
     before.checkUnchanged(window);
     ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
@@ -307,7 +308,7 @@ void verifyNoRequest(BusinessWindow &window)
     checkPending();
     const ThemeSnapshot purple =
         ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
-              checked(Color::from8Bit({128, 0, 128})));
+              EXPECTED_PURPLE);
     checkPending();
 
     // DIFF-41：只检查已就绪的两份快照，解析计数不含准备阶段。
@@ -344,10 +345,14 @@ int main(int argc, char **argv)
     CHECK(window.m_requests == expected);
     CHECK(!window.m_appearanceEvents.empty());
     checkBusinessAppearance();
-    const std::size_t refreshCount = window.m_refreshEvents.size();
+    window.m_refreshEvents.clear();
     // 业务自行排队的刷新不能归因于随后发生的主题操作。
     QCoreApplication::postEvent(&window, new QEvent(QEvent::LayoutRequest));
     QCoreApplication::postEvent(&window, new QEvent(QEvent::UpdateRequest));
     verifyNoRequest(window);
-    CHECK(window.m_refreshEvents.size() >= refreshCount + 2);
+    for (QEvent::Type request : {QEvent::LayoutRequest, QEvent::UpdateRequest})
+    {
+        CHECK(std::find(window.m_refreshEvents.begin(), window.m_refreshEvents.end(), request) !=
+              window.m_refreshEvents.end());
+    }
 }
