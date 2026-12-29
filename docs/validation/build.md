@@ -120,7 +120,9 @@ cmake --build build/use
 (cd build/use && ctest --output-on-failure)
 ```
 
-Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加入当前进程的 `PATH`。换用静态库时只在构建库的命令增加 `-DX76C_STYLECORE_BUILD_SHARED=OFF`，使用另一套目录。检查导出的目标、宿主编译命令和实际装载的库；仅静态目标传递 `X76C_STYLECORE_STATIC`。宿主无需配置它，也不应从旧目录加载库。
+Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加入当前进程的 `PATH`。Linux 使用未部署到系统目录的动态库时，将迁移前缀的库目录和对应配置的 Qt 库目录加入本次测试的 `LD_LIBRARY_PATH`。例如 `LD_LIBRARY_PATH="$STYLE_PREFIX/lib:$QT_LIB_DIR" ctest -C Release`，其中 `QT_LIB_DIR` 应含匹配的 Qt Core 和 Gui，不能依赖可执行文件的 `RUNPATH` 查找间接依赖。
+
+换用静态库时只在构建库的命令增加 `-DX76C_STYLECORE_BUILD_SHARED=OFF`，使用另一套目录。检查导出的目标、宿主编译命令和实际装载的库；仅静态目标传递 `X76C_STYLECORE_STATIC`。宿主无需配置它，也不应从旧目录加载库。
 
 -   沿用 #9 的四组 x64 环境，Ninja Multi-Config 的 Debug、Release 分别迁移动态及静态安装前缀并运行。两个公开头文件均单独编译，未安装私有头文件，静态宿主不依赖 StyleCore 动态库。
 -   将宿主包查找改为 `find_package(X76CStyleCore CONFIG REQUIRED COMPONENTS Widgets)`，仅核心前缀须在配置时报告缺少 `Widgets`。在 Linux 同时提供 Qt 5.15 和 Ubuntu Qt 6.4.2 的 CMake 版本文件，显式指定 `QT_DEFAULT_MAJOR_VERSION=6` 和 `Qt6_DIR` 时，源码与 Qt 6 安装包入口均报告 6.4.2 低于 6.5。
@@ -764,7 +766,7 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CPaletteMappingTest
 
 [PalettePreviewHost](../../tests/integration/PalettePreviewHost/) 单独验证 PAL-03，不加入路径 A。这个 C++17 工程只链接 `X76C::StyleCore`，不创建应用对象或主题运行时。用同一份就绪快照先核对仅活动组选区背景变紫的完整候选，再加入缺值的非活动组映射，核对无部分候选及 `MissingValue` 的 `tokenId`、`group`、`role`。两次均核对输入未变。
 
-按[无 Widgets 的核心接入验收](#无-widgets-的核心接入验收)分别检查动态和静态构建。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向[迁移后的安装前缀](#tokenid-安装包消费)。源码方式从仓库根目录执行，静态时加 `-DX76C_STYLECORE_BUILD_SHARED=OFF` 并换用新构建目录。安装包方式只复制宿主，使用与安装包匹配的配置；双组件交付后，对完整包重复同一默认消费步骤，不指定组件。
+按[无 Widgets 的核心接入验收](#无-widgets-的核心接入验收)分别检查动态和静态构建。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向[迁移后的安装前缀](#tokenid-安装包消费)。源码方式从仓库根目录执行，静态时加 `-DX76C_STYLECORE_BUILD_SHARED=OFF` 并换用新构建目录。安装包方式只复制宿主，使用与安装包匹配的配置；对完整包重复同一默认消费步骤，不指定组件。
 
 ```sh
 cmake -S tests/integration/PalettePreviewHost -B build/preview-source -DCMAKE_CXX_STANDARD=17 \
@@ -807,7 +809,21 @@ cmake --build build/business --config Debug --target BusinessStyleHost
 (cd build/business && ctest -C Debug -V -R '^BusinessStyle\.SourceHost$')
 ```
 
-消费核心安装包时，单独复制宿主并换用空构建目录，加 `-DBUSINESS_STYLE_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"`，运行 `BusinessStyle.InstalledHost`。该入口仍自行链接 Qt Widgets 与核心，仅运行无请求对照。源码入口另在 `verifyPreflight` 中检查预检通过和拒绝，核对版本、订阅、业务样式、字体和配色不变。可将下方断点换为 `verifyPreflight` 复核没有临时设置调用；不代替实际写入和控件绘制验收。
+[#91](https://github.com/xialichen/x76c-style-core/issues/91) 的组件消费检查：按[安装包步骤](#tokenid-安装包消费)另建完整前缀，构建库时加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON`。迁移后将宿主目录单独复制到 `HOST`，用空构建目录运行：
+
+```sh
+cmake -S "$HOST" -B build/business-installed -DBUSINESS_STYLE_HOST_USE_PACKAGE=ON \
+    -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build build/business-installed --config Debug --target BusinessStyleHost
+(cd build/business-installed && ctest -C Debug -V -R '^BusinessStyle\.InstalledHost$')
+cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
+    -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+```
+
+- `components` 依次检查默认、可选、必需组件与再次请求核心。仅核心前缀或缺少匹配 Qt Widgets 时，换新目录以 `-DEXPECT_WIDGETS=OFF` 复跑；业务宿主配置则须明确失败。另指定相反的 `QT_DEFAULT_MAJOR_VERSION` 检查主版本冲突。对两个前缀均按[无 Widgets 验收](#无-widgets-的核心接入验收)复跑路径 A、运行时和纯映射。
+- 按[接入验收](#cmake-接入验收)分别检查动态和静态安装及真实依赖。源码宿主另用 `-DBUILD_SHARED_LIBS=OFF` 配默认动态库、`-DBUILD_SHARED_LIBS=ON -DX76C_STYLECORE_BUILD_SHARED=OFF` 配静态库，加 `-DCMAKE_CXX_STANDARD=20` 复核宿主默认值。两种入口均独立编译 Widgets 公开头；源码宿主另编译只链接核心的目标，检查包含根隔离。公开头使用 UTF-8 编码，在默认代码页不同的 MSVC 环境中，独立编译目标也应像业务宿主一样自行启用 `/utf-8`。库不会向使用方传递此选项。
+
+两种入口均只链接 `X76C::StyleWidgets`，在 `verifyPreflight` 中检查预检通过和缺少授权的拒绝诊断，核对版本、订阅、业务样式、字体和配色不变。可将下方断点换为 `verifyPreflight` 复核没有临时设置调用；不代替实际写入和控件绘制验收。
 
 - PAL-98、PREP-21、DIFF-41：先核对宿主主动设置样式、字体和调色板的记录，另记业务窗口事件和完整外观。蓝色生效期间，缺失引用的草稿准备失败，紫色用户层准备成功。查询、枚举和比较只得到 `accent` 修改；输入、类型身份、状态、版本、通知及外观不变。检查自定义解析计数和缓存项，宿主另行投递更新、布局请求并确认已接收。这类窗口事件只记录，不用来归因；主题是否主动请求刷新按下方调用栈复核。
 - PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。

@@ -1,9 +1,6 @@
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemePreparation.h>
-
-#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
 #include <x76c/style/widgets/PalettePreflight.h>
-#endif
 
 #include <QApplication>
 #include <QBrush>
@@ -297,7 +294,6 @@ void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const Desig
     CHECK(purple.designValue(ACCENT).value().asColor() == EXPECTED_PURPLE);
 }
 
-#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
 void verifyPreflight(QApplication &app, BusinessWindow &window)
 {
     const Appearance before(window);
@@ -317,12 +313,13 @@ void verifyPreflight(QApplication &app, BusinessWindow &window)
     CHECK(widgets::preflightPalette(purple, mapping, conditions).hasValue());
     before.checkUnchanged(window);
     conditions.m_authorization.reset();
-    CHECK(!widgets::preflightPalette(blue, mapping, conditions).hasValue());
+    const Result<std::vector<PaletteMappingEntry>> rejected = widgets::preflightPalette(blue, mapping, conditions);
+    CHECK(!rejected.hasValue() && rejected.failureReason());
+    CHECK(rejected.failureReason()->id() == widgets::WidgetPaletteDiagnostics::paletteAuthorizationRequired());
     before.checkUnchanged(window);
     CHECK(context.revision() == 0 && ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
     subscriber.checkInitialOnly();
 }
-#endif
 
 void verifyNoRequest(BusinessWindow &window)
 {
@@ -404,7 +401,5 @@ int main(int argc, char **argv)
         CHECK(std::find(window.m_refreshEvents.begin(), window.m_refreshEvents.end(), request) !=
               window.m_refreshEvents.end());
     }
-#ifdef BUSINESS_STYLE_HOST_PREFLIGHT
     verifyPreflight(application, window);
-#endif
 }
