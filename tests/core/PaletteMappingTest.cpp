@@ -1,11 +1,20 @@
 #include <x76c/style/Color.h>
 #include <x76c/style/PaletteMapping.h>
+#include <x76c/style/Result.h>
 #include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeSnapshot.h>
 
 #include "PaletteMappingSamples.h"
 
 #include <QBrush>
 #include <QColor>
+#include <QGradient>
+#include <QImage>
+#include <QLinearGradient>
+#include <QPalette>
+#include <QPointF>
+#include <QRgba64>
+#include <QTransform>
 
 #include <type_traits>
 #include <utility>
@@ -155,6 +164,112 @@ void previewActiveHighlight()
     CHECK(ThemeChangeSet::compare(forest(), snapshot).isEmpty());
 }
 
+void replaceEntireHighlightBrush()
+{
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
+    for (const QBrush &original : highlightBrushes())
+    {
+        QPalette input = lightPalette();
+        input.setBrush(QPalette::Active, QPalette::Highlight, original);
+        const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
+        CHECK(preview.hasValue());
+        const QBrush brush = preview.value().brush(QPalette::Active, QPalette::Highlight);
+        CHECK(brush.style() == Qt::SolidPattern);
+        CHECK(brush.color() == QColor(128, 0, 128));
+        CHECK(brush.transform().isIdentity());
+        CHECK(input.brush(QPalette::Active, QPalette::Highlight) == original);
+    }
+}
+
+void replaceGradientWithTransparentRed()
+{
+    QPalette input = lightPalette();
+    input.setBrush(QPalette::Active, QPalette::Highlight, blueGradient());
+    checkHighlight(accentSnapshot16(TRANSPARENT_RED), TRANSPARENT_RED, input);
+}
+
+void preserveWindowGradient()
+{
+    const QPalette input = texturedPalette();
+    const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
+    const Result<QPalette> preview = generatePalette(selectionSnapshot(), mapping, input);
+    CHECK(preview.hasValue());
+    const QBrush window = preview.value().brush(QPalette::Active, QPalette::Window);
+    CHECK(window.style() == Qt::LinearGradientPattern);
+    CHECK(window.transform() == QTransform::fromScale(2, 3));
+    const QGradient *gradient = window.gradient();
+    CHECK(gradient && gradient->type() == QGradient::LinearGradient);
+    CHECK(gradient->spread() == QGradient::ReflectSpread);
+    CHECK(gradient->coordinateMode() == QGradient::ObjectBoundingMode);
+    const QGradientStops stops = {{0, QColor(180, 220, 255)}, {0.35, Qt::blue}, {1, Qt::darkBlue}};
+    CHECK(gradient->stops() == stops);
+    QLinearGradient linear;
+    static_cast<QGradient &>(linear) = *gradient;
+    CHECK(linear.start() == QPointF(0.1, 0.2));
+    CHECK(linear.finalStop() == QPointF(0.9, 0.8));
+}
+
+void checkTile(const QBrush &brush, const QColor &accent)
+{
+    CHECK(brush.style() == Qt::TexturePattern);
+    CHECK(brush.transform() == QTransform::fromTranslate(3, 5));
+    const QImage tile = brush.textureImage();
+    CHECK(tile.width() == 2 && tile.height() == 2);
+    CHECK(tile.pixelColor(0, 0) == QColor(Qt::white));
+    CHECK(tile.pixelColor(1, 1) == QColor(Qt::white));
+    CHECK(tile.pixelColor(0, 1) == accent);
+    CHECK(tile.pixelColor(1, 0) == QColor(10, 20, 30, 128));
+}
+
+void preserveUnmappedSelectionAndButton()
+{
+    const QPalette input = texturedPalette();
+    const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
+    const Result<QPalette> preview = generatePalette(selectionSnapshot(), mapping, input);
+    CHECK(preview.hasValue());
+    const QPalette &candidate = preview.value();
+    CHECK(candidate.brush(QPalette::Active, QPalette::Highlight) == QBrush(QColor(128, 0, 128)));
+    checkTile(candidate.brush(QPalette::Active, QPalette::Button), Qt::green);
+    checkTile(candidate.brush(QPalette::Inactive, QPalette::Highlight), Qt::red);
+    const QBrush disabled = candidate.brush(QPalette::Disabled, QPalette::Highlight);
+    CHECK(disabled.style() == Qt::DiagCrossPattern);
+    CHECK(disabled.color() == QColor(Qt::blue));
+    CHECK(candidate.brush(QPalette::Active, QPalette::HighlightedText) == QBrush(QColor(129, 0, 128)));
+}
+
+void preserveUnmappedPlaceholder()
+{
+    const QPalette input = lightPalette();
+    for (const QPalette::ColorRole role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText})
+    {
+        const PaletteMappingEntry mapping(ACCENT, QPalette::Active, role);
+        const Result<QPalette> preview = generatePalette(selectionSnapshot(), mapping, input);
+        CHECK(preview.hasValue());
+        CHECK(preview.value().brush(QPalette::Active, role) == QBrush(QColor(128, 0, 128)));
+        CHECK(preview.value().brush(QPalette::Active, QPalette::PlaceholderText) ==
+              input.brush(QPalette::Active, QPalette::PlaceholderText));
+        CHECK(preview.value().isBrushSet(QPalette::Active, QPalette::PlaceholderText) ==
+              input.isBrushSet(QPalette::Active, QPalette::PlaceholderText));
+    }
+}
+
+void respectExplicitPlaceholder()
+{
+    QPalette input = lightPalette();
+    input.setBrush(QPalette::Active, QPalette::PlaceholderText, tileBrush(Qt::green));
+    const PaletteMappingEntry text(ACCENT, QPalette::Active, QPalette::Text);
+    const PaletteMappingEntry placeholder(INACTIVE_SELECTION, QPalette::Active, QPalette::PlaceholderText);
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    const Result<QPalette> single = generatePalette(snapshot, text, input);
+    CHECK(single.hasValue());
+    checkTile(single.value().brush(QPalette::Active, QPalette::PlaceholderText), Qt::green);
+    const Result<QPalette> both = generatePalette(snapshot, {placeholder, text}, input);
+    CHECK(both.hasValue());
+    CHECK(both.value().brush(QPalette::Active, QPalette::PlaceholderText) == QBrush(Qt::green));
+    CHECK(both.value().brush(QPalette::Active, QPalette::Text) == QBrush(QColor(128, 0, 128)));
+}
+
 void previewExplicitTextColor()
 {
     const QPalette input = lightPalette();
@@ -201,6 +316,16 @@ Diagnostic checkRejection(const Result<QPalette> &result, const DiagnosticId &re
     CHECK(argument<qint64>(report, QStringLiteral("group")) == target.m_group);
     CHECK(argument<qint64>(report, QStringLiteral("role")) == target.m_role);
     return report;
+}
+
+void rejectBatchWithoutStrippingTexture()
+{
+    const QPalette input = texturedPalette();
+    const PaletteMappingEntry invalid(RADIUS, QPalette::Inactive, QPalette::Highlight);
+    const PaletteMappingEntry button(ACCENT, QPalette::Active, QPalette::Button);
+    checkRejection(generatePalette(forest(), {button, invalid}, input), PaletteDiagnostics::typeMismatch(), invalid);
+    checkTile(input.brush(QPalette::Active, QPalette::Button), Qt::green);
+    checkTile(input.brush(QPalette::Inactive, QPalette::Highlight), Qt::red);
 }
 
 void previewSelectionAsAWhole()
@@ -394,6 +519,13 @@ int main()
     distinguishAlphaInputs();
     replaceBlueWithoutBlending();
     preserveTransparentSolidColors();
+    replaceEntireHighlightBrush();
+    replaceGradientWithTransparentRed();
+    preserveWindowGradient();
+    preserveUnmappedSelectionAndButton();
+    preserveUnmappedPlaceholder();
+    respectExplicitPlaceholder();
+    rejectBatchWithoutStrippingTexture();
     previewExplicitTextColor();
     reuseMappingWithDifferentInputs();
     missingSource();

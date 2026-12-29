@@ -11,9 +11,15 @@
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/TokenId.h>
 
+#include <QBrush>
 #include <QColor>
+#include <QGradient>
+#include <QImage>
+#include <QLinearGradient>
 #include <QPalette>
 #include <QRgba64>
+#include <QString>
+#include <QTransform>
 
 #include <vector>
 
@@ -29,6 +35,50 @@ inline QPalette lightPalette()
     input.setColor(QPalette::Disabled, QPalette::Highlight, Qt::darkGray);
     input.setColor(QPalette::Active, QPalette::HighlightedText, Qt::yellow);
     return input;
+}
+
+inline QBrush blueGradient()
+{
+    QLinearGradient gradient(0.1, 0.2, 0.9, 0.8);
+    gradient.setColorAt(0, QColor(180, 220, 255));
+    gradient.setColorAt(0.35, Qt::blue);
+    gradient.setColorAt(1, Qt::darkBlue);
+    gradient.setSpread(QGradient::ReflectSpread);
+    gradient.setCoordinateMode(QGradient::ObjectBoundingMode);
+    QBrush brush(gradient);
+    brush.setTransform(QTransform::fromScale(2, 3));
+    return brush;
+}
+
+inline QBrush tileBrush(const QColor &accent)
+{
+    QImage tile(2, 2, QImage::Format_ARGB32);
+    tile.fill(Qt::white);
+    tile.setPixelColor(0, 1, accent);
+    tile.setPixelColor(1, 0, QColor(10, 20, 30, 128));
+    QBrush brush(tile);
+    brush.setTransform(QTransform::fromTranslate(3, 5));
+    return brush;
+}
+
+inline QPalette texturedPalette()
+{
+    QPalette input = lightPalette();
+    input.setBrush(QPalette::Active, QPalette::Window, blueGradient());
+    input.setBrush(QPalette::Active, QPalette::Button, tileBrush(Qt::green));
+    input.setBrush(QPalette::Inactive, QPalette::Highlight, tileBrush(Qt::red));
+    input.setBrush(QPalette::Disabled, QPalette::Highlight, QBrush(Qt::blue, Qt::DiagCrossPattern));
+    input.setColor(QPalette::Active, QPalette::HighlightedText, QColor(129, 0, 128));
+    return input;
+}
+
+inline std::vector<QBrush> highlightBrushes()
+{
+    return {QBrush(Qt::blue),
+            blueGradient(),
+            tileBrush(Qt::red),
+            QBrush(Qt::blue, Qt::DiagCrossPattern),
+            QBrush(Qt::NoBrush)};
 }
 
 inline const TokenId INACTIVE_SELECTION = X76C_TOKEN_ID("selection.inactive");
