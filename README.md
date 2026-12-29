@@ -433,6 +433,18 @@ const std::vector<PaletteMappingEntry> selection{
 const Result<QPalette> pairPreview = generatePalette(snapshot, selection, input);
 ```
 
+多组仍用同一份列表，明确全部组时列出三个具体组，不传 `QPalette::All`：
+
+```cpp
+const std::vector<PaletteMappingEntry> highlights{
+    mapping,
+    {mapping.m_source, QPalette::Inactive, QPalette::Highlight},
+    {mapping.m_source, QPalette::Disabled, QPalette::Highlight}};
+const Result<QPalette> allGroups = generatePalette(snapshot, highlights, input);
+```
+
+三组都采用 `accent`，不推导禁用色，也不改 `HighlightedText`。只选两组就省去第三项；非活动组要独立选色，可将第二项的来源换成 `X76C_TOKEN_ID("selection.inactive")`。同一组和角色重复指定同一完整标识只算一项，仍要检查颜色。指定不同标识时，即使颜色相同或存在引用关系，也会在取色前报告冲突，不按声明顺序覆盖。
+
 任一项失败都不交付部分候选。显式传入 `std::vector<PaletteMappingEntry>{}` 表示一项都不改，仍须提供就绪快照（可以为空）。不能省略映射，也不能用空组集合代替具体组。
 
 失败时将 `preview.failureReason()->id()` 与 `PaletteDiagnostics::missingValue()`、`typeMismatch()`、`invalidTarget()` 或 `sourceConflict()` 比较。按[公开参数约定](src/core/include/x76c/style/PaletteMapping.h)读取 `tokenId`、`group`、`role` 定位映射，异源冲突另含 `otherTokenId`。原生值即使是可解析的颜色文本也不满足内置 `Color` 要求。见[调色板预览验收](docs/validation/build.md#调色板预览验收)。

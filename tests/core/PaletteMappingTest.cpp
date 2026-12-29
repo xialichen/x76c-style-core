@@ -1,7 +1,7 @@
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/ThemeChangeSet.h>
 
-#include "ChangeSetSamples.h"
+#include "PaletteMappingSamples.h"
 
 #include <QBrush>
 #include <QColor>
@@ -63,16 +63,20 @@ ThemeSnapshot forest()
         .value();
 }
 
-QPalette lightPalette()
+void previewHighlightRanges()
 {
-    QPalette input;
-    input.setColor(QPalette::Active, QPalette::WindowText, Qt::black);
-    input.setColor(QPalette::Active, QPalette::Window, Qt::white);
-    input.setColor(QPalette::Active, QPalette::Highlight, Qt::blue);
-    input.setColor(QPalette::Inactive, QPalette::Highlight, Qt::gray);
-    input.setColor(QPalette::Disabled, QPalette::Highlight, Qt::darkGray);
-    input.setColor(QPalette::Active, QPalette::HighlightedText, Qt::yellow);
-    return input;
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    for (const HighlightCase &sample : highlightCases())
+    {
+        const QPalette input = lightPalette();
+        const Result<QPalette> result = generatePalette(snapshot, sample.m_mapping, input);
+        QPalette expected = lightPalette();
+        expected.setColor(QPalette::Active, QPalette::Highlight, sample.m_active);
+        expected.setColor(QPalette::Inactive, QPalette::Highlight, sample.m_inactive);
+        expected.setColor(QPalette::Disabled, QPalette::Highlight, sample.m_disabled);
+        CHECK(result.hasValue() && result.value() == expected);
+        CHECK(input == lightPalette());
+    }
 }
 
 void previewActiveHighlight()
@@ -127,6 +131,17 @@ template <typename T> T argument(const Diagnostic &report, const QString &name)
     return *value->getIf<T>();
 }
 
+Diagnostic checkRejection(const Result<QPalette> &result, const DiagnosticId &reason, const PaletteMappingEntry &target)
+{
+    CHECK(!result.hasValue() && result.failureReason());
+    const Diagnostic &report = *result.failureReason();
+    CHECK(report.id() == reason);
+    CHECK(argument<QString>(report, QStringLiteral("tokenId")) == target.m_source.toString());
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == target.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == target.m_role);
+    return report;
+}
+
 void previewSelectionAsAWhole()
 {
     const ThemeSnapshot snapshot = forest();
@@ -140,13 +155,9 @@ void previewSelectionAsAWhole()
         for (int order = 0; order < 2; ++order)
         {
             const Result<QPalette> result = generatePalette(snapshot, mapping, input);
-            CHECK(!result.hasValue() && result.failureReason());
-            const Diagnostic &report = *result.failureReason();
-            CHECK(report.id() ==
-                  (source == missing ? PaletteDiagnostics::missingValue() : PaletteDiagnostics::typeMismatch()));
-            CHECK(argument<QString>(report, QStringLiteral("tokenId")) == source.toString());
-            CHECK(argument<qint64>(report, QStringLiteral("group")) == QPalette::Active);
-            CHECK(argument<qint64>(report, QStringLiteral("role")) == QPalette::HighlightedText);
+            const DiagnosticId reason =
+                source == missing ? PaletteDiagnostics::missingValue() : PaletteDiagnostics::typeMismatch();
+            checkRejection(result, reason, {source, QPalette::Active, QPalette::HighlightedText});
             CHECK(input == lightPalette());
             std::swap(mapping.front(), mapping.back());
         }
@@ -233,12 +244,7 @@ void rejectIncompleteTargetInBatch()
                                                PaletteMappingEntry(ACCENT, QPalette::Active, QPalette::NoRole)})
     {
         const Result<QPalette> result = generatePalette(forest(), {text, invalid}, input);
-        CHECK(!result.hasValue() && result.failureReason());
-        const Diagnostic &report = *result.failureReason();
-        CHECK(report.id() == PaletteDiagnostics::invalidTarget());
-        CHECK(argument<QString>(report, QStringLiteral("tokenId")) == ACCENT.toString());
-        CHECK(argument<qint64>(report, QStringLiteral("group")) == invalid.m_group);
-        CHECK(argument<qint64>(report, QStringLiteral("role")) == invalid.m_role);
+        checkRejection(result, PaletteDiagnostics::invalidTarget(), invalid);
         CHECK(input == lightPalette());
     }
 }
@@ -261,6 +267,47 @@ void rejectConflictingSources()
     CHECK(input == lightPalette());
 }
 
+void checkConflict(const ThemeSnapshot &snapshot,
+                   const std::vector<PaletteMappingEntry> &mapping,
+                   const PaletteMappingEntry &first,
+                   const TokenId &other)
+{
+    const QPalette input = lightPalette();
+    const Diagnostic report =
+        checkRejection(generatePalette(snapshot, mapping, input), PaletteDiagnostics::sourceConflict(), first);
+    CHECK(argument<QString>(report, QStringLiteral("otherTokenId")) == other.toString());
+    CHECK(input == lightPalette());
+}
+
+void rejectHighlightConflicts()
+{
+    for (const HighlightConflict &sample : highlightConflicts())
+    {
+        checkConflict(sample.m_snapshot, sample.m_mapping, sample.m_first, sample.m_other);
+    }
+}
+
+void conflictPrecedesMissingValue()
+{
+    const PaletteMappingEntry accent(ACCENT, QPalette::Inactive, QPalette::Highlight);
+    const PaletteMappingEntry missing(INACTIVE_SELECTION, QPalette::Inactive, QPalette::Highlight);
+    checkConflict(forest(), {accent, missing}, accent, missing.m_source);
+    checkConflict(forest(), {missing, accent}, accent, missing.m_source);
+}
+
+void rejectUnavailableRepeatedSource()
+{
+    const QPalette input = lightPalette();
+    for (const TokenId &source : {INACTIVE_SELECTION, RADIUS})
+    {
+        const PaletteMappingEntry entry(source, QPalette::Inactive, QPalette::Highlight);
+        const DiagnosticId reason =
+            source == RADIUS ? PaletteDiagnostics::typeMismatch() : PaletteDiagnostics::missingValue();
+        checkRejection(generatePalette(forest(), {entry, entry}, input), reason, entry);
+        CHECK(input == lightPalette());
+    }
+}
+
 void rejectNonConcreteTargets()
 {
     for (const QPalette::ColorGroup group : {QPalette::Current, QPalette::All, QPalette::NColorGroups})
@@ -280,6 +327,7 @@ int main()
 {
     previewSelectionAsAWhole();
     previewActiveHighlight();
+    previewHighlightRanges();
     previewExplicitTextColor();
     reuseMappingWithDifferentInputs();
     missingSource();
@@ -289,4 +337,7 @@ int main()
     explicitEmptyMappingPreservesInput();
     rejectIncompleteTargetInBatch();
     rejectConflictingSources();
+    rejectHighlightConflicts();
+    conflictPrecedesMissingValue();
+    rejectUnavailableRepeatedSource();
 }

@@ -4,8 +4,9 @@
 #include <QColor>
 #include <QVector>
 
-#include <map>
+#include <algorithm>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace x76c::style
@@ -52,19 +53,51 @@ Diagnostic reject(const PaletteMappingEntry &mapping,
     return Diagnostic::create(id, DiagnosticSeverity::Error, message, *arguments.valueOrNull()).value();
 }
 
+// 先按具体目标和完整标识归并，冲突定位不依赖声明顺序或快照中的值。
+std::optional<Diagnostic> normalizeMapping(std::vector<PaletteMappingEntry> &sources)
+{
+    std::sort(sources.begin(),
+              sources.end(),
+              [](const PaletteMappingEntry &left, const PaletteMappingEntry &right)
+              {
+                  return std::tie(left.m_group, left.m_role, left.m_source) <
+                         std::tie(right.m_group, right.m_role, right.m_source);
+              });
+    const auto end = std::unique(
+        sources.begin(),
+        sources.end(),
+        [](const PaletteMappingEntry &left, const PaletteMappingEntry &right)
+        { return left.m_group == right.m_group && left.m_role == right.m_role && left.m_source == right.m_source; });
+    sources.erase(end, sources.end());
+
+    const PaletteMappingEntry *previous = nullptr;
+    for (const PaletteMappingEntry &entry : sources)
+    {
+        if (entry.m_group < QPalette::Active || entry.m_group >= QPalette::NColorGroups ||
+            entry.m_role < QPalette::WindowText || entry.m_role >= QPalette::NColorRoles ||
+            entry.m_role == QPalette::NoRole)
+        {
+            return reject(entry,
+                          PaletteDiagnostics::invalidTarget(),
+                          QStringLiteral("A concrete palette group and role are required."));
+        }
+
+        if (previous && previous->m_group == entry.m_group && previous->m_role == entry.m_role)
+        {
+            return reject(*previous,
+                          PaletteDiagnostics::sourceConflict(),
+                          QStringLiteral("Conflicting sources for one palette target."),
+                          {{QStringLiteral("otherTokenId"), entry.m_source.toString()}});
+        }
+        previous = &entry;
+    }
+    return std::nullopt;
+}
+
 std::optional<Diagnostic> mapEntry(const ThemeSnapshot &snapshot,
                                    const PaletteMappingEntry &mapping,
                                    QPalette &candidate)
 {
-    if (mapping.m_group < QPalette::Active || mapping.m_group >= QPalette::NColorGroups ||
-        mapping.m_role < QPalette::WindowText || mapping.m_role >= QPalette::NColorRoles ||
-        mapping.m_role == QPalette::NoRole)
-    {
-        return reject(mapping,
-                      PaletteDiagnostics::invalidTarget(),
-                      QStringLiteral("A concrete palette group and role are required."));
-    }
-
     const std::optional<DesignValue> value = snapshot.designValue(mapping.m_source);
     if (!value && !snapshot.contains(mapping.m_source))
     {
@@ -105,27 +138,16 @@ Result<QPalette> generatePalette(const ThemeSnapshot &snapshot,
                                  const std::vector<PaletteMappingEntry> &mapping,
                                  const QPalette &input)
 {
-    using Target = std::pair<QPalette::ColorGroup, QPalette::ColorRole>;
-    std::map<Target, const PaletteMappingEntry *> sources;
-    QPalette candidate = input;
-    for (const PaletteMappingEntry &entry : mapping)
+    std::vector<PaletteMappingEntry> sources = mapping;
+    if (const std::optional<Diagnostic> failure = normalizeMapping(sources))
     {
-        const auto inserted = sources.emplace(Target{entry.m_group, entry.m_role}, &entry);
-        if (!inserted.second)
-        {
-            const PaletteMappingEntry &previous = *inserted.first->second;
-            if (previous.m_source == entry.m_source)
-            {
-                continue;
-            }
-            const bool previousFirst = previous.m_source < entry.m_source;
-            const TokenId &other = previousFirst ? entry.m_source : previous.m_source;
-            return Result<QPalette>::failure(reject(previousFirst ? previous : entry,
-                                                    PaletteDiagnostics::sourceConflict(),
-                                                    QStringLiteral("Conflicting sources for one palette target."),
-                                                    {{QStringLiteral("otherTokenId"), other.toString()}}));
-        }
-        if (const std::optional<Diagnostic> failure = mapEntry(snapshot, entry, candidate))
+        return Result<QPalette>::failure(*failure);
+    }
+
+    QPalette candidate = input;
+    for (const PaletteMappingEntry &source : sources)
+    {
+        if (const std::optional<Diagnostic> failure = mapEntry(snapshot, source, candidate))
         {
             return Result<QPalette>::failure(*failure);
         }

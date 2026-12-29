@@ -64,7 +64,9 @@ struct PaletteMappingEntry final
                                                                      const QPalette &input);
 
 /** @brief 逐项列出具体目标，整组成功才交付完整候选。失败返回问题项的诊断。
- * 同一目标重复指定同一来源等价于一项，指定不同来源则冲突。映射不可省略；
+ * 多组或全部组分别列出各组，不接受 QPalette::All 作为单组。
+ * 同一目标按完整 TokenId 合并重复来源。不同标识即使同色或存在引用关系也冲突，
+ * 在读取快照颜色前拒绝；同一目标有多个冲突来源时报告标识升序的前两个。映射不可省略；
  * 显式空映射原样返回 input，仍须提供就绪快照（可以为空）。不修改输入或应用外观。
  */
 [[nodiscard]] X76C_STYLECORE_EXPORT Result<QPalette> generatePalette(const ThemeSnapshot &snapshot,
