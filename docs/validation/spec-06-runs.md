@@ -30,6 +30,8 @@
 
 - **#98 · 后端完成范围**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。核对完整主动操作、写后全未满足、部分完成和无法确认，以及结果和诊断不被后续操作改写。
 
+- **#99 · 影响与观测限制**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。对照预期连带影响、已确认来源、来源不明、不可观测与明确隔离要求。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -48,3 +50,4 @@
 | [#96](https://github.com/xialichen/x76c-style-core/issues/96) 写入前拦截过期请求，按最新授权核对全部目标 | 61 | 60 | 通过 | 19 |
 | [#97](https://github.com/xialichen/x76c-style-core/issues/97) 应用自行换样式或缩小范围后，只改仍被选中的目标 | 61 | 60 | 通过 | 19 |
 | [#98](https://github.com/xialichen/x76c-style-core/issues/98) 完整写入后分清失败、部分完成与无法确认 | 61 | 60 | 通过 | 19 |
+| [#99](https://github.com/xialichen/x76c-style-core/issues/99) 在换色前说明不可避免的影响，事后区分归因和观测限制 | 61 | 60 | 通过 | 19 |

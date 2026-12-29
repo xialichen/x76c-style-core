@@ -123,6 +123,15 @@ enum class PaletteInvalidation
     AuthorizationRevoked ///< 已撤销本次调色板授权。
 };
 
+/** @brief 写后由宿主提供的本次独立证据，不授予权限，也不能代替实际画刷回读。 */
+struct PaletteEvidence final
+{
+    std::vector<PaletteTarget> m_styleChanges;  ///< 由样式处理记录确认造成最终差异的具体目标；不能仅凭预期或事件填写。
+    std::vector<PaletteTarget> m_adapterWrites; ///< 审计确认本次适配层主动写入的具体画刷；不含样式或业务自行设置。
+    bool m_adapterWroteFont = false;            ///< 仅审计确认本次适配层主动设置字体时为真，字体差异不构成证据。
+    std::optional<QString> m_fontReadbackLimit = std::nullopt; ///< 应用字体无法可靠回读时填写原因标识。
+};
+
 /** @brief 由上层为本次检查提供的当前条件，不建立持续授权。 */
 struct PaletteConditions final
 {
@@ -141,6 +150,16 @@ struct PaletteConditions final
      * 只报告限制，不提供画刷或判定完成情况。回调不得修改外观或启动事件循环。
      */
     std::function<std::optional<QString>(PaletteTarget)> m_readbackLimit = {};
+    bool m_preserveFont = false;                          ///< 要求应用字体不变；复核不可撤销初始要求。
+    bool m_canPreserveFont = false;                       ///< 宿主确认当前环境能保证字体不变，两个时点须分别确认。
+    std::vector<PaletteTarget> m_preserveBrushes = {};    ///< 要求严格不变的映射外画刷，复核可追加、不可撤销。
+    std::vector<PaletteTarget> m_canPreserveBrushes = {}; ///< 宿主按当前环境保证能隔离的具体画刷，不代表授权。
+    /** @brief 仅使用复核时提供的回调，在实际设置后同步读取证据。不得修改外观或启动事件循环。
+     * 缺省无额外归因，字体按应用值比较。仅填写具体组和角色，主动写入证据优先于样式记录。
+     * 空字体限制原因按 ReadbackCheckFailed 处理。抛出异常时无法确认审计及字体（EvidenceCheckFailed），
+     * 证据目标不具体时报 InvalidConstraintTarget；两者均不宣称成功，仍保留可观测画刷结果。
+     */
+    std::function<PaletteEvidence()> m_evidence = {};
 };
 
 /** @brief 在 QApplication 所在线程预检一次明确的应用换色请求。
@@ -155,7 +174,8 @@ struct PaletteConditions final
  * - 指定 m_invalidation 时返回与 PaletteInvalidation 枚举项同名的错误，无必备参数。
  * - PaletteAuthorizationRequired、ApplicationNotAuthorized、RequestNotCurrent：缺少本次调色板权限、
  *   权限与实际应用不符或未确认请求有效。
- * - ApplicationScopeOnly、IsolationUnavailable：不支持局部请求或无法保证严格隔离。
+ * - ApplicationScopeOnly、IsolationUnavailable：不支持局部请求或无法保证严格隔离。具体画刷无法隔离时附
+ * group、role（qint64）。
  * - AdditionalWriteRequired：须另行授权主动修改其他项目，requiredWrite（QString）为传入的标识。
  * - TargetNotAuthorized、GradientNotPreservable：目标未授权或不能同时保留渐变，
  *   必含 tokenId（QString 完整标识）、group、role（qint64 枚举值）。

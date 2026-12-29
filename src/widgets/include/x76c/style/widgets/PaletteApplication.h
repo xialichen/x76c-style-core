@@ -31,6 +31,21 @@ namespace WidgetPaletteDiagnostics
  * group、role（qint64 枚举值）和 reason（QString 观测限制原因标识）。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetUnconfirmed();
+
+/** @brief FontUnconfirmed：无法复核应用字体，必含 reason（QString 原因标识）。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId fontUnconfirmed();
+
+/** @brief BrushIsolationViolated：要求不变的画刷发生变化，必含 group、role（qint64 枚举值）。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId brushIsolationViolated();
+
+/** @brief UnauthorizedBrushWrite：适配层主动写入映射外画刷，必含 group、role（qint64 枚举值）。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId unauthorizedBrushWrite();
+
+/** @brief FontIsolationViolated：应用字体违反不变要求，无必备参数。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId fontIsolationViolated();
+
+/** @brief UnauthorizedFontWrite：确认适配层越权设置字体，无必备参数。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId unauthorizedFontWrite();
 } // namespace WidgetPaletteDiagnostics
 
 /** @brief 本次请求中一个具体目标的期望与实际画刷。 */
@@ -49,19 +64,36 @@ struct PaletteObservation final
     std::optional<QString> m_readbackLimit = std::nullopt; ///< 有值表示无法确认，记录本项目标的限制原因。
 };
 
+/** @brief 设置前后应用调色板中映射外的画刷差异。 */
+struct PaletteImpact final
+{
+    /** @brief 只按本次独立证据归因。 */
+    enum class Origin
+    {
+        Unknown,          ///< 无法确定来源。
+        Style,            ///< 已确认由样式引起。
+        UnauthorizedWrite ///< 有适配层主动越权写入证据，即使最终无色差也报告。
+    };
+    PaletteTarget m_target;            ///< 受影响的画刷。
+    QBrush m_before;                   ///< 写前应用画刷。
+    QBrush m_after;                    ///< 写后应用画刷。
+    Origin m_origin = Origin::Unknown; ///< 差异来源。
+};
+
 /** @brief 独立的单次后端结果，不包含主题提交或持续授权。 */
 struct PaletteApplicationResult final
 {
     /** @brief 单次操作的执行结论。 */
     enum class Status
     {
-        Rejected,         ///< 预检或复核拒绝，整组未执行。
-        NoTargets,        ///< 成功，显式空映射无须写入。
-        AlreadySatisfied, ///< 成功，非空映射全部满足，未重复设置。
-        NotSatisfied,     ///< 已执行设置，但全部目标均未满足，逐项见 m_targets。
-        Applied,          ///< 已设置应用调色板，目标全部满足。
-        PartiallyApplied, ///< 已设置，部分目标确认满足，其余确认未满足。
-        Unconfirmed       ///< 已设置，至少一项无法确认；其他目标的已知结论见 m_targets。
+        Rejected,          ///< 预检或复核拒绝，整组未执行。
+        NoTargets,         ///< 成功，显式空映射无须写入。
+        AlreadySatisfied,  ///< 成功，非空映射全部满足，未重复设置。
+        NotSatisfied,      ///< 已执行设置，但全部目标均未满足，逐项见 m_targets。
+        Applied,           ///< 已设置应用调色板，目标全部满足。
+        PartiallyApplied,  ///< 已设置，部分目标确认满足，其余确认未满足。
+        Unconfirmed,       ///< 已设置，目标、隔离或审计证据无法确认。
+        ConstraintViolated ///< 已执行，但违反本次明确限制；逐项目标仍独立报告。
     };
 
     /** @brief 是否实际调用了 QApplication::setPalette()。 */
@@ -70,10 +102,13 @@ struct PaletteApplicationResult final
         return m_submitted.has_value();
     }
 
-    Status m_status = Status::Rejected;        ///< 本次执行结论。
-    std::vector<PaletteObservation> m_targets; ///< 按具体目标去重；拒绝时为空。
-    QVector<Diagnostic> m_diagnostics;         ///< 预检诊断或写后逐项的 TargetNotSatisfied、TargetUnconfirmed。
+    Status m_status = Status::Rejected;                 ///< 本次执行结论。
+    std::vector<PaletteObservation> m_targets;          ///< 按具体目标去重；拒绝时为空。
+    QVector<Diagnostic> m_diagnostics;                  ///< 预检、目标复核与本次影响诊断。
     std::optional<QPalette> m_submitted = std::nullopt; ///< 实际传入设置操作的整份内容；未执行时为空。
+    std::vector<PaletteImpact> m_impacts = {};          ///< 未映射画刷的实际影响，不含仅预期的变化。
+    std::optional<bool> m_fontChanged = std::nullopt;   ///< 按写前后 QApplication::font() 比较；未写或无法观测时为空。
+    std::optional<QString> m_fontReadbackLimit = std::nullopt; ///< 无法观测应用字体时的原因标识。
 };
 
 /** @brief 在 GUI 线程独立应用一次全局调色板，不设置样式、字体或提交主题。
@@ -89,7 +124,11 @@ struct PaletteApplicationResult final
  * 宿主按自己的选择判断原请求，不按上下文版本或到达顺序裁决。已知失效时填写 m_invalidation，
  * 无法确认时不置 m_current。回调为空或抛出异常均按 RequestNotCurrent 拒绝。
  * 最新授权须覆盖所有原映射目标（包括已满足项），扩大授权不增加目标。
- * @return 仅报告本次操作，影响提示不代表实际发生的连带变化。
+ * 若要求隔离字体或具体画刷，初始及复核要求合并，按复核时的能力重新检查。
+ * @return 主动提交范围见 wrotePalette()、m_targets 和 m_submitted；预期影响不代表实际差异。
+ * 写后按应用调色板比较所有未映射画刷；样式归因须有本次证据。确认越权或隔离失败时
+ * ConstraintViolated 优先于 Unconfirmed 和目标完成情况，逐项目标及诊断仍保留。
+ * 字体无法回读但未要求字体隔离时仅警告。不判断控件绘制，也不自动恢复。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT PaletteApplicationResult
 applyPalette(ThemeSnapshot snapshot,
