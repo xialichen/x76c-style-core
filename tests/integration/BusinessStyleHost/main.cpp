@@ -1,0 +1,336 @@
+#include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemePreparation.h>
+
+#include <QApplication>
+#include <QCommonStyle>
+#include <QEvent>
+#include <QFont>
+#include <QImage>
+#include <QPalette>
+#include <QPixmap>
+#include <QPixmapCache>
+#include <QPointer>
+#include <QWidget>
+
+#include <algorithm>
+#include <atomic>
+#include <optional>
+#include <vector>
+
+#define CHECK(condition)                                                                                               \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(condition))                                                                                              \
+        {                                                                                                              \
+            qFatal("%s:%d: %s", __FILE__, __LINE__, #condition);                                                       \
+        }                                                                                                              \
+    } while (false)
+
+namespace
+{
+using namespace x76c::style;
+
+class BusinessStyle final : public QCommonStyle
+{
+};
+
+enum class Write
+{
+    Style,
+    Font,
+    Palette
+};
+
+struct BusinessWindow final : QWidget
+{
+    void deliverRequests()
+    {
+        QCoreApplication::sendPostedEvents(this, QEvent::LayoutRequest);
+        QCoreApplication::sendPostedEvents(this, QEvent::UpdateRequest);
+    }
+
+    bool event(QEvent *event) override
+    {
+        switch (event->type())
+        {
+            case QEvent::ApplicationPaletteChange:
+            case QEvent::ApplicationFontChange:
+            case QEvent::StyleChange:
+            case QEvent::LayoutRequest:
+            case QEvent::UpdateRequest:
+                m_events.push_back(event->type());
+                break;
+            default:
+                break;
+        }
+        return QWidget::event(event);
+    }
+
+    std::vector<Write> m_requests;
+    std::vector<QEvent::Type> m_events;
+};
+
+struct Appearance final
+{
+    explicit Appearance(const BusinessWindow &window) : m_requests(window.m_requests), m_events(window.m_events) {}
+
+    void checkUnchanged(BusinessWindow &window) const
+    {
+        window.deliverRequests();
+        CHECK(m_style && QApplication::style() == m_style.data());
+        CHECK(QApplication::font() == m_font);
+        CHECK(QApplication::palette() == m_palette);
+        CHECK(window.m_requests == m_requests);
+        CHECK(window.m_events == m_events);
+    }
+
+    QPointer<QStyle> m_style = QApplication::style();
+    QFont m_font = QApplication::font();
+    QPalette m_palette = QApplication::palette();
+    std::vector<Write> m_requests;
+    std::vector<QEvent::Type> m_events;
+};
+
+void installBusinessAppearance(BusinessWindow &window)
+{
+    window.m_requests.push_back(Write::Style);
+    QApplication::setStyle(new BusinessStyle);
+    QFont font = QApplication::font();
+    font.setPixelSize(17);
+    window.m_requests.push_back(Write::Font);
+    QApplication::setFont(font);
+
+    QPalette palette = QApplication::palette();
+    palette.setColor(QPalette::Text, QColor(20, 30, 40));
+    palette.setColor(QPalette::Base, QColor(240, 245, 250));
+    palette.setColor(QPalette::Active, QPalette::Highlight, QColor(0, 90, 200));
+    palette.setColor(QPalette::Inactive, QPalette::Highlight, QColor(90, 110, 140));
+    palette.setColor(QPalette::Disabled, QPalette::Highlight, QColor(130, 130, 130));
+    palette.setColor(QPalette::HighlightedText, QColor(250, 245, 230));
+    QImage texture(2, 1, QImage::Format_RGB32);
+    texture.fill(Qt::cyan);
+    texture.setPixelColor(1, 0, Qt::blue);
+    palette.setBrush(QPalette::Button, QBrush(texture));
+    window.m_requests.push_back(Write::Palette);
+    QApplication::setPalette(palette);
+}
+
+void checkBusinessAppearance()
+{
+    CHECK(dynamic_cast<BusinessStyle *>(QApplication::style()));
+    CHECK(QApplication::font().pixelSize() == 17);
+    const QPalette palette = QApplication::palette();
+    CHECK(palette.color(QPalette::Active, QPalette::Highlight) == QColor(0, 90, 200));
+    CHECK(palette.color(QPalette::Inactive, QPalette::Highlight) == QColor(90, 110, 140));
+    CHECK(palette.color(QPalette::Disabled, QPalette::Highlight) == QColor(130, 130, 130));
+    for (QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+    {
+        CHECK(palette.color(group, QPalette::Text) == QColor(20, 30, 40));
+        CHECK(palette.color(group, QPalette::Base) == QColor(240, 245, 250));
+        CHECK(palette.color(group, QPalette::HighlightedText) == QColor(250, 245, 230));
+        const QImage texture = palette.brush(group, QPalette::Button).textureImage();
+        CHECK(texture.size() == QSize(2, 1));
+        CHECK(texture.pixelColor(0, 0) == QColor(Qt::cyan));
+        CHECK(texture.pixelColor(1, 0) == QColor(Qt::blue));
+    }
+}
+
+template <typename T> T checked(const Result<T> &result)
+{
+    CHECK(result.hasValue());
+    return result.value();
+}
+
+const TokenId ACCENT = X76C_TOKEN_ID("accent");
+const TokenId DEPTH = X76C_TOKEN_ID("panel.depth");
+const TypeId COLOR = checked(TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color")));
+const TypeId ELEVATION = checked(TypeId::create(QStringLiteral("business"), QStringLiteral("Elevation")));
+const QString BLUE = QStringLiteral("#005ac8");
+const QString PURPLE = QStringLiteral("#800080");
+std::atomic<int> parseCalls{0};
+
+struct Inputs final
+{
+    Inputs()
+    {
+        TypeRegistryBuilder builder;
+        checked(builder.registerType(m_elevation));
+        m_registry = builder.build();
+        TokenContract contract;
+        contract.m_items = {{ACCENT, {COLOR, true}}, {DEPTH, {ELEVATION, true}}};
+        m_options.m_contract = contract;
+    }
+
+    void checkUnchanged() const
+    {
+        CHECK(!m_base.find(ACCENT).value().declaredType() && !m_base.find(DEPTH).value().declaredType());
+        CHECK(!m_user.find(ACCENT).value().declaredType());
+        CHECK(m_base.find(ACCENT).value().literalValue<QString>() == BLUE);
+        CHECK(m_base.find(DEPTH).value().literalValue<int>() == 3);
+        CHECK(m_user.find(ACCENT).value().literalValue<QString>() == PURPLE);
+        CHECK(!m_user.find(DEPTH));
+        const TokenContract &contract = m_options.m_contract.value();
+        CHECK(contract.m_items.size() == 2 && m_options.m_requiredTokens.empty());
+        CHECK(contract.m_items.at(ACCENT).m_required && contract.m_items.at(ACCENT).m_type == COLOR);
+        CHECK(contract.m_items.at(DEPTH).m_required && contract.m_items.at(DEPTH).m_type == ELEVATION);
+        CHECK(checked(m_registry.find(ELEVATION)).sameIdentity(m_elevation));
+        CHECK(checked(m_registry.find(COLOR)).sameIdentity(checked(TypeRegistry().find(COLOR))));
+    }
+
+    DesignType m_elevation = checked(DesignType::custom<int, int>(
+        ELEVATION,
+        [](int depth)
+        {
+            ++parseCalls;
+            return Result<int>::success(depth);
+        },
+        [](int a, int b) { return a == b; }));
+    TypeRegistry m_registry;
+    ThemePreparationOptions m_options;
+    ThemeDefinition m_base = checked(
+        ThemeDefinition::create({{ACCENT, TokenDefinition::literal(BLUE)}, {DEPTH, TokenDefinition::literal(3)}}));
+    ThemeLayer m_user = checked(ThemeLayer::create({{ACCENT, TokenDefinition::literal(PURPLE)}}));
+};
+
+ThemeSnapshot ready(const ThemePreparationResult &result, const Color &accent)
+{
+    CHECK(result.succeeded() && result.compatibility() == ContractCompatibility::Compatible);
+    CHECK(result.diagnostics().empty() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    CHECK(snapshot.designValue(ACCENT).value().asColor() == accent);
+    return snapshot;
+}
+
+struct Subscriber final : QObject
+{
+    ThemeSubscription subscribe(ThemeContext &context)
+    {
+        return context.subscribe(
+            *this,
+            [this](ThemeState state, quint64 revision) { initial(state, revision); },
+            [this](ThemeStateChangePtr change) { m_changes.push_back(change); });
+    }
+
+    void initial(const ThemeState &state, quint64 revision)
+    {
+        CHECK(revision == 0 && m_changes.empty());
+        CHECK(state.appearance() == EffectiveAppearance::Light);
+        CHECK(state.snapshot().designValue(ACCENT).value().asColor() == checked(Color::from8Bit({0, 90, 200})));
+        ++m_initials;
+    }
+
+    void checkPublished(const ThemeSnapshot &purple) const
+    {
+        CHECK(m_initials == 1 && m_changes.size() == 1);
+        const ThemeStateChangePtr &change = m_changes.front();
+        CHECK(change && change->previousRevision() == 0 && change->currentRevision() == 1);
+        CHECK(!change->appearanceChanged() && change->state().appearance() == EffectiveAppearance::Light);
+        CHECK(ThemeChangeSet::compare(change->state().snapshot(), purple).isEmpty());
+        CHECK(change->changes().entries().size() == 1 &&
+              change->changes().kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+    }
+
+    int m_initials = 0;
+    std::vector<ThemeStateChangePtr> m_changes;
+};
+
+void checkRejectedDraft(const Inputs &inputs)
+{
+    const TokenId missing = X76C_TOKEN_ID("missing.color");
+    const ThemeLayer draft = checked(ThemeLayer::create({{ACCENT, TokenDefinition::reference(missing)}}));
+    const ThemePreparationResult rejected =
+        ThemePreparation::prepare(inputs.m_base, {draft}, inputs.m_registry, inputs.m_options);
+    CHECK(!rejected.succeeded() && !rejected.snapshot());
+    CHECK(rejected.diagnostics().size() == 1);
+    const Diagnostic report = rejected.diagnostics().front();
+    CHECK(report.id() == ThemeDiagnostics::missingReferenceTarget() && report.severity() == DiagnosticSeverity::Error);
+    const std::optional<ThemeDiagnostics::MissingReferenceTargetDetails> details =
+        ThemeDiagnostics::missingReferenceTargetDetails(report);
+    CHECK(details && details->m_tokenId == ACCENT && details->m_referenceTarget == missing);
+    CHECK(draft.find(ACCENT).value().referenceTarget() == missing);
+    CHECK(!draft.find(missing) && !inputs.m_base.find(missing));
+}
+
+void inspect(const ThemeSnapshot &blue, const ThemeSnapshot &purple, const DesignType &elevation)
+{
+    for (const ThemeSnapshot *snapshot : {&blue, &purple})
+    {
+        const std::vector<TokenId> ids = snapshot->tokenIds();
+        CHECK(ids.size() == 2 && std::count(ids.begin(), ids.end(), ACCENT) == 1 &&
+              std::count(ids.begin(), ids.end(), DEPTH) == 1);
+        CHECK(snapshot->designValue(DEPTH).value().asCustom<int>(elevation) == 3);
+    }
+    const ThemeChangeSet changes = ThemeChangeSet::compare(blue, purple);
+    CHECK(changes.entries().size() == 1 && changes.kind(ACCENT) == ThemeChangeSet::Kind::Modified);
+    CHECK(blue.designValue(ACCENT).value().asColor() == checked(Color::from8Bit({0, 90, 200})));
+    CHECK(purple.designValue(ACCENT).value().asColor() == checked(Color::from8Bit({128, 0, 128})));
+}
+
+void verifyNoRequest(BusinessWindow &window)
+{
+    const Appearance before(window);
+    // PREP-21、PAL-98：在已有业务外观上准备，随后在蓝色生效期间检查两种草稿。
+    const Inputs inputs;
+    inputs.checkUnchanged();
+    const ThemeSnapshot blue = ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options),
+                                     checked(Color::from8Bit({0, 90, 200})));
+    inputs.checkUnchanged();
+    before.checkUnchanged(window);
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber first;
+    Subscriber second;
+    const ThemeSubscription one = first.subscribe(context);
+    const ThemeSubscription two = second.subscribe(context);
+    const auto checkPending = [&context, &first, &second, &blue, &before, &window, &inputs]()
+    {
+        CHECK(context.revision() == 0 && context.state().appearance() == EffectiveAppearance::Light);
+        CHECK(ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
+        CHECK(first.m_initials == 1 && second.m_initials == 1);
+        CHECK(first.m_changes.empty() && second.m_changes.empty());
+        inputs.checkUnchanged();
+        before.checkUnchanged(window);
+    };
+    checkPending();
+    checkRejectedDraft(inputs);
+    checkPending();
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              checked(Color::from8Bit({128, 0, 128})));
+    checkPending();
+
+    // DIFF-41：只检查已就绪的两份快照，解析计数不含准备阶段。
+    const int prepared = parseCalls.load();
+    CHECK(prepared > 0);
+    const QPixmapCache::Key cached = QPixmapCache::insert(QPixmap::fromImage(before.m_palette.button().textureImage()));
+    CHECK(cached.isValid());
+    inspect(context.state().snapshot(), purple, inputs.m_elevation);
+    checkPending();
+    CHECK(parseCalls.load() == prepared && cached.isValid());
+
+    // PAL-57：直接提交，不创建换色请求，也不构造后端结果。
+    const ThemeSubmissionResult result = context.submit(ThemeState(purple, EffectiveAppearance::Light));
+    CHECK(result.status() == ThemeSubmissionResult::Status::Changed && !result.failure());
+    CHECK(result.confirmedRevision() == 1 && context.revision() == 1);
+    CHECK(context.state().appearance() == EffectiveAppearance::Light);
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), purple).isEmpty());
+    first.checkPublished(purple);
+    second.checkPublished(purple);
+    before.checkUnchanged(window);
+    CHECK(parseCalls.load() == prepared);
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QApplication application(argc, argv);
+    qInfo("Qt %s, platform %s", qVersion(), qPrintable(QApplication::platformName()));
+    BusinessWindow window;
+    window.ensurePolished();
+    installBusinessAppearance(window);
+    window.deliverRequests();
+    const std::vector<Write> expected{Write::Style, Write::Font, Write::Palette};
+    CHECK(window.m_requests == expected);
+    CHECK(!window.m_events.empty());
+    checkBusinessAppearance();
+    verifyNoRequest(window);
+}

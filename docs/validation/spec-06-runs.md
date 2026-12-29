@@ -10,6 +10,8 @@
 
 - **#88 · PAL-03**：[独立预览宿主](build.md#独立调色板预览宿主)在上述四套不含 Widgets 头文件、库和 CMake 模块的 Qt 环境中，分别通过源码和迁移后的仅核心安装包运行。动态、静态各测 Debug 和 Release，共 32 次，合法候选与缺值诊断均通过。检查安装头、导出目标、编译与链接命令，以及 Windows `dumpbin /dependents`、Linux `ldd` 的依赖，均未引入 Widgets。完整包默认消费另在 #91 复验。
 
+- **#89 · 路径 B1～B2**：`BusinessStyleHost` 从源码接入核心，Widgets 由业务宿主自行引入。四套完整 Qt 环境的 Debug、Release 均通过；Windows 使用原生平台插件，Linux 使用 WSLg 的 X11 会话。此处验收未请求换色时的外观隔离，不替代后续控件绘制检查。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -18,3 +20,4 @@
 | [#86](https://github.com/xialichen/x76c-style-core/issues/86) 把完整 16 位 sRGB 及透明色带入候选画刷 | 61 | 60 | 通过 | 19 |
 | [#87](https://github.com/xialichen/x76c-style-core/issues/87) 整项替换目标画刷，保留未映射的渐变与纹理 | 61 | 60 | 通过 | 19 |
 | [#88](https://github.com/xialichen/x76c-style-core/issues/88) 在没有 Widgets 开发组件的宿主中独立预览 | 61 | 60 | 通过 | 19 |
+| [#89](https://github.com/xialichen/x76c-style-core/issues/89) 保留业务样式，确认准备、比较和提交不自动换色 | 61 | 60 | 通过 | 19 |
