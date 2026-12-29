@@ -192,3 +192,14 @@ namespace x76c::style::TokenDiagnostics {
 | `invalidPatchReference()` | `InvalidPatchReference` | `referenceTarget`（`QString`）是非法目标原文，`tokenId` 是发起引用的标识。 |
 
 用 `patchConflictDetails()` 读取冲突的完整标识，用 `patchOperationDetails()` 读取其余三类错误的原文。诊断标识或参数契约不匹配时返回空。
+
+## 消费者局部要求
+
+[ConsumerDiagnostics](../../src/core/include/x76c/style/ConsumerCheck.h) 的诊断域为 `x76c.style.consumer`。两种错误都必含 `tokenId`（完整标识）、`expectedNamespace`、`expectedLocalName`（预期设计类型标识）。本节全部参数都是 `QString`。
+
+| 具名入口 | 诊断码 | 其他参数 |
+| --- | --- | --- |
+| `missingValue()` | `MissingValue` | 无。只表示快照中没有可用值，不说明原始定义是否存在。 |
+| `typeMismatch()` | `TypeMismatch` | 设计值必含 `actualNamespace`、`actualLocalName`。原生值改为必含 `actualNativeType`，值为 `int`（原生 `int`）或 `other`（其他存储类型）。 |
+
+要求按设计类型身份核对。即使两个定义的命名空间和局部名称完全相同，也可能因身份不同而拒绝。判断检查结论用 `satisfied()`，定位问题用诊断标识和参数，不依赖数量、排列或英文说明。需要进一步核对原生类型时，按同一份快照的 `storageType()` 查询。
