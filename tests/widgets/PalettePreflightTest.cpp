@@ -13,6 +13,7 @@
 
 #include <QApplication>
 #include <QBrush>
+#include <QChar>
 #include <QColor>
 #include <QCommonStyle>
 #include <QCoreApplication>
@@ -818,12 +819,13 @@ void checkLimitedReadback(QApplication &app)
     host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
     host.m_deferInactive = true;
     const QString reason = QStringLiteral("InactiveSelectionPending");
+    QString buffer = reason;
     PaletteConditions latest = allowed(app);
-    latest.m_readbackLimit = [&host, &reason](PaletteTarget target) -> std::optional<QString>
+    latest.m_readbackLimit = [&host, &buffer](PaletteTarget target) -> std::optional<QString>
     {
         if (host.m_pending && target.m_group == QPalette::Inactive && target.m_role == QPalette::Highlight)
         {
-            return reason;
+            return QString::fromRawData(buffer.data(), buffer.size());
         }
         return std::nullopt;
     };
@@ -833,6 +835,9 @@ void checkLimitedReadback(QApplication &app)
           DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), QStringLiteral("TargetUnconfirmed"))
               .value());
     CHECK(host.m_pending);
+    // 宿主复用回调的缓冲区，不应改写已返回的观测限制或诊断。
+    buffer[0] = QChar(u'X');
+    CHECK(buffer != reason);
     QCoreApplication::sendPostedEvents(&host, QEvent::MetaCall);
     CHECK(!host.m_pending &&
           QApplication::palette().color(QPalette::Inactive, QPalette::Highlight) == QColor(Qt::green));
