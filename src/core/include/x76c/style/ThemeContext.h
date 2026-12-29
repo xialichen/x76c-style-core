@@ -26,7 +26,9 @@ public:
     ThemeSubscription &operator=(ThemeSubscription &&other) noexcept;
     /** @brief 销毁时自动取消。 */
     ~ThemeSubscription();
-    /** @brief 任意线程均可重复取消；不等待已进入的回调，拦截尚未进入的排队交付。 */
+    /** @brief 任意线程均可重复取消本订阅，不影响其他订阅。
+     *  立即拦截尚未开始的回调，包括排队交付。回调可取消自身，取消不打断也不等待已开始的回调。
+     */
     void cancel() noexcept;
 
 private:

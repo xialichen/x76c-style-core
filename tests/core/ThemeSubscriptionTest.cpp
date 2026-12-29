@@ -79,6 +79,88 @@ void sameReceiverStartsAtDifferentRevisions()
     checkChange(second.m_changes.front(), preview.m_dark, 12);
 }
 
+void checkContinuousDelivery(const Record &record, const Preview &preview)
+{
+    checkStart(record, preview.m_blue, 10);
+    CHECK(record.m_changes.size() == 2);
+    checkChange(record.m_changes.front(), preview.m_green, 11);
+    checkChange(record.m_changes.back(), preview.m_dark, 12);
+}
+
+void cancelsOnlyOneSubscriptionOfSameReceiver()
+{
+    Preview preview;
+    Record first;
+    Record second;
+    QObject receiver;
+    ThemeSubscription one = first.subscribe(preview.m_context, receiver);
+    const ThemeSubscription two = second.subscribe(preview.m_context, receiver);
+    deliverQueuedCalls();
+    checkStart(first, preview.m_blue, 10);
+
+    one.cancel();
+    preview.submit(preview.m_green, 11);
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
+    checkStart(first, preview.m_blue, 10);
+    CHECK(first.m_changes.empty());
+    checkContinuousDelivery(second, preview);
+}
+
+void repeatedCancellationAndDestructionAreIdempotent()
+{
+    Preview preview;
+    Record cancelled;
+    Record observer;
+    QObject receiver;
+    QObject otherReceiver;
+    const ThemeSubscription other = observer.subscribe(preview.m_context, otherReceiver);
+    {
+        ThemeSubscription subscription = cancelled.subscribe(preview.m_context, receiver);
+        deliverQueuedCalls();
+        checkStart(cancelled, preview.m_blue, 10);
+        subscription.cancel();
+        subscription.cancel();
+        preview.submit(preview.m_green, 11);
+    }
+    deliverQueuedCalls();
+    CHECK(preview.m_context.revision() == 11);
+    checkState(preview.m_context.state(), preview.m_green);
+    CHECK(cancelled.m_changes.empty());
+    CHECK(observer.m_changes.size() == 1);
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
+    checkStart(cancelled, preview.m_blue, 10);
+    CHECK(cancelled.m_changes.empty());
+    checkContinuousDelivery(observer, preview);
+}
+
+void selfCancellationLetsCurrentCallbackFinish()
+{
+    Preview preview;
+    Record self;
+    Record observer;
+    QObject receiver;
+    bool finished = false;
+    ThemeSubscription subscription = self.subscribe(preview.m_context, receiver);
+    const ThemeSubscription other = observer.subscribe(preview.m_context, receiver);
+    self.m_onChange = [&subscription, &finished]
+    {
+        subscription.cancel();
+        finished = true;
+    };
+
+    preview.submit(preview.m_green, 11);
+    deliverQueuedCalls();
+    CHECK(finished);
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
+    checkStart(self, preview.m_blue, 10);
+    CHECK(self.m_changes.size() == 1);
+    checkChange(self.m_changes.front(), preview.m_green, 11);
+    checkContinuousDelivery(observer, preview);
+}
+
 void joinsDuringSynchronousChange()
 {
     Handover handover;
@@ -155,6 +237,9 @@ int main(int argc, char **argv)
     synchronizesNewContext();
     addingThirdSubscriptionOnlySynchronizesNewcomer();
     sameReceiverStartsAtDifferentRevisions();
+    cancelsOnlyOneSubscriptionOfSameReceiver();
+    repeatedCancellationAndDestructionAreIdempotent();
+    selfCancellationLetsCurrentCallbackFinish();
     joinsDuringSynchronousChange();
     directConnectionOnlyReceivesRealChanges();
     rejectsMissingCallbackBeforeDelivery();
