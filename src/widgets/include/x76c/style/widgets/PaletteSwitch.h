@@ -32,6 +32,19 @@ namespace WidgetPaletteDiagnostics
  */
 struct PaletteSwitchResult final
 {
+    /** @brief 本次提交成功（含无变化），但后端拒绝执行、全部未满足、仅部分完成或违反明确约束。
+     * 仅依据本次结果判断。返回 false 不代表全部成功：提交未成功或后端无法确认（Unconfirmed）
+     * 时也返回 false，须分别查看各阶段结果及诊断。
+     */
+    [[nodiscard]] bool isPartialSuccess() const
+    {
+        using Status = PaletteApplicationResult::Status;
+        return m_submission && m_submission->confirmedRevision() && m_application &&
+               (m_application->m_status == Status::Rejected || m_application->m_status == Status::NotSatisfied ||
+                m_application->m_status == Status::PartiallyApplied ||
+                m_application->m_status == Status::ConstraintViolated);
+    }
+
     Result<std::vector<PaletteMappingEntry>> m_preflight;  ///< 整组预检，含影响提示或拒绝原因。
     std::optional<ThemeSubmissionResult> m_submission;     ///< 预检失败时为空，否则为本次提交结果。
     std::optional<PaletteApplicationResult> m_application; ///< 仅提交成功时有值，含写前复核结论。

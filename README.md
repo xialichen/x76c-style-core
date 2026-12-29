@@ -540,7 +540,9 @@ const widgets::PaletteSwitchResult attempt = widgets::switchPalette(
 
 提交成功后，分别看 `m_submission->status()` 和 `m_application->wrotePalette()`。`Changed` 即使遇到空映射（`NoTargets`）或目标已满足（`AlreadySatisfied`），也正常增版并通知，不写调色板。`Unchanged` 时若宿主已改色，新授权仍可写回目标颜色，不必等通知。每次请求结束后授权即止。
 
-只换色用 `widgets::applyPalette()`，只返回后端结果；只提交主题用 `context.submit()`，不触发换色。
+`attempt.isPartialSuccess()` 表示同次切换已确认提交，但后端拒绝执行、全部未满足、仅部分完成或违反明确约束。后端 `Unconfirmed` 不据此判成失败或成功，须查看 `m_targets` 和诊断确认已知范围与观测限制。真实变更仍在后端结果确定后发布一次，不自动重试或回退主题。
+
+只提交主题用 `context.submit()`，不触发换色。之后独立调用 `widgets::applyPalette()` 只返回本次后端结果，即使失败也不改写先前提交或重复通知。
 
 见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifySwitch`。如只需返回结果，省略末尾回调即可。
 

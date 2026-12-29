@@ -53,6 +53,8 @@
 
 - **#103 · 正交提交**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复验空映射、已满足及等值提交后的真实换色与版本、通知分别判定。
 
+- **#104 · 协调失败隔离**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复验提交后失败、部分完成和无法确认均不阻止真实通知，也不倒退版本。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -76,3 +78,4 @@
 | [#101](https://github.com/xialichen/x76c-style-core/issues/101) 用真实业务样式区分调色板回读与控件绘制 | 61 | 60 | 通过 | 19 |
 | [#102](https://github.com/xialichen/x76c-style-core/issues/102) 按预检、提交、应用、发布顺序完成一次协调换色 | 61 | 60 | 通过 | 19 |
 | [#103](https://github.com/xialichen/x76c-style-core/issues/103) 提交无变化也可换色，主题变化也可无需写入 | 61 | 60 | 通过 | 19 |
+| [#104](https://github.com/xialichen/x76c-style-core/issues/104) 主题已提交后，换色失败不能回退主题或扣留通知 | 61 | 60 | 通过 | 19 |
