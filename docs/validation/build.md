@@ -837,6 +837,8 @@ cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
 - PAL-14、55：同一函数再从浅色预览。`applyAfterHostChange` 先由宿主改用白字深灰底，第二次仅换按钮纹理；每次重新授权换选区，分别对照 `m_submitted`、目标回读、实际配色、纹理像素与变换、窗口事件和旧结果。区分宿主设置与适配层设置，不从事件次数推断写入次数或归因。
 - PAL-57：直接提交紫色快照，核对提交结果、上下文及两份订阅各一次初始同步和一次 `0 → 1` 变化。未请求后端操作，样式实例、字体和整份调色板仍符合基线。
 - PAL-59、65：`verifyRequestChoice` 在复核时撤权或改选同版本的另一映射，分别核对 `AuthorizationRevoked`、`RequestReplaced` 与无写入。再在主界面请求复核期间改选预览，核对版本 0 的预览写入、版本 1 的主界面请求被拒绝，以及两个上下文各自的状态、版本与通知。
+- [#97](https://github.com/xialichen/x76c-style-core/issues/97) PAL-62～64：`verifyLateAppearance` 在复核回调中更换正文色和按钮纹理，再对照换装代理样式后目标变绿或已是纯紫的分支。检查新样式实例、字体、整份提交内容、目标回读和润色；复核抛出异常时应报 `RequestNotCurrent`，不写入也不撤销宿主选择。
+- [再次单次换色](scenarios.md#再次单次换色)：`verifyFreshAuthorization` 首次写入后由宿主换样式、字体和配色，处理事件后仍为白字绿选区。再次授权只改选区，不增版或重复通知。`verifyNarrowerMapping` 提交红字主题后先不换色，再只映射选区，分别保留蓝字和宿主另选的白字。按下方方法检查这两个函数内的 `ThemeContext::submit` 和 `QApplication::setPalette` 调用栈，区分宿主提交、改色和适配层写入。
 
 **复核主动调用**：最终颜色、缓存项和解析计数不能排除临时写入、保存或资源访问。在 Linux x64 上将 `BUSINESS_HOST` 指向上述带符号的可执行文件，保留图形环境。仅在宿主安装完成后的 `verifyNoRequest` 内检查，排除启动及退出清理：
 

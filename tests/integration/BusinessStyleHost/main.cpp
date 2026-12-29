@@ -24,6 +24,7 @@
 #include <QPixmap>
 #include <QPixmapCache>
 #include <QPointer>
+#include <QProxyStyle>
 #include <QSize>
 #include <QString>
 #include <QStyle>
@@ -34,6 +35,7 @@
 #include <atomic>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -763,6 +765,232 @@ void verifyRequestChoice(QApplication &app, BusinessWindow &window)
     previewSubscriber.checkInitialOnly();
 }
 
+struct HostStyleChange final
+{
+    void install(const QPalette &palette)
+    {
+        m_base = new BusinessStyle;
+        m_style = new QProxyStyle(m_base.data());
+        QApplication::setStyle(m_style.data());
+        QFont font = QApplication::font();
+        font.setPixelSize(23);
+        QApplication::setFont(font);
+        QApplication::setPalette(palette);
+        CHECK(QApplication::palette() == palette && QApplication::font().pixelSize() == 23);
+        m_font = QApplication::font();
+        m_polishes = m_base->m_polishes;
+    }
+
+    void checkRetained(bool wrote) const
+    {
+        CHECK(m_style && QApplication::style() == m_style.data() && QApplication::font() == m_font);
+        CHECK(m_base && (m_base->m_polishes > m_polishes) == wrote);
+    }
+
+    QPointer<QStyle> m_style;
+    QPointer<BusinessStyle> m_base;
+    QFont m_font;
+    int m_polishes = 0;
+};
+
+void verifyLateAppearance(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    installBusinessAppearance(window);
+    const ThemeSnapshot purple =
+        ThemePreparation::prepareDeclarations({{ACCENT, TokenDefinition::literal(PURPLE, COLOR)}}).snapshot().value();
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
+    QImage texture(2, 1, QImage::Format_RGB32);
+    texture.fill(Qt::yellow);
+    texture.setPixelColor(1, 0, Qt::red);
+    QBrush button(texture);
+    button.setTransform(QTransform::fromScale(2, 3));
+    QPalette latest = QApplication::palette();
+    latest.setColor(QPalette::Active, QPalette::Text, Qt::white);
+    latest.setBrush(QPalette::Active, QPalette::Button, button);
+    const auto recheck = [&app, &latest]()
+    {
+        QApplication::setPalette(latest);
+        CHECK(QApplication::palette() == latest);
+        return authorizeHighlight(app);
+    };
+    const PaletteApplicationResult result = applyPalette(purple, mapping, authorizeHighlight(app), recheck);
+    QPalette expected = latest;
+    const QBrush target(QColor(128, 0, 128));
+    expected.setBrush(QPalette::Active, QPalette::Highlight, target);
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.m_submitted == expected);
+    CHECK(result.m_targets.size() == 1 && result.m_targets.front().m_actual == target);
+    CHECK(QApplication::palette() == expected);
+    const QBrush actual = QApplication::palette().brush(QPalette::Active, QPalette::Button);
+    CHECK(actual.textureImage() == texture && actual.transform() == button.transform());
+
+    // PAL-63、64：预检时已满足的目标可能又需要写入，反之亦然。
+    for (bool needsWrite : {true, false})
+    {
+        QPalette initial = expected;
+        if (!needsWrite)
+        {
+            initial.setColor(QPalette::Active, QPalette::Highlight, Qt::green);
+        }
+        QApplication::setPalette(initial);
+        CHECK(QApplication::palette() == initial);
+        QPalette finalPalette = expected;
+        finalPalette.setColor(QPalette::Active, QPalette::Text, Qt::cyan);
+        QPalette changed = finalPalette;
+        if (needsWrite)
+        {
+            changed.setColor(QPalette::Active, QPalette::Highlight, Qt::green);
+        }
+        HostStyleChange host;
+        const auto changeStyle = [&app, &host, &changed]()
+        {
+            host.install(changed);
+            return authorizeHighlight(app);
+        };
+        const PaletteApplicationResult applied = applyPalette(purple, mapping, authorizeHighlight(app), changeStyle);
+        host.checkRetained(needsWrite);
+        CHECK(QApplication::palette() == finalPalette);
+        CHECK(applied.m_targets.size() == 1 && applied.m_targets.front().m_actual == target);
+        if (needsWrite)
+        {
+            CHECK(applied.m_status == PaletteApplicationResult::Status::Applied && applied.m_submitted == finalPalette);
+        }
+        else
+        {
+            CHECK(applied.m_status == PaletteApplicationResult::Status::AlreadySatisfied && !applied.wrotePalette());
+        }
+    }
+
+    // 样式已换，但宿主无法完成复核：不沿用旧授权，也不撤销宿主操作。
+    HostStyleChange host;
+    const auto interrupted = [&host, &latest]() -> PaletteConditions
+    {
+        host.install(latest);
+        throw std::runtime_error("conditions unavailable");
+    };
+    const PaletteApplicationResult rejected = applyPalette(purple, mapping, authorizeHighlight(app), interrupted);
+    CHECK(rejected.m_status == PaletteApplicationResult::Status::Rejected && !rejected.wrotePalette());
+    CHECK(rejected.m_targets.empty() && rejected.m_diagnostics.size() == 1);
+    CHECK(rejected.m_diagnostics.front().id() == WidgetPaletteDiagnostics::requestNotCurrent());
+    CHECK(rejected.m_diagnostics.front().severity() == DiagnosticSeverity::Error);
+    host.checkRetained(false);
+    CHECK(QApplication::palette() == latest);
+}
+
+void verifyFreshAuthorization(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    installBusinessAppearance(window);
+    const Inputs inputs;
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber subscriber;
+    const ThemeSubscription subscription = subscriber.subscribe(context);
+    const ThemeSubmissionResult submitted = context.submit(ThemeState(purple, EffectiveAppearance::Light));
+    CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
+    subscriber.checkPublished(purple);
+    const auto authorize = [&app]() { return authorizeHighlight(app); };
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
+    QPalette expected = QApplication::palette();
+    expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    const PaletteApplicationResult first = applyPalette(context.state().snapshot(), mapping, authorize(), authorize);
+    CHECK(first.m_status == PaletteApplicationResult::Status::Applied && first.m_submitted == expected);
+    CHECK(QApplication::palette() == expected);
+
+    expected.setColor(QPalette::Active, QPalette::Text, Qt::white);
+    QPalette changed = expected;
+    changed.setColor(QPalette::Active, QPalette::Highlight, Qt::green);
+    HostStyleChange host;
+    host.install(changed);
+    QCoreApplication::processEvents();
+    host.checkRetained(false);
+    CHECK(QApplication::palette() == changed);
+    CHECK(context.revision() == 1);
+    subscriber.checkPublished(purple);
+
+    const PaletteApplicationResult next = applyPalette(context.state().snapshot(), mapping, authorize(), authorize);
+    CHECK(next.m_status == PaletteApplicationResult::Status::Applied && next.m_submitted == expected);
+    CHECK(next.m_targets.size() == 1 &&
+          next.m_targets.front().m_actual == expected.brush(QPalette::Active, QPalette::Highlight));
+    CHECK(QApplication::palette() == expected);
+    host.checkRetained(true);
+    CHECK(context.revision() == 1 && context.state().appearance() == EffectiveAppearance::Light);
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), purple).isEmpty());
+    subscriber.checkPublished(purple);
+}
+
+void verifyNarrowerMapping(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    const TokenId body = X76C_TOKEN_ID("body");
+    const auto theme = [&body](const QString &accent, const QString &text)
+    {
+        return ThemePreparation::prepareDeclarations(
+                   {{ACCENT, TokenDefinition::literal(accent, COLOR)}, {body, TokenDefinition::literal(text, COLOR)}})
+            .snapshot()
+            .value();
+    };
+    const ThemeSnapshot blue = theme(BLUE, QStringLiteral("#0000ff"));
+    const ThemeSnapshot redText = theme(PURPLE, QStringLiteral("#ff0000"));
+    const PaletteMappingEntry highlight{ACCENT, QPalette::Active, QPalette::Highlight};
+    const PaletteMappingEntry text{body, QPalette::Active, QPalette::Text};
+    const auto both = [&app]()
+    {
+        PaletteConditions conditions = authorizeHighlight(app);
+        conditions.m_authorization->m_targets.emplace_back(QPalette::Active, QPalette::Text);
+        return conditions;
+    };
+    const auto onlyHighlight = [&app]() { return authorizeHighlight(app); };
+    for (bool chooseWhite : {false, true})
+    {
+        installBusinessAppearance(window);
+        QPalette expected = QApplication::palette();
+        expected.setColor(QPalette::Active, QPalette::Highlight, Qt::green);
+        expected.setColor(QPalette::Active, QPalette::Text, Qt::black);
+        QApplication::setPalette(expected);
+        CHECK(QApplication::palette() == expected);
+        ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+        Subscriber subscriber;
+        const ThemeSubscription subscription = subscriber.subscribe(context);
+        const PaletteApplicationResult first = applyPalette(blue, {highlight, text}, both(), both);
+        expected.setColor(QPalette::Active, QPalette::Highlight, QColor(0, 90, 200));
+        // Qt 5 设置 Text 会派生占位符颜色，但 PlaceholderText 不在映射中。
+        const QBrush placeholder = expected.brush(QPalette::Active, QPalette::PlaceholderText);
+        expected.setColor(QPalette::Active, QPalette::Text, Qt::blue);
+        expected.setBrush(QPalette::Active, QPalette::PlaceholderText, placeholder);
+        CHECK(first.m_status == PaletteApplicationResult::Status::Applied && first.m_targets.size() == 2);
+        CHECK(first.m_submitted == expected && QApplication::palette() == expected);
+        subscriber.checkInitialOnly();
+
+        const BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
+        const int polishes = style.m_polishes;
+        const ThemeSubmissionResult result = context.submit(ThemeState(redText, EffectiveAppearance::Light));
+        CHECK(result.status() == ThemeSubmissionResult::Status::Changed && result.confirmedRevision() == 1);
+        CHECK(subscriber.m_changes.size() == 1 &&
+              subscriber.m_changes.front()->changes().kind(body) == ThemeChangeSet::Kind::Modified);
+        QCoreApplication::processEvents();
+        CHECK(style.m_polishes == polishes && QApplication::palette() == expected);
+        if (chooseWhite)
+        {
+            expected.setColor(QPalette::Active, QPalette::Text, Qt::white);
+            QApplication::setPalette(expected);
+            CHECK(QApplication::palette() == expected);
+        }
+        const PaletteApplicationResult next =
+            applyPalette(context.state().snapshot(), {highlight}, onlyHighlight(), onlyHighlight);
+        expected.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+        CHECK(next.m_status == PaletteApplicationResult::Status::Applied && next.m_submitted == expected);
+        CHECK(next.m_targets.size() == 1 && next.m_targets.front().m_mapping.m_role == QPalette::Highlight);
+        CHECK(QApplication::palette() == expected);
+        CHECK(context.revision() == 1 && ThemeChangeSet::compare(context.state().snapshot(), redText).isEmpty());
+        CHECK(subscriber.m_changes.size() == 1);
+    }
+}
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -848,4 +1076,7 @@ int main(int argc, char **argv)
     verifySelectionPair(application, window);
     verifyPreview(application, window);
     verifyRequestChoice(application, window);
+    verifyLateAppearance(application, window);
+    verifyFreshAuthorization(application, window);
+    verifyNarrowerMapping(application, window);
 }

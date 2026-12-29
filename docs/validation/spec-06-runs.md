@@ -26,6 +26,8 @@
 
 - **#96 · 写前有效性**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复验过期请求、授权变化及不同上下文请求竞争时的宿主选择。
 
+- **#97 · 宿主重新选定外观**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。验证业务更换样式、字体及重新选择更小映射时保留当前外观。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -42,3 +44,4 @@
 | [#94](https://github.com/xialichen/x76c-style-core/issues/94) 按纯色填充和完整 RGBA 决定实际是否需要写入 | 61 | 60 | 通过 | 19 |
 | [#95](https://github.com/xialichen/x76c-style-core/issues/95) 预览不授予写入权限，确认换色保留新配色和按钮纹理 | 61 | 60 | 通过 | 19 |
 | [#96](https://github.com/xialichen/x76c-style-core/issues/96) 写入前拦截过期请求，按最新授权核对全部目标 | 61 | 60 | 通过 | 19 |
+| [#97](https://github.com/xialichen/x76c-style-core/issues/97) 应用自行换样式或缩小范围后，只改仍被选中的目标 | 61 | 60 | 通过 | 19 |
