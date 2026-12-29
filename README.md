@@ -453,7 +453,14 @@ const Result<QPalette> allGroups = generatePalette(snapshot, highlights, input);
 
 ## 预检应用换色请求
 
-源码接入时，在 `add_subdirectory()` 之前设置 `set(X76C_STYLECORE_BUILD_WIDGETS ON)`，宿主只需链接 `X76C::StyleWidgets`。默认仍只构建核心，安装包暂不提供 Widgets 组件。
+源码接入时，在 `add_subdirectory()` 之前设置 `set(X76C_STYLECORE_BUILD_WIDGETS ON)`。使用同一选项构建并安装完整包后，宿主可改用以下入口。两种方式都只需链接 `X76C::StyleWidgets`，由它传递核心和匹配的 Qt Widgets：
+
+```cmake
+find_package(X76CStyleCore CONFIG REQUIRED COMPONENTS Widgets)
+target_link_libraries(MyApp PRIVATE X76C::StyleWidgets)
+```
+
+默认只构建核心。即使安装完整包，不指定组件时也只加载核心，不查找 Qt Widgets。
 
 仅预览时用 `generatePalette()`。没有换色请求时，无须调用适配层。明确请求换色时，在 GUI 线程上独立核对本次授权。下例中 `app` 是当前 `QApplication`，应用已确认请求有效，并仅授权活动组选区背景：
 
@@ -468,7 +475,7 @@ const Result<std::vector<PaletteMappingEntry>> check = widgets::preflightPalette
     snapshot, {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight}}, conditions);
 ```
 
-成功只交付去重后的映射，`diagnostics()` 提示全局设置可能的影响。失败通过 `failureReason()` 定位[拒绝原因和参数](src/widgets/include/x76c/style/widgets/PalettePreflight.h)。两者均不写外观、不提交主题；通过不代表已执行，不能把预检结果当作以后的授权。见[源码验收](docs/validation/build.md#widgets-换色预检)。
+成功只交付去重后的映射，`diagnostics()` 提示全局设置可能的影响。失败通过 `failureReason()` 定位[拒绝原因和参数](src/widgets/include/x76c/style/widgets/PalettePreflight.h)。两者均不写外观、不提交主题；通过不代表已执行，不能把预检结果当作以后的授权。见[预检测试](docs/validation/build.md#widgets-换色预检)和[两种接入方式](docs/validation/build.md#独立业务样式宿主)。
 
 ## 创建独立主题上下文
 
