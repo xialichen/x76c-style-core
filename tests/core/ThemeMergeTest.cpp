@@ -2,6 +2,7 @@
 
 #include <x76c/style/Color.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemePreparation.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
@@ -149,6 +150,74 @@ TypeRegistry registryFor(const Policy &policy)
     TypeRegistryBuilder builder;
     valid(builder.registerType(materialType(TYPE, policy)));
     return builder.build();
+}
+
+void checkIncompleteMaterial(const ThemePreparationResult &result, std::optional<TypeId> declared)
+{
+    CHECK(!result.succeeded() && !result.snapshot() && result.definition());
+    checkMaterial(result.definition().value(), TINT, declared);
+    const Diagnostic missing = acrylicError(QStringLiteral("MissingField"));
+    for (const Diagnostic &report : result.diagnostics())
+    {
+        const auto details = ThemeDiagnostics::invalidDesignValueDetails(report);
+        if (details && details->m_tokenId == MATERIAL && details->m_type == TYPE && details->m_cause == missing.id())
+        {
+            return;
+        }
+    }
+    qFatal("Expected incomplete material after whole replacement");
+}
+
+void contractDoesNotEnableFieldMerging()
+{
+    std::atomic<int> calls{0};
+    const TypeRegistry registry = registryFor(
+        [&calls](const AcrylicInput &lower, const AcrylicInput &upper)
+        {
+            ++calls;
+            return mergeAcrylic(lower, upper);
+        });
+    const ThemeDefinition base = layer(BASE);
+    const ThemeLayer untyped = valid(ThemeLayer::create({{MATERIAL, TokenDefinition::literal(TINT)}}));
+    const ThemePreparationResult raw = ThemePreparation::prepare(base, {untyped}, registry);
+    CHECK(raw.succeeded() && raw.definition() && calls == 0);
+    checkMaterial(raw.definition().value(), TINT, std::nullopt);
+    const AcrylicInput saved = raw.snapshot().value().nativeValue<AcrylicInput>(MATERIAL).value();
+    CHECK(!saved.m_radius && saved.m_tint == TINT.m_tint && !saved.m_noise);
+
+    TokenContract contract;
+    contract.m_items = {{MATERIAL, {TYPE, true}}};
+    checkIncompleteMaterial(ThemePreparation::prepare(base, {untyped}, registry, {{}, contract}), std::nullopt);
+    CHECK(calls == 0);
+
+    const ThemeLayer declared = layer(TINT);
+    const ThemeDefinition native = valid(ThemeDefinition::create({{MATERIAL, TokenDefinition::literal(BASE)}}));
+    checkIncompleteMaterial(ThemePreparation::prepare(native, {declared}, registry), TYPE);
+    CHECK(calls == 0);
+    const TokenId target = X76C_TOKEN_ID("material.default");
+    const ThemeDefinition linked = valid(ThemeDefinition::create(
+        {{target, TokenDefinition::literal(BASE, TYPE)}, {MATERIAL, TokenDefinition::reference(target, TYPE)}}));
+    checkIncompleteMaterial(ThemePreparation::prepare(linked, {declared}, registry), TYPE);
+    CHECK(calls == 0);
+
+    // 上层引用只取新目标的完整材质，不能与下层混合。
+    const AcrylicInput replacement{valid(Dimension::fromPixels(14)), TINT.m_tint, 9};
+    const ThemeLayer redirect = valid(ThemeLayer::create(
+        {{target, TokenDefinition::literal(replacement, TYPE)}, {MATERIAL, TokenDefinition::reference(target, TYPE)}}));
+    const ThemePreparationResult redirected = ThemePreparation::prepare(base, {redirect}, registry);
+    CHECK(redirected.succeeded() && calls == 0);
+    CHECK(redirected.definition().value().find(MATERIAL).value().referenceTarget() == target);
+    const DesignType type = valid(registry.find(TYPE));
+    const DesignValue value = redirected.snapshot().value().designValue(MATERIAL).value();
+    CHECK(equalAcrylic(value.asCustom<AcrylicMaterial>(type).value(), valid(parseAcrylic(replacement))));
+
+    // 仅把原上层改回显式声明，两层才具备合并条件。
+    const ThemePreparationResult merged = ThemePreparation::prepare(base, {declared}, registry);
+    CHECK(merged.succeeded() && calls == 1);
+    const AcrylicInput expected{BASE.m_radius, TINT.m_tint, BASE.m_noise};
+    checkMaterial(merged.definition().value(), expected);
+    const DesignValue material = merged.snapshot().value().designValue(MATERIAL).value();
+    CHECK(equalAcrylic(material.asCustom<AcrylicMaterial>(type).value(), valid(parseAcrylic(expected))));
 }
 
 void partialResultsAndRegistryScope()
@@ -300,6 +369,7 @@ int main()
 {
     materialOverrides();
     ineligibleOverridesNeverCallPolicy();
+    contractDoesNotEnableFieldMerging();
     partialResultsAndRegistryScope();
     rejectedMergeIsAtomic();
     reentrantMergeOwnsItsResult();
