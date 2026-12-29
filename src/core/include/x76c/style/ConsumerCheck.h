@@ -1,0 +1,65 @@
+#ifndef X76C_STYLE_CONSUMERCHECK_H
+#define X76C_STYLE_CONSUMERCHECK_H
+
+#include <x76c/style/Diagnostic.h>
+#include <x76c/style/StyleCoreExport.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QVector>
+
+#include <vector>
+
+namespace x76c::style
+{
+class ThemeSnapshot;
+
+/** @brief 消费者本次要求可用的 Token 及其预期设计类型，不修改共享契约。 */
+struct ConsumerRequirement final
+{
+    TokenId m_token;       ///< 完整标识。
+    DesignType m_expected; ///< 按类型身份严格匹配，不按名称推断。
+};
+
+/** @brief x76c.style.consumer 域。必含 QString 参数 tokenId（完整标识）、
+ * expectedNamespace 和 expectedLocalName（预期设计类型的命名空间及局部名称）。
+ */
+namespace ConsumerDiagnostics
+{
+/** @brief MissingValue：快照没有可用值，不推测原因或实际类型。 */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId missingValue();
+
+/** @brief TypeMismatch：有值但类型身份不匹配。实际为设计值时必含 QString 参数
+ * actualNamespace 和 actualLocalName；即使与预期同名也不代表身份相同。
+ * 原生值改含 QString 参数 actualNativeType：int 表示原生 int，other 表示其他存储类型。
+ * 需要精确核对其他原生类型时，使用当前快照的 storageType()，不以编译器的类型名作为契约。
+ */
+[[nodiscard]] X76C_STYLECORE_EXPORT DiagnosticId typeMismatch();
+} // namespace ConsumerDiagnostics
+
+/** @brief 一次消费者局部要求检查的只读结论，不代表消费者已采用此状态。 */
+class ConsumerCheck final
+{
+public:
+    /** @brief 逐项检查全部显式要求，报告每个可独立确认的问题。不解释其他值，不改变快照或运行时。 */
+    [[nodiscard]] static X76C_STYLECORE_EXPORT ConsumerCheck
+    evaluate(const ThemeSnapshot &snapshot, const std::vector<ConsumerRequirement> &requirements);
+
+    /** @brief 是否满足全部要求，空要求始终满足。 */
+    [[nodiscard]] bool satisfied() const noexcept
+    {
+        return m_diagnostics.isEmpty();
+    }
+
+    /** @brief 返回独立的诊断集合，顺序不保证。 */
+    [[nodiscard]] QVector<Diagnostic> diagnostics() const
+    {
+        return m_diagnostics;
+    }
+
+private:
+    ConsumerCheck() = default;
+    QVector<Diagnostic> m_diagnostics;
+};
+} // namespace x76c::style
+#endif // X76C_STYLE_CONSUMERCHECK_H

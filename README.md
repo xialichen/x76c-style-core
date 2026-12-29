@@ -379,6 +379,22 @@ button.m_allowedTargetLayers = std::set<QString>{roles};
 
 历史结果由编辑器持有。即使释放输入，仍可读回 A 的原始断点和 B 的蓝色快照。按[源码与迁移安装包运行步骤](docs/validation/build.md#独立主题编辑器宿主)查看每步验证摘要，无需应用对象或 Widgets。
 
+## 检查消费者局部要求
+
+[ConsumerCheck](src/core/include/x76c/style/ConsumerCheck.h) 只需要快照和消费者选定的要求。假定 `color`、`dimension` 是样式作者持有的 `DesignType`，两个消费者可以对同一份快照提出不同要求：
+
+```cpp
+#include <x76c/style/ConsumerCheck.h>
+
+const ConsumerRequirement accent{X76C_TOKEN_ID("color.accent"), color};
+const ConsumerRequirement text{X76C_TOKEN_ID("color.text"), color};
+const ConsumerRequirement width{X76C_TOKEN_ID("border.width"), dimension};
+const ConsumerCheck fill = ConsumerCheck::evaluate(snapshot, {accent, text});
+const ConsumerCheck outline = ConsumerCheck::evaluate(snapshot, {accent, text, width});
+```
+
+若快照只有两项所需颜色，`fill.satisfied()` 为真，`outline.satisfied()` 为假。`outline.diagnostics()` 可同时报告多处[缺值与类型不符](docs/design/diagnostics.md#消费者局部要求)。检查不改变契约、不推断缺值原因，也不替样式决定采用与否。见[独立消费验收](docs/validation/spec-07-runs.md)。
+
 ## 直接比较就绪快照
 
 已有两份 `ThemeSnapshot` 时，直接指定起点和终点。候选快照无需提交或重新准备，比较不需要应用对象、Widgets 或主题运行时。

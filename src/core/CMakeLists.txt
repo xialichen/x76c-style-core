@@ -18,6 +18,7 @@ target_sources(X76CStyleCore PRIVATE
     diagnostics/Diagnostic.cpp
     diagnostics/DiagnosticArguments.cpp
     palette/PaletteMapping.cpp
+    theme/ConsumerCheck.cpp
     theme/NativeEquality.cpp
     theme/ThemeChangeSet.cpp
     theme/ThemeContext.cpp
