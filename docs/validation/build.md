@@ -260,6 +260,23 @@ ctest --test-dir build/core -C Debug -R '^Duration[.]Value$' --output-on-failure
 
 沿用 #9 的四组 x64 套件（Windows MSVC 19.44：Qt 5.15.2、6.5.3；Ubuntu WSL2 GCC 13.3：Qt 5.15.16、6.5.3），C++17 Debug、Release 的源码宿主及核心测试均通过（Qt 5 每配置 36 项、Qt 6 每配置 35 项）。另在 Linux 两套 Release 迁移包中逐一编译公开头文件。
 
+## 消费者的设备缩放与播放策略
+
+[#1](https://github.com/xialichen/x76c-style-core/issues/1) 的[独立消费者](../../tests/integration/ConsumerPolicyHost/main.cpp)只链接 `X76C::StyleCore`。它与路径 A 分开运行，用 `QImage` 控制设备像素比，用两个消费者共享一份快照，不创建应用对象、窗口或实际动画。
+
+- [DIM-09、10](scenarios.md#尺寸的值语义与设备缩放)：DPR 为 1 和 2 时，逻辑半径均是 6，消费者换算为 6 和 12 个物理像素。只改变第一方的 DPR，核对逻辑半径和上下文。
+- [DUR-10、11](scenarios.md#时长的值语义与运行策略)：第一方选择跳过动画或两倍速（100 毫秒），设计值和第二方的播放时长仍为 200 毫秒。每次策略变化后均核对 Light、版本 0、空 Token 差异和零次状态通知。
+
+启用核心测试后，运行 `cmake --build build/core --config Debug --target X76CConsumerPolicyTest` 和 `ctest --test-dir build/core -C Debug -R '^DesignValues[.]ConsumerPolicies$' --output-on-failure`。也可只把[宿主目录](../../tests/integration/ConsumerPolicyHost/)复制到仓库外，在[无 Widgets 的环境](#无-widgets-的核心接入验收)中接入[迁移后的核心包](#tokenid-安装包消费)。`HOST` 指向该副本；`BUILD` 为每个 Qt 套件和 `CONFIG` 单独指定；将匹配的 Qt 和动态库目录加入运行库搜索路径。
+
+```sh
+cmake -S "$HOST" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX" -DCMAKE_CXX_STANDARD=17 -DCMAKE_CXX_EXTENSIONS=OFF
+cmake --build "$BUILD"
+ctest --test-dir "$BUILD" --output-on-failure
+```
+
+Windows x64（Qt 5.15.2、6.5.3）及 Linux x64（Qt 5.15.16、6.5.3）的 Debug、Release 已分别通过常规回归和迁移动态包消费；后者共 8 次，构建清单及实际链接均无 Widgets。
+
 ## 内置类型注册表的独立验收
 
 [施工工单 #20](https://github.com/xialichen/x76c-style-core/issues/20) 的[独立宿主](../../tests/core/TypeRegistryTest.cpp)无需应用对象。启用核心测试后运行：

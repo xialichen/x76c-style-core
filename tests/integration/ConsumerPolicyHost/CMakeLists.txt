@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.16)
+project(ConsumerPolicyHost LANGUAGES CXX)
+find_package(X76CStyleCore CONFIG REQUIRED)
+add_executable(ConsumerPolicyHost main.cpp)
+target_compile_features(ConsumerPolicyHost PRIVATE cxx_std_17)
+target_link_libraries(ConsumerPolicyHost PRIVATE X76C::StyleCore)
+if(MSVC)
+    target_compile_options(ConsumerPolicyHost PRIVATE /utf-8)
+endif()
+
+enable_testing()
+add_test(NAME DesignValues.InstalledConsumerPolicies COMMAND ConsumerPolicyHost)
