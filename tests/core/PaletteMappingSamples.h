@@ -40,6 +40,29 @@ inline ThemeSnapshot selectionSnapshot(const TokenDefinition &inactive = selecti
         .value();
 }
 
+template <typename T> ThemeSnapshot accentSnapshot(const T &input)
+{
+    return ThemePreparation::prepareDeclarations(
+               {{ACCENT, TokenDefinition::literal(input, builtIn(QStringLiteral("Color")))}})
+        .snapshot()
+        .value();
+}
+
+inline ThemeSnapshot accentSnapshot16(QRgba64 levels)
+{
+    const Result<Color> color = Color::from16Bit({levels.red(), levels.green(), levels.blue(), levels.alpha()});
+    return accentSnapshot(color.value());
+}
+
+inline constexpr QRgba64 MID_LEVELS = QRgba64::fromRgba64(32896, 32896, 32896, 32896);
+inline constexpr QRgba64 ADJACENT_LEVELS[] = {QRgba64::fromRgba64(32897, 32896, 32896, 32896),
+                                              QRgba64::fromRgba64(32896, 32897, 32896, 32896),
+                                              QRgba64::fromRgba64(32896, 32896, 32897, 32896),
+                                              QRgba64::fromRgba64(32896, 32896, 32896, 32897)};
+
+inline constexpr QRgba64 TRANSPARENT_RED = QRgba64::fromRgba64(65535, 0, 0, 0);
+inline constexpr QRgba64 TRANSPARENT_BLUE = QRgba64::fromRgba64(0, 0, 65535, 0);
+
 struct HighlightCase
 {
     std::vector<PaletteMappingEntry> m_mapping;

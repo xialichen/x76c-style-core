@@ -63,6 +63,66 @@ ThemeSnapshot forest()
         .value();
 }
 
+template <typename T> void checkLevels(const T &actual, QRgba64 expected)
+{
+    CHECK(actual.red() == expected.red());
+    CHECK(actual.green() == expected.green());
+    CHECK(actual.blue() == expected.blue());
+    CHECK(actual.alpha() == expected.alpha());
+}
+
+void checkHighlight(const ThemeSnapshot &snapshot, QRgba64 expected, const QPalette &input = lightPalette())
+{
+    checkLevels(snapshot.designValue(ACCENT).value().asColor().value(), expected);
+    const PaletteMappingEntry mapping(ACCENT, QPalette::Active, QPalette::Highlight);
+    const Result<QPalette> preview = generatePalette(snapshot, mapping, input);
+    CHECK(preview.hasValue());
+    const QBrush brush = preview.value().brush(QPalette::Active, QPalette::Highlight);
+    CHECK(brush.style() == Qt::SolidPattern);
+    checkLevels(brush.color().rgba64(), expected);
+}
+
+void previewFullPrecision()
+{
+    const QRgba64 levels = QRgba64::fromRgba64(12345, 23456, 34567, 45678);
+    checkHighlight(accentSnapshot16(levels), levels);
+}
+
+void distinguishAdjacentLevels()
+{
+    const ThemeSnapshot baseline = accentSnapshot16(MID_LEVELS);
+    for (const QRgba64 levels : ADJACENT_LEVELS)
+    {
+        checkHighlight(baseline, MID_LEVELS);
+        checkHighlight(accentSnapshot16(levels), levels);
+    }
+}
+
+void distinguishAlphaInputs()
+{
+    checkHighlight(accentSnapshot(ColorInput<long double>{1, 0, 0, 0.5}), QRgba64::fromRgba64(65535, 0, 0, 32768));
+    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{255, 0, 0, 128}), QRgba64::fromRgba64(65535, 0, 0, 32896));
+}
+
+void replaceBlueWithoutBlending()
+{
+    const ThemeSnapshot red = accentSnapshot(ColorInput<long double>{1, 0, 0, 0.5});
+    for (const Qt::GlobalColor background : {Qt::black, Qt::white})
+    {
+        QPalette input = lightPalette();
+        input.setColor(QPalette::Active, QPalette::Window, background);
+        input.setColor(QPalette::Active, QPalette::Base, background);
+        checkHighlight(red, QRgba64::fromRgba64(65535, 0, 0, 32768), input);
+        CHECK(input.color(QPalette::Active, QPalette::Highlight) == QColor(Qt::blue));
+    }
+}
+
+void preserveTransparentSolidColors()
+{
+    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{255, 0, 0, 0}), TRANSPARENT_RED);
+    checkHighlight(accentSnapshot(ColorInput<ColorInteger>{0, 0, 255, 0}), TRANSPARENT_BLUE);
+}
+
 void previewHighlightRanges()
 {
     const ThemeSnapshot snapshot = selectionSnapshot();
@@ -328,6 +388,11 @@ int main()
     previewSelectionAsAWhole();
     previewActiveHighlight();
     previewHighlightRanges();
+    previewFullPrecision();
+    distinguishAdjacentLevels();
+    distinguishAlphaInputs();
+    replaceBlueWithoutBlending();
+    preserveTransparentSolidColors();
     previewExplicitTextColor();
     reuseMappingWithDifferentInputs();
     missingSource();
