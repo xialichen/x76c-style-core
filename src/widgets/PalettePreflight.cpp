@@ -9,11 +9,16 @@
 
 #include <QApplication>
 #include <QBrush>
+#include <QColor>
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QFont>
+#include <QImage>
 #include <QPalette>
+#include <QSize>
 #include <QString>
 #include <QThread>
+#include <QTransform>
 #include <QVector>
 
 #include <algorithm>
@@ -247,6 +252,33 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     return QStringLiteral("ReadbackCheckFailed");
 }
 
+bool sameBrush(const QBrush &left, const QBrush &right)
+{
+    if (left == right)
+    {
+        return true;
+    }
+    // Qt 可能仅因纹理缓存标识不同就判为不等，隔离约束比较实际内容。
+    if (left.style() != Qt::TexturePattern || right.style() != Qt::TexturePattern ||
+        left.transform() != right.transform() || left.color() != right.color())
+    {
+        return false;
+    }
+    const QImage leftImage = left.textureImage();
+    const QImage rightImage = right.textureImage();
+    if (leftImage.devicePixelRatio() != rightImage.devicePixelRatio() ||
+        leftImage.colorSpace() != rightImage.colorSpace() || leftImage.size() != rightImage.size())
+    {
+        return false;
+    }
+    if (leftImage.format() == rightImage.format())
+    {
+        return leftImage == rightImage;
+    }
+    // 存储格式本身不是外观差异；不能降到 8 位或先预乘 Alpha。
+    return leftImage.convertToFormat(QImage::Format_RGBA64) == rightImage.convertToFormat(QImage::Format_RGBA64);
+}
+
 void observeImpacts(PaletteApplicationResult &result,
                     const Mapping &targets,
                     const QPalette &input,
@@ -266,11 +298,11 @@ void observeImpacts(PaletteApplicationResult &result,
             const QBrush &before = input.brush(target.m_group, target.m_role);
             const QBrush &after = actual.brush(target.m_group, target.m_role);
             if (contains(evidence.m_adapterWrites, target) ||
-                before != result.m_submitted->brush(target.m_group, target.m_role))
+                !sameBrush(before, result.m_submitted->brush(target.m_group, target.m_role)))
             {
                 result.m_impacts.push_back({target, before, after, PaletteImpact::Origin::UnauthorizedWrite});
             }
-            else if (before != after)
+            else if (!sameBrush(before, after))
             {
                 const PaletteImpact::Origin origin = contains(evidence.m_styleChanges, target)
                                                          ? PaletteImpact::Origin::Style
@@ -366,7 +398,7 @@ void checkImpacts(PaletteApplicationResult &result,
                                                    QStringLiteral("The adapter wrote an unmapped brush."),
                                                    location(impact.m_target)));
         }
-        if (impact.m_before != impact.m_after && contains(conditions.m_preserveBrushes, impact.m_target))
+        if (contains(conditions.m_preserveBrushes, impact.m_target) && !sameBrush(impact.m_before, impact.m_after))
         {
             result.m_status = Status::ConstraintViolated;
             result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::brushIsolationViolated(),

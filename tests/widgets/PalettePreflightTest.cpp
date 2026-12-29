@@ -386,19 +386,23 @@ void checkBrushCapability(QApplication &app)
     initial.m_preserveBrushes = {BODY};
     initial.m_canPreserveBrushes = {BODY};
     PaletteConditions latest = allowed(app);
-    const auto verify = [&initial, &latest]()
+    const auto verify = [&initial, &latest](const PaletteTarget &target)
     {
-        checkDenied(applyPalette(selectionSnapshot(), SELECTION, initial, [&latest]() { return latest; }),
-                    WidgetPaletteDiagnostics::isolationUnavailable());
+        const PaletteApplicationResult result =
+            applyPalette(selectionSnapshot(), SELECTION, initial, [&latest]() { return latest; });
+        checkDenied(result, WidgetPaletteDiagnostics::isolationUnavailable());
+        const Diagnostic &report = result.m_diagnostics.front();
+        CHECK(argument<qint64>(report, QStringLiteral("group")) == target.m_group);
+        CHECK(argument<qint64>(report, QStringLiteral("role")) == target.m_role);
     };
-    verify();
+    verify(BODY);
     latest.m_canPreserveBrushes = {BODY};
     latest.m_effects = {{BODY, true}};
-    verify();
+    verify(BODY);
     latest = allowed(app);
     latest.m_preserveBrushes = {{QPalette::Active, QPalette::Highlight}};
     latest.m_canPreserveBrushes = latest.m_preserveBrushes;
-    verify();
+    verify(latest.m_preserveBrushes.front());
     latest.m_preserveBrushes = {{QPalette::All, QPalette::WindowText}};
     rejected(preflightPalette(selectionSnapshot(), SELECTION, latest),
              WidgetPaletteDiagnostics::invalidConstraintTarget());
@@ -1099,6 +1103,40 @@ void checkBodyIsolation(QApplication &app)
     CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
 }
 
+void checkTextureIsolation(QApplication &app, const QBrush &replacement, bool changed)
+{
+    SelectionHost host(app);
+    const QBrush original = tileBrush(Qt::blue);
+    host.m_before.setBrush(BODY.m_group, BODY.m_role, original);
+    host.m_requested.setBrush(BODY.m_group, BODY.m_role, original);
+    host.m_after = host.m_requested;
+    host.m_after.setBrush(BODY.m_group, BODY.m_role, replacement);
+    QApplication::setPalette(host.m_before);
+    PaletteConditions conditions = allowed(app);
+    conditions.m_preserveBrushes = {BODY};
+    conditions.m_canPreserveBrushes = {BODY};
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, conditions, [&conditions]() { return conditions; });
+    CHECK(host.m_seen && result.m_submitted == host.m_requested);
+    const QBrush actual = QApplication::palette().brush(BODY.m_group, BODY.m_role);
+    CHECK(actual.textureImage() == replacement.textureImage() && actual.transform() == replacement.transform());
+    CHECK(result.m_status == (changed ? ApplicationStatus::ConstraintViolated : ApplicationStatus::Applied));
+    CHECK(result.m_impacts.size() == (changed ? 1U : 0U));
+}
+
+void checkTextureChanges(QApplication &app)
+{
+    checkTextureIsolation(app, tileBrush(Qt::blue), false);
+    checkTextureIsolation(app, tileBrush(Qt::red), true);
+    const QBrush tile = tileBrush(Qt::blue);
+    QBrush converted(tile.textureImage().convertToFormat(QImage::Format_RGBA64));
+    converted.setTransform(tile.transform());
+    checkTextureIsolation(app, converted, false);
+    QBrush shifted = tile;
+    shifted.setTransform(QTransform::fromTranslate(4, 5));
+    checkTextureIsolation(app, shifted, true);
+}
+
 void checkUnauthorizedBrush(QApplication &app)
 {
     SelectionHost host(app);
@@ -1490,6 +1528,7 @@ int main(int argc, char **argv)
     checkFontLimit(app, true);
     checkEvidenceFailure(app);
     checkBodyIsolation(app);
+    checkTextureChanges(app);
     checkUnauthorizedBrush(app);
     checkFontChange(app, false);
     checkFontChange(app, true);
