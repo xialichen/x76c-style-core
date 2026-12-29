@@ -124,11 +124,12 @@ struct PaletteApplicationResult final
  * 宿主按自己的选择判断原请求，不按上下文版本或到达顺序裁决。已知失效时填写 m_invalidation，
  * 无法确认时不置 m_current。回调为空或抛出异常均按 RequestNotCurrent 拒绝。
  * 最新授权须覆盖所有原映射目标（包括已满足项），扩大授权不增加目标。
- * 若要求隔离字体或具体画刷，初始及复核要求合并，按复核时的能力重新检查。
+ * 字体、具体画刷隔离及保留渐变的初始要求与复核要求合并，按复核时的条件重新检查。
  * @return 主动提交范围见 wrotePalette()、m_targets 和 m_submitted；预期影响不代表实际差异。
  * 写后按应用调色板比较所有未映射画刷；样式归因须有本次证据。确认越权或隔离失败时
  * ConstraintViolated 优先于 Unconfirmed 和目标完成情况，逐项目标及诊断仍保留。
- * 字体无法回读但未要求字体隔离时仅警告。不判断控件绘制，也不自动恢复。
+ * 仅有字体观测限制且未要求字体隔离时给出警告。证据回调抛出异常时报告错误，不能确认完整成功。
+ * 不判断控件绘制，也不自动恢复。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT PaletteApplicationResult
 applyPalette(ThemeSnapshot snapshot,
