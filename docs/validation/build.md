@@ -516,6 +516,18 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 
 另验仅可复制的原生值只在匹配时复制一次，复制异常原样传播。
 
+## 快照比较的独立验收
+
+[#54](https://github.com/xialichen/x76c-style-core/issues/54) 的 [ThemeChangeSet.Compare](../../tests/core/ThemeChangeSetTest.cpp) 通过公开接口比较[候选快照 A、B](../../tests/core/ChangeSetSamples.h) 和合法空快照。`BUILD_DIR` 指向已启用测试的构建目录。
+
+```sh
+cmake --build "$BUILD_DIR" --config Debug --target X76CThemeChangeSetTest
+ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeChangeSet[.]Compare$' --output-on-failure
+```
+
+- [DIFF-01～04](scenarios.md#比较方向与差异归类)：正反向比较，核对增删互换、引用随目标修改、等值圆角不变；与空快照双向比较，另验两份独立空快照。
+- [DIFF-22～27、30、35](scenarios.md#变更集的内容)：未提交的 A → B 恰有四条记录；逐项查询并检查圆角及缺失材质均无记录，再次枚举核对标识、类别及出现次数，不约束顺序。
+
 ## 独立主题编辑器宿主
 
 [#50](https://github.com/xialichen/x76c-style-core/issues/50) 的 [ThemePreparationHost](../../tests/integration/ThemePreparationHost/) 是独立 C++17 工程。两种接入共用 `main.cpp`，只链接 `X76C::StyleCore`，不创建应用对象，不需要 Widgets、显示服务或主题运行时。

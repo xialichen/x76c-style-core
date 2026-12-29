@@ -156,6 +156,7 @@ public:
 
 private:
     friend class ThemePreparation;
+    friend class ThemeChangeSet;
     using Native = std::shared_ptr<const std::any>;
     using Values = std::map<TokenId, std::variant<Native, DesignValue>>;
 
