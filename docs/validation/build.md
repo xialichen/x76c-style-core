@@ -617,7 +617,7 @@ cmake --build "$consumer/build" --target ThemeSnapshotHost
 对照[验收场景](scenarios.md)，查看 CTest 输出的前后值和变化类别，不要求行序：
 
 - DIFF-33：首表两端各四项、并集五项、四条变化。两项蓝变紫，新增 `2 px`，移除 `150 ms`，圆角仍为 `6 px`。释放快照后再按标识查询变更集。
-- SNAP-24：[检查方](../../tests/integration/ThemeSnapshotHost/Inspector.cpp) 不接收名单或注册表，识别原生整数、颜色和完整自定义材质类型标识，不解释材质字段。
+- SNAP-24：[检查方](../../tests/integration/ThemeSnapshotHost/Inspector.cpp) 不接收名单或注册表，识别原生整数、颜色和完整自定义材质类型标识，不解释材质字段。仅对可精确缩回 8 位的不透明颜色使用 `#RRGGBB`；混合示例中，`#0000ff` 和 `rgba16(1,0,65535,65534)` 不应显示成同色。端点另按完整设计值核对，不靠显示文本判等。
 - SNAP-39：准备环境释放后，`inspector::verifyLookups(snapshot)` 枚举出唯一标识，用本地默认 `TypeRegistry` 取得预期内置类型。先按尺寸读取，得到类型不匹配，再识别为时长并读到 12 毫秒。
 - SNAP-41：检查方自行选择 `optional.color` 反复查询，只确认缺值，不推断原因。核对可用标识和原时长不变、Qt 消息计数为零。
 - SNAP-45：释放准备环境后，仍可枚举、识别、读取并比较两份快照，仅 `accent` 修改。
