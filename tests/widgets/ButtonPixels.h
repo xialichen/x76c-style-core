@@ -35,21 +35,33 @@ inline void checkOutline(ButtonPreview &button, const QColor &accent, int logica
     const QImage pixels = button.capture();
     const int x = pixels.width() / 4;
     const int y = pixels.height() / 2;
-    const int width = qRound(logicalWidth * pixels.devicePixelRatio());
-    qInfo("Qt=%s platform=%s exposed=1 dpr=%g edge=%s logical=%d physical=%d",
+    // 单独转换每条内沿的逻辑坐标。例如 1.25 倍下，2 像素的左右边可能分别占 3、2 个物理像素。
+    const qreal scale = pixels.devicePixelRatio();
+    const int start = qRound(logicalWidth * scale);
+    const int right = qRound((button.width() - logicalWidth) * scale);
+    const int bottom = qRound((button.height() - logicalWidth) * scale);
+    qInfo("Qt=%s platform=%s exposed=1 dpr=%g edge=%s logical=%d left=%d right=%d top=%d bottom=%d",
           qVersion(),
           qPrintable(QApplication::platformName()),
-          pixels.devicePixelRatio(),
+          scale,
           qPrintable(pixels.pixelColor(0, y).name()),
           logicalWidth,
-          width);
-    for (int offset = 0; offset <= width; ++offset)
+          start,
+          pixels.width() - right,
+          start,
+          pixels.height() - bottom);
+    for (int offset = 0; offset <= start; ++offset)
     {
-        const bool painted = offset < width;
-        CHECK((pixels.pixelColor(offset, y) == accent) == painted);
-        CHECK((pixels.pixelColor(pixels.width() - 1 - offset, y) == accent) == painted);
-        CHECK((pixels.pixelColor(x, offset) == accent) == painted);
-        CHECK((pixels.pixelColor(x, pixels.height() - 1 - offset) == accent) == painted);
+        CHECK((pixels.pixelColor(offset, y) == accent) == (offset < start));
+        CHECK((pixels.pixelColor(x, offset) == accent) == (offset < start));
+    }
+    for (int column = right - 1; column < pixels.width(); ++column)
+    {
+        CHECK((pixels.pixelColor(column, y) == accent) == (column >= right));
+    }
+    for (int row = bottom - 1; row < pixels.height(); ++row)
+    {
+        CHECK((pixels.pixelColor(x, row) == accent) == (row >= bottom));
     }
     CHECK(pixels.pixelColor(x, y) != accent);
     checkText(pixels, text);

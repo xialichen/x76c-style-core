@@ -18,7 +18,7 @@
 
 ## 独立样式与实际呈现
 
-使用完整开发预设的 Widgets 测试，另在仓库外把对应的测试源、[普通按钮夹具](../../tests/widgets/ButtonPreview.h) 和所需的[示例源码](../../examples/StylePreviewHost) 复制到同一目录。迁移完整安装包，`find_package(X76CStyleCore CONFIG REQUIRED)` 只取核心，宿主另找匹配的 Qt Widgets。用 `X76C::StyleCore` 和 `Qt5::Widgets` 或 `Qt6::Widgets` 链接，不使用 `X76C::StyleWidgets`。四套环境各测动态、静态安装及 Debug、Release。Windows 使用 `windows` 平台，若需从重定向的标准错误读取 Qt 日志，在子进程设置 `QT_FORCE_STDERR_LOGGING=1`、`QT_LOGGING_TO_CONSOLE=1`；Linux 在 WSLg 使用 `xcb`。等待窗口曝光和真实绘制，再抓取按钮图像，不比较整幅截图。
+使用完整开发预设的 Widgets 测试，另在仓库外把对应的测试源、[普通按钮夹具](../../tests/widgets/ButtonPreview.h)、[像素检查](../../tests/widgets/ButtonPixels.h) 和所需的[示例源码](../../examples/StylePreviewHost) 复制到同一目录。迁移完整安装包，`find_package(X76CStyleCore CONFIG REQUIRED)` 只取核心，宿主另找匹配的 Qt Widgets。用 `X76C::StyleCore` 和 `Qt5::Widgets` 或 `Qt6::Widgets` 链接，不使用 `X76C::StyleWidgets`。四套环境各测动态、静态安装及 Debug、Release。Windows 使用 `windows` 平台，若需从重定向的标准错误读取 Qt 日志，在子进程设置 `QT_FORCE_STDERR_LOGGING=1`、`QT_LOGGING_TO_CONSOLE=1`；Linux 在 WSLg 使用 `xcb`。等待窗口曝光和真实绘制，再抓取按钮图像，不比较整幅截图。
 
 ### #109 · 仅填充样式（ADOPT-78）
 
@@ -29,5 +29,5 @@
 ### #110 · 仅代理描边（ADOPT-01、79）
 
 - [Widgets.OutlineStyle](../../tests/widgets/OutlineStyleTest.cpp)：只带 `OutlineStyle.cpp`、`OutlineStyle.h`、`Adoption.h` 和三个夹具 `ButtonPreview.h`、`PreviewTheme.h`、`ButtonPixels.h`，不编译填充样式。宿主显式移交独占的 `QCommonStyle`；空输入被拒绝，预览结束后基础实例随代理销毁，应用原样式未被接管。此处只验可交付实例，供应和失败专项归 SPEC-08。
-- 宽度 2、白字和蓝色的 `Light` 初态确实采用版本 `0`。另一个实例在缺宽度时接入，不具备首绘依据，不能借用前者的状态。按公开的 `PM_ButtonMargin` 读取示例的单侧度量，宽度 `2 → 4` 对应 `8 → 10`。抓取四边、内沿及白色字形；在 WSLg Qt 5 另设 `QT_SCALE_FACTOR=1.5`，边宽实测 `3 → 6` 个物理像素。单独用半透明按钮画刷在透明背景上绘制，内部仍是原画刷而非叠在蓝色上。
+- 宽度 2、白字和蓝色的 `Light` 初态确实采用版本 `0`。另一个实例在缺宽度时接入，不具备首绘依据，不能借用前者的状态。按公开的 `PM_ButtonMargin` 读取示例的单侧度量，宽度 `2 → 4` 对应 `8 → 10`。抓取四边、内沿及白色字形；在 WSLg Qt 5、Qt 6 另设 `QT_SCALE_FACTOR` 为 `1.25`、`1.5`、`1.75`，分别按四条内沿的坐标检查。宽度 2 时左/右实测 `3/2`、`3/3`、`4/3` 个物理像素，上/下同样；宽度 4 时四边分别为 `5`、`6`、`7`。单独用半透明按钮画刷在透明背景上绘制，内部仍是原画刷而非叠在蓝色上。
 - 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。

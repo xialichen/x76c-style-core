@@ -1,4 +1,5 @@
 #include "FillStyle.h"
+#include "ButtonPixels.h"
 #include "ButtonPreview.h"
 
 #include <x76c/style/ConsumerCheck.h>
@@ -55,20 +56,7 @@ void checkButton(ButtonPreview &button, const QColor &expected)
           qPrintable(QApplication::platformName()),
           qPrintable(body.name()));
     CHECK(body == expected);
-    // 只统计字形内部的实色像素，不要求抗锯齿边缘全部等于文字色。
-    int foreground = 0;
-    for (int y = pixels.height() / 4; y < 3 * pixels.height() / 4; ++y)
-    {
-        for (int x = pixels.width() * 2 / 5; x < pixels.width() * 3 / 5; ++x)
-        {
-            if (pixels.pixelColor(x, y) == QColor(Qt::white))
-            {
-                ++foreground;
-            }
-        }
-    }
-    qInfo("ADOPT-78 opaque white text pixels=%d", foreground);
-    CHECK(foreground > 0);
+    checkText(pixels, Qt::white);
 }
 
 void fillWithoutWidth()
