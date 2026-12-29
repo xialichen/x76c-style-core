@@ -26,7 +26,10 @@ namespace WidgetPaletteDiagnostics
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId contextThreadRequired();
 } // namespace WidgetPaletteDiagnostics
 
-/** @brief 同一次协调换色各阶段的独立结果，不保留授权或回调。 */
+/** @brief 同一次协调换色各阶段的独立结果，不保留授权或回调。
+ * 提交成功时，按 m_submission->status() 判断主题变更，按 m_application->wrotePalette() 判断实际写入。
+ * 主题变更时可能没有目标或目标已满足；无变化提交仍可按本次授权写入。
+ */
 struct PaletteSwitchResult final
 {
     Result<std::vector<PaletteMappingEntry>> m_preflight;  ///< 整组预检，含影响提示或拒绝原因。
