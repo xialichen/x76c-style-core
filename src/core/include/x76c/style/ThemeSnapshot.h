@@ -42,7 +42,7 @@ public:
     /** @brief 是否收录此完整标识的可用值，与预期类型无关。 */
     [[nodiscard]] bool contains(const TokenId &id) const
     {
-        return m_values->find(id) != m_values->end();
+        return find(id) != nullptr;
     }
 
     /** @brief 实际值类型：原生存储类型或完整设计类型标识。标识相同不保证设计类型身份相同。 */
@@ -51,16 +51,16 @@ public:
     /** @brief 按完整 Token 标识查询解析后的实际值类型。引用沿用目标类型，无可用值时返回空。 */
     [[nodiscard]] std::optional<ActualType> actualType(const TokenId &id) const
     {
-        const Values::const_iterator found = m_values->find(id);
-        if (found == m_values->end())
+        const Values::mapped_type *entry = find(id);
+        if (!entry)
         {
             return std::nullopt;
         }
-        if (const DesignValue *value = std::get_if<DesignValue>(&found->second))
+        if (const DesignValue *value = std::get_if<DesignValue>(entry))
         {
             return value->type().id();
         }
-        return std::type_index(std::get<Native>(found->second)->type());
+        return std::type_index(std::get<Native>(*entry)->type());
     }
 
     /** @brief 完整标识下没有可用值，不区分缺值原因。 */
@@ -81,12 +81,12 @@ public:
     /** @brief 按完整标识查询原生值，仅存储类型严格匹配 T 时复制，不转换。复制异常原样传播。 */
     template <typename T> [[nodiscard]] LookupResult<T> lookupNative(const TokenId &id) const
     {
-        const Values::const_iterator found = m_values->find(id);
-        if (found == m_values->end())
+        const Values::mapped_type *entry = find(id);
+        if (!entry)
         {
             return LookupResult<T>(std::in_place_index<0>);
         }
-        if (const Native *native = std::get_if<Native>(&found->second))
+        if (const Native *native = std::get_if<Native>(entry))
         {
             // 扩展的复制构造可能释放快照，复制期间独立保留载荷。
             const Native owner = *native;
@@ -101,12 +101,12 @@ public:
     /** @brief 按完整标识及预期设计类型查询设计值副本。仅类型身份一致时匹配，不按名称或底层表示推断。 */
     [[nodiscard]] LookupResult<DesignValue> lookupDesign(const TokenId &id, const DesignType &expected) const
     {
-        const Values::const_iterator found = m_values->find(id);
-        if (found == m_values->end())
+        const Values::mapped_type *entry = find(id);
+        if (!entry)
         {
             return Missing{};
         }
-        const DesignValue *value = std::get_if<DesignValue>(&found->second);
+        const DesignValue *value = std::get_if<DesignValue>(entry);
         if (value && value->type().sameIdentity(expected))
         {
             return *value;
@@ -159,10 +159,15 @@ private:
     using Native = std::shared_ptr<const std::any>;
     using Values = std::map<TokenId, std::variant<Native, DesignValue>>;
 
+    const Values::mapped_type *find(const TokenId &id) const
+    {
+        const Values::const_iterator found = m_values->find(id);
+        return found == m_values->end() ? nullptr : &found->second;
+    }
+
     template <typename T> const T *find(const TokenId &id) const
     {
-        const auto found = m_values->find(id);
-        return found == m_values->end() ? nullptr : std::get_if<T>(&found->second);
+        return std::get_if<T>(find(id));
     }
 
     explicit ThemeSnapshot(Values values) : m_values(std::make_shared<const Values>(std::move(values))) {}
