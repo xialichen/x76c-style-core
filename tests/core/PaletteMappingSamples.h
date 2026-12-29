@@ -21,6 +21,7 @@
 #include <QString>
 #include <QTransform>
 
+#include <cstddef>
 #include <vector>
 
 namespace x76c::style::tests::samples
@@ -93,9 +94,11 @@ inline TokenDefinition selectionColor(const QString &color)
 
 inline ThemeSnapshot selectionSnapshot(const TokenDefinition &inactive = selectionColor(QStringLiteral("#00ff00")))
 {
-    return ThemePreparation::prepareDeclarations({{ACCENT, selectionColor(QStringLiteral("#800080"))},
-                                                  {INACTIVE_SELECTION, inactive},
-                                                  {DISABLED_SELECTION, selectionColor(QStringLiteral("#ff0000"))}})
+    return ThemePreparation::prepareDeclarations(
+               {{ACCENT, selectionColor(QStringLiteral("#800080"))},
+                {INACTIVE_SELECTION, inactive},
+                {X76C_TOKEN_ID("selection.same"), selectionColor(QColor(Qt::gray).name())},
+                {DISABLED_SELECTION, selectionColor(QStringLiteral("#ff0000"))}})
         .snapshot()
         .value();
 }
@@ -129,6 +132,7 @@ struct HighlightCase
     QColor m_active;
     QColor m_inactive;
     QColor m_disabled;
+    std::size_t m_targetCount;
 };
 
 inline std::vector<HighlightCase> highlightCases()
@@ -137,19 +141,25 @@ inline std::vector<HighlightCase> highlightCases()
     const PaletteMappingEntry inactive(ACCENT, QPalette::Inactive, QPalette::Highlight);
     const PaletteMappingEntry disabled(ACCENT, QPalette::Disabled, QPalette::Highlight);
     const QColor purple(128, 0, 128);
-    return {{{active}, purple, Qt::gray, Qt::darkGray},
-            {{active, inactive}, purple, purple, Qt::darkGray},
-            {{active, inactive, disabled}, purple, purple, purple},
+    return {{{active}, purple, Qt::gray, Qt::darkGray, 1},
+            {{active, inactive}, purple, purple, Qt::darkGray, 2},
+            {{active, {X76C_TOKEN_ID("selection.same"), QPalette::Inactive, QPalette::Highlight}},
+             purple,
+             Qt::gray,
+             Qt::darkGray,
+             2},
+            {{active, inactive, disabled}, purple, purple, purple, 3},
             {{active,
               {INACTIVE_SELECTION, QPalette::Inactive, QPalette::Highlight},
               {DISABLED_SELECTION, QPalette::Disabled, QPalette::Highlight}},
              purple,
              Qt::green,
-             Qt::red},
-            {{active, active}, purple, Qt::gray, Qt::darkGray},
-            {{active, inactive, inactive, disabled}, purple, purple, purple},
-            {{inactive, disabled, active, inactive}, purple, purple, purple},
-            {{active, inactive, disabled, active}, purple, purple, purple}};
+             Qt::red,
+             3},
+            {{active, active}, purple, Qt::gray, Qt::darkGray, 1},
+            {{active, inactive, inactive, disabled}, purple, purple, purple, 3},
+            {{inactive, disabled, active, inactive}, purple, purple, purple, 3},
+            {{active, inactive, disabled, active}, purple, purple, purple, 3}};
 }
 
 struct HighlightConflict
