@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <typeindex>
 #include <variant>
 #include <vector>
@@ -301,6 +302,21 @@ void materialTypes(const ThemeDefinition &theme)
     const ThemePreparationResult result = ThemePreparation::prepare(theme, {layer.value()}, builder.build());
     CHECK(result.succeeded() && result.snapshot());
     CHECK(result.snapshot().value().actualType(MATERIAL) == ThemeSnapshot::ActualType{tests::acrylicId()});
+
+    TypeRegistryBuilder consumer;
+    CHECK(consumer.registerType(acrylic.value()).hasValue());
+    const Result<DesignType> expected = consumer.build().find(tests::acrylicId());
+    const ThemeSnapshot::LookupResult<DesignValue> lookup =
+        result.snapshot().value().lookupDesign(MATERIAL, expected.value());
+    const std::optional<tests::AcrylicMaterial> material =
+        std::get<DesignValue>(lookup).asCustom<tests::AcrylicMaterial>(expected.value());
+    CHECK(material.has_value());
+    const Result<Dimension> radius = Dimension::fromPixels(8);
+    const Result<Color> tint = Color::from8Bit({1, 2, 3});
+    CHECK(material->m_radius == radius.value());
+    CHECK(material->m_tint == tint.value());
+    CHECK(material->m_noise == 9);
+
     const ThemePreparationResult unavailable = ThemePreparation::prepare(theme, {layer.value()});
     CHECK(unavailable.succeeded() && unavailable.snapshot());
     for (const TokenId &id : {MATERIAL, surface, panel})
@@ -336,6 +352,52 @@ void namespacesDistinguishElevations()
     const Result<DesignType> elevation = builder.build().find(modern);
     const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(card, elevation.value());
     CHECK(std::get<DesignValue>(lookup).asCustom<int>(elevation.value()) == 1);
+}
+
+void oldElevationRequiresOriginalIdentity()
+{
+    const TokenId panel = X76C_TOKEN_ID("panel.elevation");
+    const Result<TypeId> elevation = TypeId::create(QStringLiteral("modern"), QStringLiteral("Elevation"));
+    const auto levelRegistry = [&elevation]()
+    {
+        TypeRegistryBuilder builder;
+        const Result<DesignType> type = DesignType::custom<int, int>(
+            elevation.value(), [](int level) { return Result<int>::success(level); }, std::equal_to<int>{});
+        CHECK(builder.registerType(type.value()).hasValue());
+        return builder.build();
+    };
+    TypeRegistry current = levelRegistry();
+    const Result<DesignType> original = current.find(elevation.value());
+    const ThemePreparationResult result =
+        ThemePreparation::prepareDeclarations({{panel, TokenDefinition::literal(3, elevation.value())}}, {}, current);
+    CHECK(result.succeeded() && result.snapshot());
+    const ThemeSnapshot snapshot = result.snapshot().value();
+    CHECK(snapshot.actualType(panel) == ThemeSnapshot::ActualType{elevation.value()});
+
+    struct Shadow
+    {
+        int m_offset;
+        int m_blur;
+    };
+
+    const Result<DesignType> shadow = DesignType::custom<Shadow, Shadow>(
+        elevation.value(),
+        [](const Shadow &input) { return Result<Shadow>::success(input); },
+        [](const Shadow &left, const Shadow &right)
+        { return left.m_offset == right.m_offset && left.m_blur == right.m_blur; });
+    TypeRegistryBuilder shadows;
+    CHECK(shadows.registerType(shadow.value()).hasValue());
+    current = shadows.build();
+    const Result<DesignType> expected = current.find(elevation.value());
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupDesign(panel, expected.value())));
+    const ThemeSnapshot::LookupResult<DesignValue> lookup = snapshot.lookupDesign(panel, original.value());
+    CHECK(std::get<DesignValue>(lookup).asCustom<int>(original.value()) == 3);
+
+    // 同名、同表示且都接受 3，仍不足以确认两次独立定义的身份一致。
+    current = levelRegistry();
+    const Result<DesignType> independent = current.find(elevation.value());
+    CHECK(independent.value().parseCustom(3).hasValue());
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(snapshot.lookupDesign(panel, independent.value())));
 }
 
 void nativeLookupCopiesOnlyOnMatch()
@@ -444,6 +506,7 @@ int main()
     checkRadiusReference(TokenDefinition::literal(6), std::type_index(typeid(int)));
     materialTypes(theme);
     namespacesDistinguishElevations();
+    oldElevationRequiresOriginalIdentity();
     typeQueryDoesNotCopyNativePayload();
     nativeLookupCopiesOnlyOnMatch();
     return 0;

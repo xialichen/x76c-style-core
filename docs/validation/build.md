@@ -516,6 +516,12 @@ ctest --test-dir "$BUILD_DIR" -C Debug -R '^ThemeSnapshot[.]TokenIds$' --output-
 
 另验仅可复制的原生值只在匹配时复制一次，复制异常原样传播。
 
+[#55](https://github.com/xialichen/x76c-style-core/issues/55) 在同一测试入口验证跨注册表读取自定义值：
+
+- SNAP-33：两表复用同一材质定义，用另一表查到的类型读回原半径、染色和噪点。
+- SNAP-34、[SNAP-46](scenarios.md#快照不可变性与独立性)：切换到同名复合阴影后，旧快照的 `panel.elevation` 按阴影读取返回 `TypeMismatch`，按原等级类型仍读到 `3`。
+- SNAP-35、36：两次独立定义的整数等级均接受 `3`，但无法据此确认身份一致。查询只返回 `TypeMismatch`，不交付值，也不据此断言身份不同。
+
 ## 快照比较的独立验收
 
 [#54](https://github.com/xialichen/x76c-style-core/issues/54) 的 [ThemeChangeSet.Compare](../../tests/core/ThemeChangeSetTest.cpp) 通过公开接口比较[候选快照 A、B](../../tests/core/ChangeSetSamples.h) 和合法空快照。`BUILD_DIR` 指向已启用测试的构建目录。

@@ -14,3 +14,4 @@
 | [#52](https://github.com/xialichen/x76c-style-core/issues/52) 按完整标识识别已解析值的实际类型 | 48 | 47 | 通过 | 13 |
 | [#53](https://github.com/xialichen/x76c-style-core/issues/53) 按预期类型区分匹配、缺值和类型要求未满足 | 48 | 47 | 通过 | 13 |
 | [#54](https://github.com/xialichen/x76c-style-core/issues/54) 直接比较两份就绪快照并交付可查询的只读变更集 | 49 | 48 | 通过 | 14 |
+| [#55](https://github.com/xialichen/x76c-style-core/issues/55) 跨注册表按设计类型身份读取自定义值 | 49 | 48 | 通过 | 14 |
