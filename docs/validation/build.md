@@ -801,6 +801,8 @@ cmake --build build/preflight --config Debug --target X76CPalettePreflightTest
 - `checkWholeSelection` 核对三项选区映射，再逐个加入[整组预检](scenarios.md#映射整组预检)的五个反例及保留目标渐变的约束。检查诊断标识和参数、未进入写前复核、无写入记录、无调色板事件及原画刷不变；每例之后重新授权合法映射并核对整份提交内容和回读。要排查临时写入或恢复，可在 `checkRefused` 内对 `QApplication::setPalette` 设函数断点，应无命中。
 - [#94](https://github.com/xialichen/x76c-style-core/issues/94) 的 `checkExactHighlight` 复用 `PaletteMapping.Preview` 的 PAL-36～53 样本，对照完整候选、`m_submitted`、目标记录和应用调色板，逐层核对纯色与 16 位 RGBA，并检查未映射画刷。PAL-70～74 覆盖相邻等级、两种 Alpha 输入、透明红换透明蓝、同色非纯色及无填充换透明紫。宿主用 `PaletteProbe::polish` 观察首次设置，再次授权应返回 `AlreadySatisfied`，无提交内容且不再触发调色板处理。
 - [#96](https://github.com/xialichen/x76c-style-core/issues/96) 的 `checkInvalidation` 和 `checkRecheck` 核对明确撤权、请求过期、写入目标失效及无法确认时的整组拒绝。`checkAuthorizationChanges`（PAL-60、61）将授权缩至活动组，分别在非活动组已满足和未满足时核对 `TargetNotAuthorized` 的标识、来源、组和角色及整组未写；扩大到全部组时只提交原映射，核对整份调色板和目标记录。
+- [#98](https://github.com/xialichen/x76c-style-core/issues/98) 的 `checkFailedWrite`、`checkPartialWrite`、`checkLimitedReadback` 覆盖 [PAL-82～84、86、87](scenarios.md#后端执行与实际结果)。`SelectionHost` 在应用调色板事件中确认两组新色均已到达，再同步改色或排队更新非活动组。对照整份提交内容、逐项结论和诊断参数，区分同一终态的缺值拒绝与写后失败，重试及宿主改色后重读旧记录。`checkReadbackError` 另验观测回调异常或空原因不掩盖另一项失败。
+- `checkAuthorizationLifetime`（PAL-67、34）分别在写入成功、已满足、预检失败、写后失败、部分完成及空映射之后，确认下一请求确需写入，再核对缺少授权时整组拒绝。
 - 用新目录、同一 Qt 套件分别验证默认配置与显式开启 Widgets。以 Qt 5 为例，同时指定 `-DQT_DEFAULT_MAJOR_VERSION=5 -DCMAKE_DISABLE_FIND_PACKAGE_Qt5Widgets=ON`，默认应可配置且无 Widgets 目标，显式开启应配置失败；Qt 6 对应改为 `6` 和 `Qt6Widgets`。移除禁用项，以下源码宿主默认关闭库测试，仍应使用同一主版本。静态检查另传 `-DX76C_STYLECORE_BUILD_SHARED=OFF`。
 
 ### 独立业务样式宿主

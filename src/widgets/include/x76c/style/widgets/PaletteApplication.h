@@ -11,6 +11,7 @@
 #include <QColor>
 #include <QPalette>
 #include <QRgba64>
+#include <QString>
 #include <QVector>
 
 #include <functional>
@@ -25,21 +26,27 @@ namespace WidgetPaletteDiagnostics
  * group 和 role（qint64，分别为颜色组与角色枚举值）。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetNotSatisfied();
+
+/** @brief TargetUnconfirmed：写入后无法可靠复核。必含 tokenId（QString 完整标识）、
+ * group、role（qint64 枚举值）和 reason（QString 观测限制原因标识）。
+ */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetUnconfirmed();
 } // namespace WidgetPaletteDiagnostics
 
 /** @brief 本次请求中一个具体目标的期望与实际画刷。 */
 struct PaletteObservation final
 {
-    /** @brief 是否为纯色填充且完整 16 位 RGBA 相同。 */
+    /** @brief 是否确认纯色填充且完整 16 位 RGBA 相同。返回 false 时须区分无法确认与未满足。 */
     [[nodiscard]] bool satisfied() const
     {
-        return m_actual.style() == Qt::SolidPattern && m_actual.color().isValid() &&
+        return !m_readbackLimit && m_actual.style() == Qt::SolidPattern && m_actual.color().isValid() &&
                m_actual.color().rgba64() == m_expected.color().rgba64();
     }
 
     PaletteMappingEntry m_mapping; ///< 来源标识与目标。
     QBrush m_expected;             ///< 候选中的纯色画刷。
-    QBrush m_actual;               ///< 操作结束时从应用调色板读得的画刷，不代表控件绘制效果。
+    QBrush m_actual;               ///< 操作结束时的应用画刷，仅在没有观测限制时有效，不代表控件绘制效果。
+    std::optional<QString> m_readbackLimit = std::nullopt; ///< 有值表示无法确认，记录本项目标的限制原因。
 };
 
 /** @brief 独立的单次后端结果，不包含主题提交或持续授权。 */
@@ -51,8 +58,10 @@ struct PaletteApplicationResult final
         Rejected,         ///< 预检或复核拒绝，整组未执行。
         NoTargets,        ///< 成功，显式空映射无须写入。
         AlreadySatisfied, ///< 成功，非空映射全部满足，未重复设置。
-        NotSatisfied,     ///< 已执行设置，但至少一项目标未满足，逐项见 m_targets。
-        Applied           ///< 已设置应用调色板，目标全部满足。
+        NotSatisfied,     ///< 已执行设置，但全部目标均未满足，逐项见 m_targets。
+        Applied,          ///< 已设置应用调色板，目标全部满足。
+        PartiallyApplied, ///< 已设置，部分目标确认满足，其余确认未满足。
+        Unconfirmed       ///< 已设置，至少一项无法确认；其他目标的已知结论见 m_targets。
     };
 
     /** @brief 是否实际调用了 QApplication::setPalette()。 */
@@ -61,9 +70,9 @@ struct PaletteApplicationResult final
         return m_submitted.has_value();
     }
 
-    Status m_status = Status::Rejected;                 ///< 本次执行结论。
-    std::vector<PaletteObservation> m_targets;          ///< 按具体目标去重；拒绝时为空。
-    QVector<Diagnostic> m_diagnostics;                  ///< 预检诊断或写后每个未满足目标的 TargetNotSatisfied。
+    Status m_status = Status::Rejected;        ///< 本次执行结论。
+    std::vector<PaletteObservation> m_targets; ///< 按具体目标去重；拒绝时为空。
+    QVector<Diagnostic> m_diagnostics;         ///< 预检诊断或写后逐项的 TargetNotSatisfied、TargetUnconfirmed。
     std::optional<QPalette> m_submitted = std::nullopt; ///< 实际传入设置操作的整份内容；未执行时为空。
 };
 

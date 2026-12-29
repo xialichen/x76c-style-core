@@ -489,7 +489,11 @@ const widgets::PaletteApplicationResult result = widgets::applyPalette(
     conditions, currentConditions);
 ```
 
-`m_status` 区分拒绝、空映射、目标已满足、写入后满足或仍有目标未满足。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
+`m_status` 区分拒绝、空映射、目标已满足和写入后的完成情况。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
+
+写入后，全部满足为 `Applied`，全部未满足为 `NotSatisfied`，两者都有为 `PartiallyApplied`。只要有一项无法可靠确认，就返回 `Unconfirmed`，保留其余目标的结论。重试或宿主改色不改写旧结果和诊断。
+
+若业务环境限制回读，可在写前复核返回的 `PaletteConditions` 中设置 `m_readbackLimit`。设置调色板后，适配层逐项传入 `PaletteTarget`；返回 `std::nullopt` 表示可正常回读，否则返回原因标识，例如 `InactiveSelectionPending`。先检查 `PaletteObservation::m_readbackLimit`：有值时该项为 `TargetUnconfirmed`，不能根据 `m_actual` 或 `satisfied()` 推断成败；无限制且未满足才报 `TargetNotSatisfied`。两种诊断都带完整来源标识、组和角色。见[写后复核验收](docs/validation/build.md#widgets-换色预检)。
 
 宿主在预检后更换样式或配色，不等于撤销或授予权限。复核仍通过时，以新环境中的实际画刷判断是否需要写入。若上次映射了 `Highlight` 和 `Text`，这次只想改选区，应发起仅映射 `Highlight` 的新请求并重新授权；正文保留当前画刷，不恢复历史颜色。只缩小授权而保留原映射会导致整组拒绝。
 

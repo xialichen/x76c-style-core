@@ -19,6 +19,7 @@
 #include <QEvent>
 #include <QImage>
 #include <QLinearGradient>
+#include <QMetaObject>
 #include <QObject>
 #include <QPalette>
 #include <QRgba64>
@@ -31,6 +32,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <future>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -666,6 +668,234 @@ void checkReadback(QApplication &app)
     CHECK(found);
 }
 
+using ApplicationStatus = PaletteApplicationResult::Status;
+const Mapping PAIR{SELECTION.front(), SELECTION.back()};
+
+// 仅在应用实际收到两组新色后，才由宿主同步改色。
+struct SelectionHost final : QObject
+{
+    explicit SelectionHost(QApplication &app) : m_app(app)
+    {
+        m_before.setColor(QPalette::Inactive, QPalette::Highlight, QColor(90, 110, 140));
+        QApplication::setPalette(m_before);
+        m_before = QApplication::palette();
+        CHECK(m_before.color(QPalette::Active, QPalette::Highlight) == QColor(Qt::blue));
+        CHECK(m_before.color(QPalette::Inactive, QPalette::Highlight) == QColor(90, 110, 140));
+        m_requested = m_before;
+        m_requested.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+        m_requested.setColor(QPalette::Inactive, QPalette::Highlight, QColor(144, 128, 160));
+        m_after = m_before;
+        app.installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_seen && event->type() == QEvent::ApplicationPaletteChange && QApplication::palette() == m_requested)
+        {
+            m_seen = true;
+            QApplication::setPalette(m_after);
+            if (m_deferInactive)
+            {
+                m_pending = QMetaObject::invokeMethod(this, &SelectionHost::finishInactive, Qt::QueuedConnection);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+    void finishInactive()
+    {
+        QPalette palette = QApplication::palette();
+        palette.setColor(QPalette::Inactive, QPalette::Highlight, Qt::green);
+        QApplication::setPalette(palette);
+        m_pending = false;
+    }
+
+    PaletteApplicationResult apply() const
+    {
+        return applyPalette(m_snapshot, PAIR, allowed(m_app), [this]() { return allowed(m_app); });
+    }
+
+    QApplication &m_app;
+    const ThemeSnapshot m_snapshot = selectionSnapshot(selectionColor(QStringLiteral("#9080a0")));
+    QPalette m_before = lightPalette();
+    QPalette m_requested;
+    QPalette m_after;
+    bool m_seen = false;
+    bool m_deferInactive = false;
+    bool m_pending = false;
+};
+
+struct ReadbackError
+{
+    QPalette::ColorGroup m_group;
+    QString m_reason;
+};
+
+void checkPairResult(const SelectionHost &host,
+                     const PaletteApplicationResult &result,
+                     ApplicationStatus status,
+                     const QPalette &actual,
+                     std::optional<ReadbackError> unknown = std::nullopt)
+{
+    CHECK(host.m_seen && result.wrotePalette() && result.m_submitted == host.m_requested);
+    CHECK(result.m_status == status && result.m_targets.size() == PAIR.size());
+    for (const PaletteMappingEntry &entry : PAIR)
+    {
+        const auto found =
+            std::find_if(result.m_targets.begin(),
+                         result.m_targets.end(),
+                         [&entry](const PaletteObservation &item) { return item.m_mapping.m_group == entry.m_group; });
+        CHECK(found != result.m_targets.end() && found->m_mapping.m_source == entry.m_source &&
+              found->m_mapping.m_role == entry.m_role);
+        CHECK(found->m_expected == host.m_requested.brush(entry.m_group, entry.m_role));
+        const bool limited = unknown && entry.m_group == unknown->m_group;
+        if (limited)
+        {
+            CHECK(found->m_readbackLimit == unknown->m_reason);
+        }
+        else
+        {
+            CHECK(!found->m_readbackLimit && found->m_actual == actual.brush(entry.m_group, entry.m_role));
+        }
+        const bool matches = !limited && actual.brush(entry.m_group, entry.m_role) ==
+                                             host.m_requested.brush(entry.m_group, entry.m_role);
+        CHECK(found->satisfied() == matches);
+        int failures = 0;
+        for (const Diagnostic &report : result.m_diagnostics)
+        {
+            if (report.severity() == DiagnosticSeverity::Error &&
+                argument<qint64>(report, QStringLiteral("group")) == entry.m_group)
+            {
+                CHECK(report.id() == (limited ? WidgetPaletteDiagnostics::targetUnconfirmed()
+                                              : WidgetPaletteDiagnostics::targetNotSatisfied()));
+                if (limited)
+                {
+                    CHECK(argument<QString>(report, QStringLiteral("reason")) == unknown->m_reason);
+                }
+                checkTarget(report, entry);
+                ++failures;
+            }
+        }
+        CHECK(failures == (matches ? 0 : 1));
+    }
+}
+
+void checkFailedWrite(QApplication &app)
+{
+    SelectionHost host(app);
+    const PaletteApplicationResult rejectedPair =
+        applyPalette(accentSnapshot(QStringLiteral("#800080")), PAIR, allowed(app), [&app]() { return allowed(app); });
+    checkDenied(rejectedPair, PaletteDiagnostics::missingValue());
+    checkTarget(rejectedPair.m_diagnostics.front(), PAIR.back());
+    CHECK(!host.m_seen && QApplication::palette() == host.m_before);
+    const PaletteApplicationResult failed = host.apply();
+    CHECK(QApplication::palette() == host.m_before);
+    checkPairResult(host, failed, ApplicationStatus::NotSatisfied, host.m_before);
+    const PaletteApplicationResult retry = host.apply();
+    CHECK(QApplication::palette() == host.m_requested);
+    checkPairResult(host, retry, ApplicationStatus::Applied, host.m_requested);
+    checkPairResult(host, failed, ApplicationStatus::NotSatisfied, host.m_before);
+    QPalette external = host.m_requested;
+    external.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+    QApplication::setPalette(external);
+    CHECK(QApplication::palette() == external);
+    checkPairResult(host, failed, ApplicationStatus::NotSatisfied, host.m_before);
+    checkPairResult(host, retry, ApplicationStatus::Applied, host.m_requested);
+}
+
+void checkPartialWrite(QApplication &app)
+{
+    SelectionHost host(app);
+    host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    const PaletteApplicationResult partial = host.apply();
+    CHECK(QApplication::palette() == host.m_after);
+    checkPairResult(host, partial, ApplicationStatus::PartiallyApplied, host.m_after);
+}
+
+void checkLimitedReadback(QApplication &app)
+{
+    SelectionHost host(app);
+    host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    host.m_deferInactive = true;
+    const QString reason = QStringLiteral("InactiveSelectionPending");
+    PaletteConditions latest = allowed(app);
+    latest.m_readbackLimit = [&host, &reason](PaletteTarget target) -> std::optional<QString>
+    {
+        if (host.m_pending && target.m_group == QPalette::Inactive && target.m_role == QPalette::Highlight)
+        {
+            return reason;
+        }
+        return std::nullopt;
+    };
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, allowed(app), [&latest]() { return latest; });
+    CHECK(WidgetPaletteDiagnostics::targetUnconfirmed() ==
+          DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), QStringLiteral("TargetUnconfirmed"))
+              .value());
+    CHECK(host.m_pending);
+    QCoreApplication::sendPostedEvents(&host, QEvent::MetaCall);
+    CHECK(!host.m_pending &&
+          QApplication::palette().color(QPalette::Inactive, QPalette::Highlight) == QColor(Qt::green));
+    checkPairResult(
+        host, result, ApplicationStatus::Unconfirmed, host.m_after, ReadbackError{QPalette::Inactive, reason});
+}
+
+void checkReadbackError(QApplication &app, bool throws)
+{
+    SelectionHost host(app);
+    host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    PaletteConditions latest = allowed(app);
+    latest.m_readbackLimit = [throws](PaletteTarget target) -> std::optional<QString>
+    {
+        if (target.m_group == QPalette::Active)
+        {
+            if (throws)
+            {
+                throw std::runtime_error("Observation unavailable");
+            }
+            return QString{};
+        }
+        return std::nullopt;
+    };
+    const PaletteApplicationResult result =
+        applyPalette(host.m_snapshot, PAIR, allowed(app), [&latest]() { return latest; });
+    checkPairResult(host,
+                    result,
+                    ApplicationStatus::Unconfirmed,
+                    host.m_after,
+                    ReadbackError{QPalette::Active, QStringLiteral("ReadbackCheckFailed")});
+}
+
+void checkAuthorizationLifetime(QApplication &app)
+{
+    SelectionHost host(app);
+    const auto checkNext = [&app](const PaletteApplicationResult &previous, ApplicationStatus status)
+    {
+        CHECK(previous.m_status == status);
+        const QPalette before = QApplication::palette();
+        // 下一请求仍覆盖原两组，但非活动组要求绿色，确实需要写入。
+        const ThemeSnapshot next = selectionSnapshot();
+        const Result<QPalette> candidate = generatePalette(next, PAIR, before);
+        CHECK(candidate.hasValue() && candidate.value() != before);
+        PaletteConditions unauthorized;
+        unauthorized.m_current = true;
+        checkDenied(applyPalette(next, PAIR, unauthorized, [&unauthorized]() { return unauthorized; }),
+                    WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+        CHECK(QApplication::palette() == before);
+    };
+    const auto renew = [&app]() { return allowed(app); };
+    checkNext(applyPalette(host.m_snapshot, {}, allowed(app), renew), ApplicationStatus::NoTargets);
+    checkNext(applyPalette(accentSnapshot(QStringLiteral("#800080")), PAIR, allowed(app), renew),
+              ApplicationStatus::Rejected);
+    checkNext(host.apply(), ApplicationStatus::NotSatisfied);
+    checkNext(host.apply(), ApplicationStatus::Applied);
+    checkNext(host.apply(), ApplicationStatus::AlreadySatisfied);
+    QApplication::setPalette(host.m_before);
+    host.m_seen = false;
+    host.m_after.setColor(QPalette::Active, QPalette::Highlight, QColor(128, 0, 128));
+    checkNext(host.apply(), ApplicationStatus::PartiallyApplied);
+}
+
 PaletteConditions allowSelection(QApplication &app)
 {
     PaletteConditions conditions = allowed(app);
@@ -932,4 +1162,10 @@ int main(int argc, char **argv)
     checkTransparentRgb(app);
     checkBrushReplacement(app);
     checkNoFill(app);
+    checkFailedWrite(app);
+    checkPartialWrite(app);
+    checkLimitedReadback(app);
+    checkReadbackError(app, true);
+    checkReadbackError(app, false);
+    checkAuthorizationLifetime(app);
 }
