@@ -1,17 +1,25 @@
+#include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
+#include <x76c/style/PaletteMapping.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeSnapshot.h>
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QPalette>
 #include <QString>
 #include <QThread>
 #include <QVector>
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace x76c::style::widgets
 {
@@ -25,6 +33,11 @@ DiagnosticId diagnosticId(const QString &code)
 
 namespace WidgetPaletteDiagnostics
 {
+DiagnosticId targetNotSatisfied()
+{
+    return diagnosticId(QStringLiteral("TargetNotSatisfied"));
+}
+
 DiagnosticId applicationRequired()
 {
     return diagnosticId(QStringLiteral("ApplicationRequired"));
@@ -262,5 +275,85 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
         }
     }
     return Result<Mapping>::success(targets, impacts);
+}
+
+PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
+                                      Mapping mapping,
+                                      const PaletteConditions &conditions,
+                                      std::function<PaletteConditions()> recheck)
+{
+    using Status = PaletteApplicationResult::Status;
+    const Result<Mapping> initial = preflightPalette(snapshot, mapping, conditions);
+    if (!initial.hasValue())
+    {
+        return {Status::Rejected, {}, initial.diagnostics()};
+    }
+    std::optional<PaletteConditions> latest;
+    try
+    {
+        if (recheck)
+        {
+            latest = recheck();
+        }
+    }
+    catch (...)
+    {
+        // 宿主未能确认本次条件，不能退回到预检时的授权。
+        latest.reset();
+    }
+    if (!latest)
+    {
+        return {Status::Rejected,
+                {},
+                {diagnostic(WidgetPaletteDiagnostics::requestNotCurrent(),
+                            DiagnosticSeverity::Error,
+                            QStringLiteral("Cannot confirm the current palette request."))}};
+    }
+    const Result<Mapping> current = preflightPalette(snapshot, mapping, *latest);
+    if (!current.hasValue())
+    {
+        return {Status::Rejected, {}, current.diagnostics()};
+    }
+    const Mapping &targets = current.value();
+    if (targets.empty())
+    {
+        return {Status::NoTargets, {}, current.diagnostics()};
+    }
+    const QPalette input = QApplication::palette();
+    const Result<QPalette> candidate = generatePalette(snapshot, targets, input);
+    if (!candidate.hasValue())
+    {
+        return {Status::Rejected, {}, candidate.diagnostics()};
+    }
+    PaletteApplicationResult result{Status::AlreadySatisfied, {}, current.diagnostics()};
+    for (const PaletteMappingEntry &entry : targets)
+    {
+        result.m_targets.push_back(
+            {entry, candidate.value().brush(entry.m_group, entry.m_role), input.brush(entry.m_group, entry.m_role)});
+    }
+    if (std::all_of(result.m_targets.begin(),
+                    result.m_targets.end(),
+                    [](const PaletteObservation &target) { return target.satisfied(); }))
+    {
+        return result;
+    }
+    result.m_submitted = candidate.value();
+    QApplication::setPalette(*result.m_submitted);
+    const QPalette actual = QApplication::palette();
+    result.m_status = Status::Applied;
+    for (PaletteObservation &target : result.m_targets)
+    {
+        target.m_actual = actual.brush(target.m_mapping.m_group, target.m_mapping.m_role);
+        if (!target.satisfied())
+        {
+            result.m_status = Status::NotSatisfied;
+            result.m_diagnostics.append(
+                diagnostic(WidgetPaletteDiagnostics::targetNotSatisfied(),
+                           DiagnosticSeverity::Error,
+                           QStringLiteral("The application brush does not match the requested solid color."),
+                           location(target.m_mapping)));
+        }
+    }
+    return result;
 }
 } // namespace x76c::style::widgets

@@ -1,21 +1,27 @@
 #include <x76c/style/Diagnostic.h>
+#include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/PaletteMapping.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
 #include "../core/PaletteMappingSamples.h"
 
 #include <QApplication>
+#include <QBrush>
 #include <QColor>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QObject>
 #include <QPalette>
+#include <QRgba64>
 #include <QWidget>
 
 #include <QString>
 
 #include <future>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -310,10 +316,142 @@ void checkSelection(QApplication &app)
     CHECK(!result.diagnostics().empty() &&
           result.diagnostics().front().id() == WidgetPaletteDiagnostics::applicationPalettePropagation());
 }
+
+void checkDenied(const PaletteApplicationResult &result, const DiagnosticId &reason)
+{
+    CHECK(result.m_status == PaletteApplicationResult::Status::Rejected && !result.wrotePalette());
+    CHECK(result.m_targets.empty() && result.m_diagnostics.size() == 1);
+    CHECK(result.m_diagnostics.front().id() == reason &&
+          result.m_diagnostics.front().severity() == DiagnosticSeverity::Error);
+}
+
+void checkRecheck(QApplication &app)
+{
+    const PaletteConditions initial = allowed(app);
+    const ThemeSnapshot snapshot = selectionSnapshot();
+    const Mapping mapping{SELECTION.front()};
+    checkDenied(applyPalette(snapshot, mapping, initial, {}), WidgetPaletteDiagnostics::requestNotCurrent());
+    checkDenied(applyPalette(
+                    snapshot, mapping, initial, []() -> PaletteConditions { throw std::runtime_error("unavailable"); }),
+                WidgetPaletteDiagnostics::requestNotCurrent());
+    const auto verify = [&snapshot, &mapping, &initial](const PaletteConditions &latest, const DiagnosticId &reason)
+    { checkDenied(applyPalette(snapshot, mapping, initial, [&latest]() { return latest; }), reason); };
+    PaletteConditions latest = initial;
+    latest.m_current = false;
+    verify(latest, WidgetPaletteDiagnostics::requestNotCurrent());
+    latest = initial;
+    latest.m_requireIsolation = true;
+    verify(latest, WidgetPaletteDiagnostics::isolationUnavailable());
+    latest = initial;
+    latest.m_scope = PaletteScope::Local;
+    verify(latest, WidgetPaletteDiagnostics::applicationScopeOnly());
+    latest = initial;
+    latest.m_authorization->m_targets.clear();
+    verify(latest, WidgetPaletteDiagnostics::targetNotAuthorized());
+    latest.m_authorization->m_application = nullptr;
+    verify(latest, WidgetPaletteDiagnostics::applicationNotAuthorized());
+    latest.m_authorization.reset();
+    verify(latest, WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+}
+
+void checkRequestSnapshot(QApplication &app)
+{
+    const PaletteConditions initial = allowed(app);
+    ThemeSnapshot snapshot = accentSnapshot16(MID_LEVELS);
+    Mapping mapping{SELECTION.front()};
+    QPalette latest = lightPalette();
+    latest.setColor(QPalette::Active, QPalette::Highlight, QColor::fromRgba64(ADJACENT_LEVELS[0]));
+    latest.setColor(QPalette::Active, QPalette::Base, Qt::cyan);
+    const auto confirmOriginal = [&app, &snapshot, &mapping, &latest]()
+    {
+        snapshot = selectionSnapshot();
+        mapping = SELECTION;
+        QApplication::setPalette(latest);
+        return allowed(app);
+    };
+    const PaletteApplicationResult result = applyPalette(snapshot, mapping, initial, confirmOriginal);
+    CHECK(result.m_status == PaletteApplicationResult::Status::Applied && result.wrotePalette());
+    CHECK(result.m_targets.size() == 1 && result.m_targets.front().satisfied());
+    CHECK(result.m_targets.front().m_actual.color().rgba64() == MID_LEVELS);
+    CHECK(result.m_submitted->color(QPalette::Active, QPalette::Base) == QColor(Qt::cyan));
+}
+
+void checkSolidFill(QApplication &app)
+{
+    QPalette input = lightPalette();
+    const QColor purple(128, 0, 128);
+    input.setBrush(QPalette::Active, QPalette::Highlight, QBrush(purple, Qt::Dense3Pattern));
+    QApplication::setPalette(input);
+    CHECK(QApplication::palette().brush(QPalette::Active, QPalette::Highlight).style() == Qt::Dense3Pattern);
+    const PaletteApplicationResult result =
+        applyPalette(selectionSnapshot(), {SELECTION.front()}, allowed(app), [&app]() { return allowed(app); });
+    CHECK(result.wrotePalette() && result.m_status == PaletteApplicationResult::Status::Applied);
+    CHECK(QApplication::palette().brush(QPalette::Active, QPalette::Highlight) == QBrush(purple));
+}
+
+struct ReplaceHighlight final : QObject
+{
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_replaced && event->type() == QEvent::ApplicationPaletteChange)
+        {
+            QPalette palette = QApplication::palette();
+            if (palette.color(QPalette::Active, QPalette::Highlight) == QColor(128, 0, 128))
+            {
+                m_replaced = true;
+                palette.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+                QApplication::setPalette(palette);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+    bool m_replaced = false;
+};
+
+void checkReadback(QApplication &app)
+{
+    QApplication::setPalette(lightPalette());
+    const PaletteConditions initial = allowed(app);
+    ReplaceHighlight replacement;
+    app.installEventFilter(&replacement);
+    const PaletteApplicationResult result =
+        applyPalette(selectionSnapshot(), {SELECTION.front()}, initial, [&initial]() { return initial; });
+    CHECK(replacement.m_replaced &&
+          QApplication::palette().color(QPalette::Active, QPalette::Highlight) == QColor(Qt::red));
+    CHECK(result.wrotePalette() && result.m_status == PaletteApplicationResult::Status::NotSatisfied);
+    CHECK(result.m_targets.size() == 1 && !result.m_targets.front().satisfied());
+    CHECK(result.m_submitted->brush(QPalette::Active, QPalette::Highlight) == QBrush(QColor(128, 0, 128)));
+    QApplication::setPalette(lightPalette());
+    CHECK(result.m_targets.front().m_actual == QBrush(Qt::red));
+    CHECK(WidgetPaletteDiagnostics::targetNotSatisfied() ==
+          DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), QStringLiteral("TargetNotSatisfied"))
+              .value());
+    bool found = false;
+    for (const Diagnostic &report : result.m_diagnostics)
+    {
+        if (report.id() == WidgetPaletteDiagnostics::targetNotSatisfied())
+        {
+            CHECK(report.severity() == DiagnosticSeverity::Error);
+            checkTarget(report, SELECTION.front());
+            found = true;
+        }
+    }
+    CHECK(found);
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
+    bool rechecked = false;
+    const auto unexpected = [&rechecked]()
+    {
+        rechecked = true;
+        return PaletteConditions{};
+    };
+    checkDenied(applyPalette(selectionSnapshot(), SELECTION, {}, unexpected),
+                WidgetPaletteDiagnostics::applicationRequired());
+    CHECK(!rechecked);
     rejected(preflightPalette(selectionSnapshot(), SELECTION, {}), WidgetPaletteDiagnostics::applicationRequired());
     QApplication app(argc, argv);
     Observer observer;
@@ -330,6 +468,13 @@ int main(int argc, char **argv)
                         [&snapshot, &conditions]() { return preflightPalette(snapshot, SELECTION, conditions); })
                  .get(),
              WidgetPaletteDiagnostics::guiThreadRequired());
+    checkDenied(std::async(std::launch::async,
+                           [&snapshot, &conditions, &unexpected]()
+                           { return applyPalette(snapshot, SELECTION, conditions, unexpected); })
+                    .get(),
+                WidgetPaletteDiagnostics::guiThreadRequired());
+    CHECK(!rechecked);
+    checkRecheck(app);
     checkSelection(app);
     checkInvalidMapping(app);
     checkEqualSources(app);
@@ -341,4 +486,7 @@ int main(int argc, char **argv)
     QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
     CHECK(observer.m_changes == changes && QApplication::palette() == before);
     checkGradient(app, observer);
+    checkRequestSnapshot(app);
+    checkSolidFill(app);
+    checkReadback(app);
 }

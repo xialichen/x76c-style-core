@@ -16,6 +16,8 @@
 
 - **#91 · 按需消费组件**：四套环境用 Ninja Multi-Config 的 Debug、Release 和 CMake 3.16.8 的 Release（Windows NMake、Linux Unix Makefiles，不用预设或 vcpkg 工具链文件）。各自迁移动态、静态两种仅核心包和完整包；无 Widgets 的消费端分别运行预览、路径 A 和运行时宿主，业务宿主从源码与完整包只链接 `X76C::StyleWidgets` 执行预检。复核头清单、独立公开头编译、实际依赖、重复请求组件、反向选择 `BUILD_SHARED_LIBS` 和 C++20 宿主（旧 CMake 的 MSVC 使用 `-std:c++latest`）；必需组件缺失、缺 Qt Widgets 或主版本冲突均在配置阶段拒绝。套件来源及适用范围沿用[构建验收](build.md)。
 
+- **#92 · 单次应用**：四环境 Debug、Release 分别运行 Widgets 公开行为测试和业务源码宿主，核对单次写入、无目标、目标已满足及授权不延续。使用 Windows 原生平台和 WSLg 的 xcb 插件；核心回归仍在无 Widgets 的独立套件执行。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#83](https://github.com/xialichen/x76c-style-core/issues/83) 从尚未生效的快照预览一处换色，区分缺值与类型不符 | 61 | 60 | 通过 | 19 |
@@ -27,3 +29,4 @@
 | [#89](https://github.com/xialichen/x76c-style-core/issues/89) 保留业务样式，确认准备、比较和提交不自动换色 | 61 | 60 | 通过 | 19 |
 | [#90](https://github.com/xialichen/x76c-style-core/issues/90) 启用可选 Widgets 组件，在写入前检查整组换色请求 | 61 | 60 | 通过 | 19 |
 | [#91](https://github.com/xialichen/x76c-style-core/issues/91) 让同一安装包按需提供 Widgets，默认仍可只用核心 | 61 | 60 | 通过 | 19 |
+| [#92](https://github.com/xialichen/x76c-style-core/issues/92) 单次授权只改活动组选区，区分空映射与目标已满足 | 61 | 60 | 通过 | 19 |

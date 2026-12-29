@@ -1,5 +1,8 @@
+#include <x76c/style/PaletteMapping.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/widgets/PaletteApplication.h>
 #include <x76c/style/widgets/PalettePreflight.h>
 
 #include <QApplication>
@@ -20,6 +23,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -36,8 +40,17 @@ namespace
 {
 using namespace x76c::style;
 
-class BusinessStyle final : public QCommonStyle
+struct BusinessStyle final : QCommonStyle
 {
+    using QCommonStyle::polish;
+
+    void polish(QPalette &palette) override
+    {
+        ++m_polishes;
+        QCommonStyle::polish(palette);
+    }
+
+    int m_polishes = 0;
 };
 
 enum class Write
@@ -321,6 +334,92 @@ void verifyPreflight(QApplication &app, BusinessWindow &window)
     subscriber.checkInitialOnly();
 }
 
+void verifyApplication(QApplication &app, BusinessWindow &window)
+{
+    using namespace x76c::style::widgets;
+    const Inputs inputs;
+    const ThemeSnapshot blue =
+        ready(ThemePreparation::prepare(inputs.m_base, {}, inputs.m_registry, inputs.m_options), EXPECTED_BLUE);
+    const ThemeSnapshot purple =
+        ready(ThemePreparation::prepare(inputs.m_base, {inputs.m_user}, inputs.m_registry, inputs.m_options),
+              EXPECTED_PURPLE);
+    ThemeContext context(ThemeState(blue, EffectiveAppearance::Light));
+    Subscriber subscriber;
+    const ThemeSubscription subscription = subscriber.subscribe(context);
+    const std::vector<PaletteMappingEntry> mapping{{ACCENT, QPalette::Active, QPalette::Highlight}};
+    const auto authorize = [&app]()
+    {
+        PaletteConditions conditions;
+        conditions.m_current = true;
+        conditions.m_authorization = PaletteAuthorization{&app, {{QPalette::Active, QPalette::Highlight}}};
+        return conditions;
+    };
+    const Appearance before(window);
+    BusinessStyle &style = dynamic_cast<BusinessStyle &>(*QApplication::style());
+    const int polishes = style.m_polishes;
+    const PaletteApplicationResult empty = applyPalette(purple, {}, authorize(), authorize);
+    CHECK(!empty.wrotePalette() && empty.m_targets.empty());
+    CHECK(empty.m_status == PaletteApplicationResult::Status::NoTargets);
+    CHECK(style.m_polishes == polishes);
+    before.checkUnchanged(window);
+    CHECK(context.revision() == 0);
+    subscriber.checkInitialOnly();
+    const auto checkExpired = [&mapping, &window, &style](const ThemeSnapshot &next)
+    {
+        const Appearance appearance(window);
+        const int count = style.m_polishes;
+        PaletteConditions missing;
+        missing.m_current = true;
+        bool rechecked = false;
+        const PaletteApplicationResult denied = applyPalette(next,
+                                                             mapping,
+                                                             missing,
+                                                             [&rechecked]()
+                                                             {
+                                                                 rechecked = true;
+                                                                 return PaletteConditions{};
+                                                             });
+        CHECK(!rechecked);
+        CHECK(!denied.wrotePalette() && denied.m_status == PaletteApplicationResult::Status::Rejected);
+        CHECK(denied.m_diagnostics.size() == 1 &&
+              denied.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+        CHECK(style.m_polishes == count);
+        appearance.checkUnchanged(window);
+    };
+    checkExpired(purple);
+    const QBrush target(QColor(128, 0, 128));
+    QPalette expected = before.m_palette;
+    expected.setBrush(QPalette::Active, QPalette::Highlight, target);
+    CHECK(expected != before.m_palette && checked(generatePalette(purple, mapping, before.m_palette)) == expected);
+    const PaletteApplicationResult applied = applyPalette(purple, mapping, authorize(), authorize);
+    CHECK(applied.m_status == PaletteApplicationResult::Status::Applied && applied.wrotePalette());
+    CHECK(applied.m_targets.size() == 1);
+    const PaletteObservation &observation = applied.m_targets.front();
+    CHECK(observation.m_mapping.m_source == ACCENT && observation.m_mapping.m_group == QPalette::Active &&
+          observation.m_mapping.m_role == QPalette::Highlight);
+    CHECK(observation.m_expected == target && observation.m_actual == target);
+    CHECK(QApplication::style() == before.m_style.data() && QApplication::font() == before.m_font);
+    CHECK(style.m_polishes > polishes);
+    for (std::size_t index = before.m_appearanceEvents.size(); index < window.m_appearanceEvents.size(); ++index)
+    {
+        CHECK(window.m_appearanceEvents[index] == QEvent::ApplicationPaletteChange);
+    }
+    CHECK(applied.m_submitted == expected);
+    CHECK(QApplication::palette() == expected);
+    CHECK(context.revision() == 0);
+    subscriber.checkInitialOnly();
+    const Appearance after(window);
+    const int count = style.m_polishes;
+    const PaletteApplicationResult satisfied = applyPalette(purple, mapping, authorize(), authorize);
+    CHECK(!satisfied.wrotePalette() && style.m_polishes == count);
+    CHECK(satisfied.m_status == PaletteApplicationResult::Status::AlreadySatisfied);
+    CHECK(satisfied.m_targets.size() == 1 && satisfied.m_targets.front().m_actual == target);
+    after.checkUnchanged(window);
+    checkExpired(blue);
+    CHECK(context.revision() == 0 && ThemeChangeSet::compare(context.state().snapshot(), blue).isEmpty());
+    subscriber.checkInitialOnly();
+}
+
 void verifyNoRequest(BusinessWindow &window)
 {
     const Appearance before(window);
@@ -402,4 +501,5 @@ int main(int argc, char **argv)
               window.m_refreshEvents.end());
     }
     verifyPreflight(application, window);
+    verifyApplication(application, window);
 }

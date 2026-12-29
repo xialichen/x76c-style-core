@@ -477,6 +477,20 @@ const Result<std::vector<PaletteMappingEntry>> check = widgets::preflightPalette
 
 成功只交付去重后的映射，`diagnostics()` 提示全局设置可能的影响。失败通过 `failureReason()` 定位[拒绝原因和参数](src/widgets/include/x76c/style/widgets/PalettePreflight.h)。两者均不写外观、不提交主题；通过不代表已执行，不能把预检结果当作以后的授权。见[预检测试](docs/validation/build.md#widgets-换色预检)和[两种接入方式](docs/validation/build.md#独立业务样式宿主)。
 
+## 单次应用调色板
+
+在 GUI 线程调用 `applyPalette()`，无须创建主题上下文。沿用上例的快照和初始条件；`currentConditions()` 由应用提供，针对**原请求及其目标**重新确认有效性、权限、后端能力与隔离要求，不能只返回缓存的预检结论。
+
+```cpp
+#include <x76c/style/widgets/PaletteApplication.h>
+
+const widgets::PaletteApplicationResult result = widgets::applyPalette(
+    snapshot, {{X76C_TOKEN_ID("accent"), QPalette::Active, QPalette::Highlight}},
+    conditions, currentConditions);
+```
+
+`m_status` 区分拒绝、空映射、目标已满足、写入后满足或仍有目标未满足。`wrotePalette()` 和 `m_submitted` 记录是否调用设置及传入的整份调色板；`m_targets` 对照目标与实际回读，`m_diagnostics` 提供[结构化诊断](src/widgets/include/x76c/style/widgets/PaletteApplication.h)。仅在复核通过且需要改色时，以最新应用配色生成并设置一次。不会提交主题、安装样式、设置字体或自动恢复；下次请求须重新授权。见[业务宿主](tests/integration/BusinessStyleHost/main.cpp)的 `verifyApplication`。
+
 ## 创建独立主题上下文
 
 在函数内用已就绪的 `ThemeSnapshot snapshot` 和明确的有效外观创建上下文（包含 `<x76c/style/ThemeContext.h>`，下例使用 `x76c::style` 命名空间）：
