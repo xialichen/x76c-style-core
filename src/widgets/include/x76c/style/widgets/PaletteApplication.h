@@ -32,6 +32,9 @@ namespace WidgetPaletteDiagnostics
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId targetUnconfirmed();
 
+/** @brief BrushUnconfirmed：映射外画刷无法可靠回读，必含 group、role（qint64 枚举值）及 reason（QString 原因标识）。 */
+[[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId brushUnconfirmed();
+
 /** @brief FontUnconfirmed：无法复核应用字体，必含 reason（QString 原因标识）。 */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT DiagnosticId fontUnconfirmed();
 
@@ -75,9 +78,10 @@ struct PaletteImpact final
     };
     PaletteTarget m_target;            ///< 受影响的画刷。
     QBrush m_before;                   ///< 写前应用画刷。
-    QBrush m_after;                    ///< 写后应用画刷。
+    QBrush m_after;                    ///< 写后应用画刷，有回读限制时不能据此判断差异。
     Origin m_origin = Origin::Unknown; ///< 写后差异的已知来源，不以主动写入推断终态。
     bool m_unauthorizedWrite = false;  ///< 有适配层主动越权写入证据，即使最终无色差或样式介入也报告。
+    std::optional<QString> m_readbackLimit = std::nullopt; ///< 有值时无法确认该画刷的实际变化。
 };
 
 /** @brief 独立的单次后端结果，不包含主题提交或持续授权。 */
@@ -106,7 +110,7 @@ struct PaletteApplicationResult final
     std::vector<PaletteObservation> m_targets;          ///< 按具体目标去重；拒绝时为空。
     QVector<Diagnostic> m_diagnostics;                  ///< 预检、目标复核与本次影响诊断。
     std::optional<QPalette> m_submitted = std::nullopt; ///< 实际传入设置操作的整份内容；未执行时为空。
-    std::vector<PaletteImpact> m_impacts = {};          ///< 未映射画刷的实际影响，不含仅预期的变化。
+    std::vector<PaletteImpact> m_impacts = {};          ///< 映射外画刷的实际影响、越权或观测限制，不含仅预期的变化。
     std::optional<bool> m_fontChanged = std::nullopt;   ///< 按写前后 QApplication::font() 比较；未写或无法观测时为空。
     std::optional<QString> m_fontReadbackLimit = std::nullopt; ///< 无法观测应用字体时的原因标识。
 };
@@ -128,7 +132,7 @@ struct PaletteApplicationResult final
  * @return 主动提交范围见 wrotePalette()、m_targets 和 m_submitted；预期影响不代表实际差异。
  * 写后按应用调色板比较所有未映射画刷；样式归因须有本次证据。确认越权或隔离失败时
  * ConstraintViolated 优先于 Unconfirmed 和目标完成情况，逐项目标及诊断仍保留。
- * 仅有字体观测限制且未要求字体隔离时给出警告。证据回调抛出异常时报告错误，不能确认完整成功。
+ * 仅有字体或映射外画刷观测限制时，若要求该项隔离则无法确认，否则给出警告。证据回调抛出异常时报告错误，不能确认完整成功。
  * 不判断控件绘制，也不自动恢复。
  */
 [[nodiscard]] X76C_STYLEWIDGETS_EXPORT PaletteApplicationResult

@@ -61,6 +61,11 @@ DiagnosticId brushIsolationViolated()
     return diagnosticId(QStringLiteral("BrushIsolationViolated"));
 }
 
+DiagnosticId brushUnconfirmed()
+{
+    return diagnosticId(QStringLiteral("BrushUnconfirmed"));
+}
+
 DiagnosticId fontUnconfirmed()
 {
     return diagnosticId(QStringLiteral("FontUnconfirmed"));
@@ -209,11 +214,15 @@ bool concrete(const PaletteTarget &target)
            target.m_role != QPalette::NoRole;
 }
 
-DiagnosticArguments location(const PaletteTarget &target)
+DiagnosticArguments location(const PaletteTarget &target, const std::optional<QString> &reason = std::nullopt)
 {
-    const DiagnosticArgumentsCreationResult result =
-        DiagnosticArguments::create({{QStringLiteral("group"), static_cast<qint64>(target.m_group)},
-                                     {QStringLiteral("role"), static_cast<qint64>(target.m_role)}});
+    QVector<DiagnosticArgumentEntry> arguments{{QStringLiteral("group"), static_cast<qint64>(target.m_group)},
+                                               {QStringLiteral("role"), static_cast<qint64>(target.m_role)}};
+    if (reason)
+    {
+        arguments.append(DiagnosticArgumentEntry{QStringLiteral("reason"), *reason});
+    }
+    const DiagnosticArgumentsCreationResult result = DiagnosticArguments::create(arguments);
     return *result.valueOrNull();
 }
 
@@ -237,7 +246,13 @@ DiagnosticArguments location(const PaletteMappingEntry &entry, const std::option
     return *result.valueOrNull();
 }
 
-std::optional<QString> readbackLimit(const PaletteConditions &conditions, const PaletteMappingEntry &entry)
+QString recordedReason(const QString &reason)
+{
+    // 宿主允许返回 fromRawData 视图，结果不能借用回调的存储。
+    return reason.isEmpty() ? QStringLiteral("ReadbackCheckFailed") : QString(reason.constData(), reason.size());
+}
+
+std::optional<QString> readbackLimit(const PaletteConditions &conditions, const PaletteTarget &target)
 {
     if (!conditions.m_readbackLimit)
     {
@@ -245,16 +260,12 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     }
     try
     {
-        const std::optional<QString> reason = conditions.m_readbackLimit({entry.m_group, entry.m_role});
+        const std::optional<QString> reason = conditions.m_readbackLimit(target);
         if (!reason)
         {
             return std::nullopt;
         }
-        if (!reason->isEmpty())
-        {
-            // 宿主允许返回 fromRawData 视图，结果不能借用回调的存储。
-            return QString(reason->constData(), reason->size());
-        }
+        return recordedReason(*reason);
     }
     catch (...)
     {
@@ -269,10 +280,10 @@ QPalette paletteRecord(const QPalette &source)
     QPalette record = source;
     for (int group = QPalette::Active; group < QPalette::NColorGroups; ++group)
     {
-        const auto colorGroup = static_cast<QPalette::ColorGroup>(group);
+        const QPalette::ColorGroup colorGroup = static_cast<QPalette::ColorGroup>(group);
         for (int role = QPalette::WindowText; role < QPalette::NColorRoles; ++role)
         {
-            const auto colorRole = static_cast<QPalette::ColorRole>(role);
+            const QPalette::ColorRole colorRole = static_cast<QPalette::ColorRole>(role);
             const QBrush &brush = source.brush(colorGroup, colorRole);
             if (brush.style() != Qt::TexturePattern)
             {
@@ -351,7 +362,8 @@ void observeImpacts(PaletteApplicationResult &result,
                     const Mapping &targets,
                     const QPalette &input,
                     const QPalette &actual,
-                    const PaletteEvidence &evidence)
+                    const PaletteEvidence &evidence,
+                    const PaletteConditions &conditions)
 {
     for (int group = QPalette::Active; group < QPalette::NColorGroups; ++group)
     {
@@ -367,13 +379,14 @@ void observeImpacts(PaletteApplicationResult &result,
             const QBrush &after = actual.brush(target.m_group, target.m_role);
             const bool unauthorized = contains(evidence.m_adapterWrites, target) ||
                                       !sameBrush(before, result.m_submitted->brush(target.m_group, target.m_role));
-            const bool changed = !sameBrush(before, after);
-            if (unauthorized || changed)
+            const std::optional<QString> limit = readbackLimit(conditions, target);
+            const bool changed = !limit && !sameBrush(before, after);
+            if (unauthorized || changed || limit)
             {
                 const PaletteImpact::Origin origin = changed && contains(evidence.m_styleChanges, target)
                                                          ? PaletteImpact::Origin::Style
                                                          : PaletteImpact::Origin::Unknown;
-                result.m_impacts.push_back({target, before, after, origin, unauthorized});
+                result.m_impacts.push_back({target, before, after, origin, unauthorized, limit});
             }
         }
     }
@@ -401,12 +414,10 @@ void checkImpacts(PaletteApplicationResult &result,
         evidenceFailed = true;
         evidence.m_fontReadbackLimit = QStringLiteral("EvidenceCheckFailed");
     }
-    observeImpacts(result, targets, input, actual, evidence);
+    observeImpacts(result, targets, input, actual, evidence, conditions);
     if (evidence.m_fontReadbackLimit)
     {
-        const QString &reason = *evidence.m_fontReadbackLimit;
-        result.m_fontReadbackLimit =
-            reason.isEmpty() ? QStringLiteral("ReadbackCheckFailed") : QString(reason.constData(), reason.size());
+        result.m_fontReadbackLimit = recordedReason(*evidence.m_fontReadbackLimit);
         const DiagnosticArgumentsCreationResult arguments =
             DiagnosticArguments::create({{QStringLiteral("reason"), *result.m_fontReadbackLimit}});
         result.m_diagnostics.append(diagnostic(
@@ -466,8 +477,19 @@ void checkImpacts(PaletteApplicationResult &result,
         }
         const bool preserveGradient =
             impact.m_before.gradient() && contains(conditions.m_preserveGradients, impact.m_target);
-        if ((preserveGradient || contains(conditions.m_preserveBrushes, impact.m_target)) &&
-            !sameBrush(impact.m_before, impact.m_after))
+        const bool strict = preserveGradient || contains(conditions.m_preserveBrushes, impact.m_target);
+        if (impact.m_readbackLimit)
+        {
+            if (strict && result.m_status != Status::ConstraintViolated)
+            {
+                result.m_status = Status::Unconfirmed;
+            }
+            result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::brushUnconfirmed(),
+                                                   strict ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning,
+                                                   QStringLiteral("Cannot confirm the unmapped brush."),
+                                                   location(impact.m_target, impact.m_readbackLimit)));
+        }
+        else if (strict && (!impact.m_unauthorizedWrite || !sameBrush(impact.m_before, impact.m_after)))
         {
             result.m_status = Status::ConstraintViolated;
             result.m_diagnostics.append(diagnostic(WidgetPaletteDiagnostics::brushIsolationViolated(),
@@ -725,7 +747,7 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     for (PaletteObservation &target : result.m_targets)
     {
         target.m_actual = actual.brush(target.m_mapping.m_group, target.m_mapping.m_role);
-        target.m_readbackLimit = readbackLimit(*latest, target.m_mapping);
+        target.m_readbackLimit = readbackLimit(*latest, {target.m_mapping.m_group, target.m_mapping.m_role});
         if (target.m_readbackLimit)
         {
             unconfirmed = true;
