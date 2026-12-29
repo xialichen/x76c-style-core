@@ -8,6 +8,8 @@
 
 见[环境与构建验收](build.md)和[分阶段行为场景](scenarios.md)。这里验证独立运行时。实际应用调色板、样式采用及迟到业务任务的处理另由 SPEC-06、SPEC-07 联验。
 
+[独立运行时宿主](../../tests/integration/ThemeRuntimeHost/)从 #72 开始另验。四组无 Widgets SDK 各运行源码接入 Debug、Release；每组还从迁移后的动态、静态安装包分别运行 Ninja Multi-Config 的 Debug 和 Release，以及 CMake 3.16.8 的 Release。合计 8 次源码接入、24 次迁移包接入。
+
 | 工单 | Qt 5 核心 | Qt 6 核心 | 四组环境 × 两配置 | 独立公开头文件 |
 | --- | ---: | ---: | --- | ---: |
 | [#66](https://github.com/xialichen/x76c-style-core/issues/66) 从显式就绪快照创建并读取独立主题上下文 | 54 | 53 | 通过 | 16 |
@@ -16,3 +18,4 @@
 | [#69](https://github.com/xialichen/x76c-style-core/issues/69) 跨契约和注册环境提交，区分合法清空与没有快照 | 55 | 54 | 通过 | 18 |
 | [#70](https://github.com/xialichen/x76c-style-core/issues/70) 分清准备失败、内部提交失败和成功无变化 | 56 | 55 | 通过 | 18 |
 | [#71](https://github.com/xialichen/x76c-style-core/issues/71) 从比较开始拒绝同一上下文的重入，允许其他上下文提交 | 56 | 55 | 通过 | 18 |
+| [#72](https://github.com/xialichen/x76c-style-core/issues/72) 在非 GUI 所属线程独立运行主界面与预览上下文 | 56 | 55 | 通过 | 18 |

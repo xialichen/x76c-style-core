@@ -445,6 +445,8 @@ const ThemeSubmissionResult result = context.submit(ThemeState(nextSnapshot, Eff
 
 观察者可连接 `ThemeContext::sig_stateChanged`。仅真实变化在生效后发出一次 `ThemeStateChangePtr`，可直接或排队接收，无初始同步。用 `previousRevision()`、`currentRevision()` 核对版本，`state()`、`changes()` 和 `appearanceChanged()` 分别给出该次完整新状态、Token 变更集和外观变化标志。跨线程接收时只读通知，不回查上下文。见[提交与信号验收](docs/validation/build.md#主题提交与信号验收)。
 
+[ThemeRuntimeHost](tests/integration/ThemeRuntimeHost/) 演示应用如何自行调度：主线程准备蓝、绿两份快照，工作线程独立切换主界面与预览上下文。预览切回蓝色时已到版本 `2`，主界面仍为绿色、版本 `1`。主线程通过排队连接读取预览通知。示例只用 `QCoreApplication`，不需要 Widgets 或主题管理器。见[源码与迁移包运行步骤](docs/validation/build.md#独立主题运行时宿主)。
+
 ## 提交一条诊断的参数
 
 扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。

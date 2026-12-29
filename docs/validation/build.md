@@ -784,3 +784,26 @@ cmake --build "$BUILD_DIR" --config Debug --target X76CThemeSubmissionTest X76CT
 ```
 
 各项实测版本及增量结果见 [SPEC-05 独立施工验证](spec-05-runs.md)。
+
+## 独立主题运行时宿主
+
+[#72](https://github.com/xialichen/x76c-style-core/issues/72) 的 [ThemeRuntimeHost](../../tests/integration/ThemeRuntimeHost/) 是独立 C++17 工程，只链接 `X76C::StyleCore`。使用 `QCoreApplication`，不需要 Widgets、显示服务或主题管理器。它与路径 A 的主题检查工具分开运行。
+
+从仓库根目录执行。`QT_PREFIX` 指向所选 Qt，`STYLE_PREFIX` 指向按[安装包消费](#tokenid-安装包消费)迁移后的匹配安装前缀。使用干净目录，源码接入时不要加载已安装的 StyleCore。Windows 动态库运行时将 Qt 的 `bin` 加入 `PATH`，安装包接入时再加入迁移前缀的 `bin`。多配置生成器构建时加 `--config Release`，CTest 加 `-C Release`。
+
+```sh
+cmake -S tests/integration/ThemeRuntimeHost -B build/runtime-source -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
+cmake --build build/runtime-source --target ThemeRuntimeHost
+(cd build/runtime-source && ctest -V -R '^ThemeRuntime\.SourceHost$')
+
+consumer=$(mktemp -d)
+cp -R tests/integration/ThemeRuntimeHost "$consumer/src"
+cmake -S "$consumer/src" -B "$consumer/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+    -DTHEME_RUNTIME_HOST_USE_PACKAGE=ON -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
+cmake --build "$consumer/build" --target ThemeRuntimeHost
+(cd "$consumer/build" && ctest -V -R '^ThemeRuntime\.InstalledHost$')
+```
+
+-   CTX-04：[准备端](../../tests/integration/ThemeRuntimeHost/main.cpp) 在主线程准备两种强调色，局部注册表退出作用域后只交付快照与 `Light`。[运行端](../../tests/integration/ThemeRuntimeHost/Runtime.cpp) 在工作线程创建、读取、提交并同步接收信号。对照直接比较，确认只有 `color.accent` 修改，自定义类型解析次数不增加。工作线程结束后主线程再交付两份排队通知，仅凭通知核对各次完整状态和差异。
+-   CTX-39：主界面和预览共用蓝色起点 `0`，预览和主界面依次切绿，各自确认 `1`，仅预览切回蓝色确认 `2`。逐次独立核对提交结果、两个上下文的状态、版本及直接通知记录。
