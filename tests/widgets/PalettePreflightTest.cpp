@@ -42,6 +42,7 @@
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #define CHECK(condition)                                                                                               \
@@ -1045,9 +1046,8 @@ void checkUnknownImpact(QApplication &app)
           result.m_impacts.front().m_origin == PaletteImpact::Origin::Unknown);
 }
 
-const Diagnostic &findImpactDiagnostic(const PaletteApplicationResult &result,
-                                       const DiagnosticId &id,
-                                       const QString &code)
+template <typename Operation>
+const Diagnostic &findImpactDiagnostic(const Operation &result, const DiagnosticId &id, const QString &code)
 {
     CHECK(id == DiagnosticId::create(QStringLiteral("x76c.style.widgets.palette"), code).value());
     const auto found = std::find_if(result.m_diagnostics.begin(),
@@ -1055,6 +1055,397 @@ const Diagnostic &findImpactDiagnostic(const PaletteApplicationResult &result,
                                     [&id](const Diagnostic &report) { return report.id() == id; });
     CHECK(found != result.m_diagnostics.end());
     return *found;
+}
+
+void checkRestoreAuthorization(QApplication &app, const Observer &observer)
+{
+    const QFont font = QApplication::font();
+    const QStyle *style = QApplication::style();
+    const PaletteApplicationResult original = applyHostChange(app, allowed(app));
+    const QPalette after = QApplication::palette();
+    CHECK(after.brush(BODY.m_group, BODY.m_role) == QBrush(Qt::darkGray));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const int changes = observer.m_changes;
+    bool rechecked = false;
+    const PaletteRestorationResult denied = restorePalette(original.m_impacts,
+                                                           {},
+                                                           [&rechecked]()
+                                                           {
+                                                               rechecked = true;
+                                                               return PaletteConditions{};
+                                                           });
+    CHECK(!rechecked && !denied.wrotePalette() && denied.m_status == ApplicationStatus::Rejected);
+    CHECK(denied.m_targets.empty() && denied.m_diagnostics.size() == 1);
+    CHECK(denied.m_diagnostics.front().id() == WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(observer.m_changes == changes && QApplication::palette() == after);
+    CHECK(QApplication::font() == font && QApplication::style() == style);
+}
+
+const PaletteTarget INACTIVE_TEXT{QPalette::Inactive, QPalette::Text};
+
+PaletteConditions restoreConditions(QApplication &app)
+{
+    PaletteConditions conditions;
+    conditions.m_current = true;
+    conditions.m_authorization = PaletteAuthorization{&app, {BODY, INACTIVE_TEXT}};
+    return conditions;
+}
+
+PaletteApplicationResult changeTwoBrushes(QApplication &app)
+{
+    SelectionHost host(app);
+    QLinearGradient gradient(0, 0, 10, 10);
+    gradient.setColorAt(0, Qt::red);
+    gradient.setColorAt(1, Qt::blue);
+    host.prepareBody(QBrush(gradient));
+    host.adjustBodyAfterWrite();
+    host.m_after.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::magenta);
+    const PaletteApplicationResult result = host.apply();
+    CHECK(host.m_seen && result.m_impacts.size() == 2 && result.wrotePalette());
+    CHECK(result.m_impacts.front().m_before.gradient() && result.m_impacts.back().m_after == QBrush(Qt::magenta));
+    return result;
+}
+
+void checkRestoreRecheck(QApplication &app, const Observer &observer)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    const QPalette after = QApplication::palette();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    const int changes = observer.m_changes;
+    PaletteConditions initial = restoreConditions(app);
+    PaletteConditions latest = initial;
+    const auto verify = [&original, &initial, &latest](const DiagnosticId &id)
+    {
+        const PaletteRestorationResult result =
+            restorePalette(original.m_impacts, initial, [&latest]() { return latest; });
+        CHECK(result.m_status == ApplicationStatus::Rejected && !result.wrotePalette() && result.m_targets.empty());
+        CHECK(result.m_diagnostics.size() == 1 && result.m_diagnostics.front().id() == id);
+        CHECK(result.m_diagnostics.front().severity() == DiagnosticSeverity::Error);
+    };
+    latest.m_current = false;
+    verify(WidgetPaletteDiagnostics::requestNotCurrent());
+    latest.m_invalidation = PaletteInvalidation::RequestReplaced;
+    verify(WidgetPaletteDiagnostics::requestReplaced());
+    latest.m_invalidation = PaletteInvalidation::RequestExpired;
+    verify(WidgetPaletteDiagnostics::requestExpired());
+    latest.m_invalidation = PaletteInvalidation::WriteTargetInvalid;
+    verify(WidgetPaletteDiagnostics::writeTargetInvalid());
+    latest = initial;
+    latest.m_scope = PaletteScope::Local;
+    verify(WidgetPaletteDiagnostics::applicationScopeOnly());
+    latest = initial;
+    latest.m_authorization.reset();
+    verify(WidgetPaletteDiagnostics::paletteAuthorizationRequired());
+    latest = initial;
+    latest.m_effects = {{BODY, false}};
+    verify(WidgetPaletteDiagnostics::effectNotAccepted());
+    latest.m_effects.clear();
+    initial.m_preserveBrushes = {{QPalette::Active, QPalette::Button}};
+    initial.m_canPreserveBrushes = initial.m_preserveBrushes;
+    verify(WidgetPaletteDiagnostics::isolationUnavailable());
+    initial = restoreConditions(app);
+    latest.m_preserveGradients = {BODY};
+    verify(WidgetPaletteDiagnostics::isolationUnavailable());
+    const PaletteRestorationResult failed =
+        restorePalette(original.m_impacts,
+                       initial,
+                       []() -> PaletteConditions { throw std::runtime_error("Cannot confirm restoration"); });
+    CHECK(!failed.wrotePalette() && failed.m_diagnostics.size() == 1);
+    CHECK(failed.m_diagnostics.front().id() == WidgetPaletteDiagnostics::requestNotCurrent());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    CHECK(observer.m_changes == changes && QApplication::palette() == after);
+}
+
+void checkRestoreTargets(QApplication &app)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    const QPalette after = QApplication::palette();
+    PaletteConditions initial = restoreConditions(app);
+    PaletteConditions latest = initial;
+    std::vector<PaletteImpact> impacts = original.m_impacts;
+    const auto verify = [&initial, &latest, &impacts, &after](const QString &reason, bool expectRecheck)
+    {
+        bool rechecked = false;
+        const PaletteRestorationResult result = restorePalette(impacts,
+                                                               initial,
+                                                               [&latest, &rechecked]()
+                                                               {
+                                                                   rechecked = true;
+                                                                   return latest;
+                                                               });
+        CHECK(rechecked == expectRecheck && !result.wrotePalette() && result.m_targets.empty());
+        CHECK(result.m_status == ApplicationStatus::Rejected && QApplication::palette() == after);
+        const Diagnostic &report = findImpactDiagnostic(
+            result, WidgetPaletteDiagnostics::restorationUnavailable(), QStringLiteral("RestorationUnavailable"));
+        CHECK(argument<qint64>(report, QStringLiteral("group")) == INACTIVE_TEXT.m_group);
+        CHECK(argument<qint64>(report, QStringLiteral("role")) == INACTIVE_TEXT.m_role);
+        CHECK(argument<QString>(report, QStringLiteral("reason")) == reason);
+    };
+    latest.m_authorization->m_targets.pop_back();
+    verify(QStringLiteral("TargetNotAuthorized"), true);
+    latest = initial;
+    impacts.back().m_after = QBrush(Qt::cyan);
+    verify(QStringLiteral("BrushChanged"), false);
+    impacts = original.m_impacts;
+    impacts.back().m_readbackLimit = QStringLiteral("Pending");
+    verify(QStringLiteral("ImpactUnconfirmed"), false);
+    impacts = original.m_impacts;
+    impacts.push_back(original.m_impacts.back());
+    verify(QStringLiteral("DuplicateTarget"), false);
+    QPalette chosen = after;
+    chosen.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::cyan);
+    const PaletteRestorationResult stale = restorePalette(original.m_impacts,
+                                                          initial,
+                                                          [&chosen, &latest]()
+                                                          {
+                                                              QApplication::setPalette(chosen);
+                                                              return latest;
+                                                          });
+    CHECK(!stale.wrotePalette() && QApplication::palette() == chosen);
+    CHECK(argument<QString>(stale.m_diagnostics.front(), QStringLiteral("reason")) == QStringLiteral("BrushChanged"));
+}
+
+void checkRestoredBrushes(QApplication &app)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    const PaletteConditions conditions = restoreConditions(app);
+    QPalette latest = QApplication::palette();
+    latest.setColor(QPalette::Active, QPalette::Button, Qt::yellow);
+    QPalette expected = latest;
+    for (const PaletteImpact &impact : original.m_impacts)
+    {
+        expected.setBrush(impact.m_target.m_group, impact.m_target.m_role, impact.m_before);
+    }
+    const PaletteRestorationResult restored = restorePalette(original.m_impacts,
+                                                             conditions,
+                                                             [&latest, &conditions]()
+                                                             {
+                                                                 QApplication::setPalette(latest);
+                                                                 return conditions;
+                                                             });
+    CHECK(restored.m_status == ApplicationStatus::Applied && restored.wrotePalette());
+    CHECK(matchesSubmission(restored.m_submitted, expected) && QApplication::palette() == expected);
+    CHECK(restored.m_impacts.empty() && restored.m_fontChanged == false && restored.m_targets.size() == 2);
+    for (std::size_t index = 0; index < original.m_impacts.size(); ++index)
+    {
+        const PaletteRestoration &item = restored.m_targets[index];
+        const PaletteImpact &impact = original.m_impacts[index];
+        CHECK(item.m_target.m_group == impact.m_target.m_group && item.m_target.m_role == impact.m_target.m_role);
+        CHECK(!item.m_readbackLimit && item.m_expected == impact.m_before && item.m_actual == impact.m_before);
+        CHECK(item.m_outcome == PaletteRestoration::Outcome::Restored);
+    }
+    CHECK(original.wrotePalette() && original.m_impacts.front().m_after == QBrush(Qt::darkGray));
+    CHECK(original.m_submitted->brush(BODY.m_group, BODY.m_role).gradient());
+}
+
+// 只在两项恢复都已到达应用后，业务侧才重新选色。
+struct RestoreHost final : QObject
+{
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (!m_seen && event->type() == QEvent::ApplicationPaletteChange && QApplication::palette() == m_expected)
+        {
+            m_seen = true;
+            QApplication::setPalette(m_after);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+    QPalette m_expected;
+    QPalette m_after;
+    bool m_seen = false;
+};
+
+void checkPartialRestore(QApplication &app, bool replaceBoth)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    RestoreHost host;
+    host.m_expected = *original.m_submitted;
+    host.m_after = host.m_expected;
+    host.m_after.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::cyan);
+    if (replaceBoth)
+    {
+        host.m_after.setColor(BODY.m_group, BODY.m_role, Qt::green);
+    }
+    app.installEventFilter(&host);
+    const PaletteConditions conditions = restoreConditions(app);
+    const PaletteRestorationResult result =
+        restorePalette(original.m_impacts, conditions, [&conditions]() { return conditions; });
+    CHECK(host.m_seen && matchesSubmission(result.m_submitted, host.m_expected));
+    CHECK(result.m_targets.size() == 2 && QApplication::palette() == host.m_after);
+    CHECK(result.m_status == (replaceBoth ? ApplicationStatus::NotSatisfied : ApplicationStatus::PartiallyApplied));
+    using Outcome = PaletteRestoration::Outcome;
+    CHECK(result.m_targets.front().m_outcome == (replaceBoth ? Outcome::NotRestored : Outcome::Restored));
+    CHECK(result.m_targets.back().m_outcome == Outcome::NotRestored &&
+          result.m_targets.back().m_actual == QBrush(Qt::cyan));
+    const Diagnostic &report =
+        findImpactDiagnostic(result, WidgetPaletteDiagnostics::brushNotRestored(), QStringLiteral("BrushNotRestored"));
+    const PaletteTarget firstFailure = replaceBoth ? BODY : INACTIVE_TEXT;
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == firstFailure.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == firstFailure.m_role);
+    CHECK(original.m_impacts.back().m_after == QBrush(Qt::magenta));
+}
+
+void checkRestoreLimit(QApplication &app, bool throws)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    PaletteConditions conditions = restoreConditions(app);
+    QChar buffer[] = {QChar('A')};
+    conditions.m_readbackLimit = [&buffer, throws](PaletteTarget target) -> std::optional<QString>
+    {
+        if (target.m_group == BODY.m_group && target.m_role == BODY.m_role)
+        {
+            if (throws)
+            {
+                throw std::runtime_error("Readback failed");
+            }
+            return QString::fromRawData(buffer, 1);
+        }
+        buffer[0] = QChar('B');
+        return std::nullopt;
+    };
+    const PaletteRestorationResult result =
+        restorePalette(original.m_impacts, conditions, [&conditions]() { return conditions; });
+    CHECK(result.wrotePalette() && result.m_status == ApplicationStatus::Unconfirmed);
+    CHECK(result.m_targets.size() == 2 &&
+          result.m_targets.front().m_outcome == PaletteRestoration::Outcome::Unconfirmed);
+    CHECK(result.m_targets.back().m_outcome == PaletteRestoration::Outcome::Restored);
+    const QString reason = throws ? QStringLiteral("ReadbackCheckFailed") : QStringLiteral("A");
+    CHECK(result.m_targets.front().m_readbackLimit == reason && buffer[0] == QChar('B'));
+    const Diagnostic &report =
+        findImpactDiagnostic(result, WidgetPaletteDiagnostics::brushUnconfirmed(), QStringLiteral("BrushUnconfirmed"));
+    CHECK(report.severity() == DiagnosticSeverity::Error &&
+          argument<QString>(report, QStringLiteral("reason")) == reason);
+    CHECK(argument<qint64>(report, QStringLiteral("group")) == BODY.m_group);
+    CHECK(argument<qint64>(report, QStringLiteral("role")) == BODY.m_role);
+}
+
+void checkRestoreTexture(QApplication &app, bool changeCurrent)
+{
+    QRgb pixel = qRgb(0, 0, 255);
+    QRgb current = qRgb(255, 0, 0);
+    QBrush original(QImage(reinterpret_cast<uchar *>(&pixel), 1, 1, QImage::Format_RGB32));
+    original.setTransform(QTransform::fromScale(2, 3));
+    const QBrush replacement(QImage(reinterpret_cast<uchar *>(&current), 1, 1, QImage::Format_RGB32));
+    QPalette input = lightPalette();
+    input.setBrush(BODY.m_group, BODY.m_role, replacement);
+    QApplication::setPalette(input);
+    std::vector<PaletteImpact> impacts{{BODY, original, replacement}};
+    const PaletteConditions conditions = restoreConditions(app);
+    const PaletteRestorationResult result = restorePalette(impacts,
+                                                           conditions,
+                                                           [&pixel, &current, changeCurrent, &conditions, &impacts]()
+                                                           {
+                                                               impacts.clear();
+                                                               pixel = qRgb(0, 255, 0);
+                                                               if (changeCurrent)
+                                                               {
+                                                                   current = pixel;
+                                                               }
+                                                               return conditions;
+                                                           });
+    const QBrush actual = QApplication::palette().brush(BODY.m_group, BODY.m_role);
+    if (changeCurrent)
+    {
+        CHECK(!result.wrotePalette() && result.m_status == ApplicationStatus::Rejected);
+        CHECK(actual.textureImage().pixel(0, 0) == qRgb(0, 255, 0));
+    }
+    else
+    {
+        CHECK(result.wrotePalette() && result.m_status == ApplicationStatus::Applied && result.m_targets.size() == 1);
+        CHECK(actual.transform() == original.transform() && actual.textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+        pixel = qRgb(255, 255, 0);
+        CHECK(result.m_submitted->brush(BODY.m_group, BODY.m_role).textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+        CHECK(result.m_targets.front().m_expected.textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+        CHECK(result.m_targets.front().m_actual.textureImage().pixel(0, 0) == qRgb(0, 0, 255));
+    }
+    QApplication::setPalette(lightPalette());
+}
+
+void checkRestoreIsolation(QApplication &app)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    RestoreHost host;
+    host.m_expected = QApplication::palette();
+    host.m_expected.setBrush(BODY.m_group, BODY.m_role, original.m_impacts.front().m_before);
+    host.m_after = host.m_expected;
+    host.m_after.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::green);
+    app.installEventFilter(&host);
+    PaletteConditions conditions = restoreConditions(app);
+    conditions.m_preserveBrushes = {INACTIVE_TEXT};
+    conditions.m_canPreserveBrushes = {INACTIVE_TEXT};
+    conditions.m_effects = {{{QPalette::Active, QPalette::Button}, true}};
+    const PaletteRestorationResult result =
+        restorePalette({original.m_impacts.front()}, conditions, [&conditions]() { return conditions; });
+    CHECK(host.m_seen && matchesSubmission(result.m_submitted, host.m_expected));
+    CHECK(result.m_targets.size() == 1 && result.m_targets.front().m_outcome == PaletteRestoration::Outcome::Restored);
+    CHECK(result.m_status == ApplicationStatus::ConstraintViolated && result.m_impacts.size() == 1);
+    CHECK(result.m_impacts.front().m_before == QBrush(Qt::magenta) &&
+          result.m_impacts.front().m_after == QBrush(Qt::green));
+    findImpactDiagnostic(result, WidgetPaletteDiagnostics::expectedEffect(), QStringLiteral("ExpectedEffect"));
+    findImpactDiagnostic(
+        result, WidgetPaletteDiagnostics::brushIsolationViolated(), QStringLiteral("BrushIsolationViolated"));
+}
+
+void checkRestoreRequestSnapshot(QApplication &app)
+{
+    const PaletteApplicationResult original = changeTwoBrushes(app);
+    std::vector<PaletteImpact> selected = original.m_impacts;
+    PaletteImpact &alias = selected.front();
+    const PaletteConditions conditions = restoreConditions(app);
+    const PaletteRestorationResult result = restorePalette(std::move(selected),
+                                                           conditions,
+                                                           [&alias, &conditions]()
+                                                           {
+                                                               alias.m_before = QBrush(Qt::yellow);
+                                                               return conditions;
+                                                           });
+    CHECK(result.wrotePalette() && result.m_targets.size() == 2);
+    CHECK(result.m_targets.front().m_actual == original.m_impacts.front().m_before);
+    CHECK(matchesSubmission(result.m_submitted, *original.m_submitted));
+}
+
+void checkRestoreNoWrite(QApplication &app)
+{
+    const PaletteConditions conditions = restoreConditions(app);
+    const auto confirm = [&conditions]() { return conditions; };
+    const PaletteRestorationResult empty = restorePalette({}, conditions, confirm);
+    CHECK(!empty.wrotePalette() && empty.m_status == ApplicationStatus::NoTargets);
+    const QBrush brush = QApplication::palette().brush(BODY.m_group, BODY.m_role);
+    const PaletteImpact audited{BODY, brush, brush, PaletteImpact::Origin::Unknown, true};
+    const PaletteRestorationResult unchanged = restorePalette({audited}, conditions, confirm);
+    CHECK(!unchanged.wrotePalette() && unchanged.m_status == ApplicationStatus::AlreadySatisfied);
+    CHECK(unchanged.m_targets.empty());
+}
+
+void checkRestoreText(QApplication &app)
+{
+    QPalette input = lightPalette();
+    input.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::red);
+    input.setColor(INACTIVE_TEXT.m_group, QPalette::PlaceholderText, Qt::green);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    QPalette mask;
+    mask.resolve(0);
+    mask.setColor(INACTIVE_TEXT.m_group, INACTIVE_TEXT.m_role, Qt::red);
+    QPalette placeholderMask;
+    placeholderMask.resolve(0);
+    placeholderMask.setColor(INACTIVE_TEXT.m_group, QPalette::PlaceholderText, Qt::green);
+    input.resolve(mask.resolve() & ~placeholderMask.resolve());
+#endif
+    QApplication::setPalette(input);
+    const bool explicitPlaceholder =
+        QApplication::palette().isBrushSet(INACTIVE_TEXT.m_group, QPalette::PlaceholderText);
+    const QBrush placeholder = QApplication::palette().brush(INACTIVE_TEXT.m_group, QPalette::PlaceholderText);
+    const PaletteImpact impact{INACTIVE_TEXT, QBrush(Qt::blue), QBrush(Qt::red)};
+    const PaletteConditions conditions = restoreConditions(app);
+    const PaletteRestorationResult result =
+        restorePalette({impact}, conditions, [&conditions]() { return conditions; });
+    CHECK(result.wrotePalette() && result.m_targets.size() == 1);
+    CHECK(result.m_submitted->isBrushSet(INACTIVE_TEXT.m_group, QPalette::PlaceholderText) == explicitPlaceholder);
+    CHECK(result.m_submitted->brush(INACTIVE_TEXT.m_group, QPalette::PlaceholderText) == placeholder);
+    CHECK(QApplication::palette().brush(INACTIVE_TEXT.m_group, QPalette::PlaceholderText) == placeholder);
+    CHECK(result.m_impacts.empty() && result.m_status == ApplicationStatus::Applied);
 }
 
 void checkFontLimit(QApplication &app, bool strict)
@@ -1628,6 +2019,9 @@ int main(int argc, char **argv)
     checkDenied(applyPalette(selectionSnapshot(), SELECTION, {}, unexpected),
                 WidgetPaletteDiagnostics::applicationRequired());
     CHECK(!rechecked);
+    const PaletteRestorationResult absent = restorePalette({}, {}, unexpected);
+    CHECK(!rechecked && !absent.wrotePalette() && absent.m_diagnostics.size() == 1);
+    CHECK(absent.m_diagnostics.front().id() == WidgetPaletteDiagnostics::applicationRequired());
     rejected(preflightPalette(selectionSnapshot(), SELECTION, {}), WidgetPaletteDiagnostics::applicationRequired());
     QApplication app(argc, argv);
     Observer observer;
@@ -1650,6 +2044,12 @@ int main(int argc, char **argv)
                     .get(),
                 WidgetPaletteDiagnostics::guiThreadRequired());
     CHECK(!rechecked);
+    const PaletteRestorationResult worker =
+        std::async(std::launch::async,
+                   [&conditions, &unexpected]() { return restorePalette({}, conditions, unexpected); })
+            .get();
+    CHECK(!rechecked && !worker.wrotePalette() && worker.m_diagnostics.size() == 1);
+    CHECK(worker.m_diagnostics.front().id() == WidgetPaletteDiagnostics::guiThreadRequired());
     checkRecheck(app);
     checkInvalidation(app);
     checkSelection(app);
@@ -1687,6 +2087,20 @@ int main(int argc, char **argv)
     checkStyleImpact(app, true);
     checkStyleImpact(app, false);
     checkUnknownImpact(app);
+    checkRestoreAuthorization(app, observer);
+    checkRestoreRecheck(app, observer);
+    checkRestoreTargets(app);
+    checkRestoredBrushes(app);
+    checkPartialRestore(app, false);
+    checkPartialRestore(app, true);
+    checkRestoreLimit(app, false);
+    checkRestoreLimit(app, true);
+    checkRestoreTexture(app, false);
+    checkRestoreTexture(app, true);
+    checkRestoreText(app);
+    checkRestoreNoWrite(app);
+    checkRestoreRequestSnapshot(app);
+    checkRestoreIsolation(app);
     checkFontLimit(app, false);
     checkFontLimit(app, true);
     checkEvidenceFailure(app);

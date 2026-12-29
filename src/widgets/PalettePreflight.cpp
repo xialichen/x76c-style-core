@@ -41,6 +41,16 @@ DiagnosticId diagnosticId(const QString &code)
 
 namespace WidgetPaletteDiagnostics
 {
+DiagnosticId brushNotRestored()
+{
+    return diagnosticId(QStringLiteral("BrushNotRestored"));
+}
+
+DiagnosticId restorationUnavailable()
+{
+    return diagnosticId(QStringLiteral("RestorationUnavailable"));
+}
+
 DiagnosticId unauthorizedBrushWrite()
 {
     return diagnosticId(QStringLiteral("UnauthorizedBrushWrite"));
@@ -185,6 +195,7 @@ DiagnosticId expectedFontEffect()
 namespace
 {
 using Mapping = std::vector<PaletteMappingEntry>;
+using Targets = std::vector<PaletteTarget>;
 
 Diagnostic diagnostic(const DiagnosticId &id,
                       DiagnosticSeverity severity,
@@ -194,9 +205,14 @@ Diagnostic diagnostic(const DiagnosticId &id,
     return Diagnostic::create(id, severity, message, arguments).value();
 }
 
+Diagnostic errorDiagnostic(const DiagnosticId &id, const QString &message, const DiagnosticArguments &arguments = {})
+{
+    return diagnostic(id, DiagnosticSeverity::Error, message, arguments);
+}
+
 Result<Mapping> reject(const DiagnosticId &id, const QString &message, const DiagnosticArguments &arguments = {})
 {
-    return Result<Mapping>::failure(diagnostic(id, DiagnosticSeverity::Error, message, arguments));
+    return Result<Mapping>::failure(errorDiagnostic(id, message, arguments));
 }
 
 template <typename Target, typename Entry> bool contains(const std::vector<Target> &targets, const Entry &entry)
@@ -226,11 +242,11 @@ DiagnosticArguments location(const PaletteTarget &target, const std::optional<QS
     return *result.valueOrNull();
 }
 
-Result<Mapping> invalidConstraint(const PaletteTarget &target)
+Diagnostic invalidConstraint(const PaletteTarget &target)
 {
-    return reject(WidgetPaletteDiagnostics::invalidConstraintTarget(),
-                  QStringLiteral("A palette constraint requires a concrete group and role."),
-                  location(target));
+    return errorDiagnostic(WidgetPaletteDiagnostics::invalidConstraintTarget(),
+                           QStringLiteral("A palette constraint requires a concrete group and role."),
+                           location(target));
 }
 
 DiagnosticArguments location(const PaletteMappingEntry &entry, const std::optional<QString> &reason = std::nullopt)
@@ -274,7 +290,38 @@ std::optional<QString> readbackLimit(const PaletteConditions &conditions, const 
     return QStringLiteral("ReadbackCheckFailed");
 }
 
-// QImage 纹理可能借用宿主的可写内存。只冻结报告，不用重建的画刷覆盖应用中的资源。
+// QImage 纹理可能借用宿主的可写内存，复核前须固定原画刷和适用条件。
+QBrush brushRecord(const QBrush &brush)
+{
+    QBrush copy = brush;
+    if (brush.style() == Qt::TexturePattern)
+    {
+        copy.setTextureImage(brush.textureImage().copy());
+    }
+    return copy;
+}
+
+void setBrush(QPalette &palette, const PaletteTarget &target, const QBrush &brush)
+{
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // Qt 5 文字角色可能派生占位文字；同时保留其内容和显式设置状态。
+    if (target.m_role == QPalette::Text || target.m_role == QPalette::WindowText ||
+        target.m_role == QPalette::ButtonText)
+    {
+        const QBrush placeholder = palette.brush(target.m_group, QPalette::PlaceholderText);
+        const uint original = palette.resolve();
+        palette.setBrush(target.m_group, QPalette::PlaceholderText, placeholder);
+        const uint temporary = palette.resolve() & ~original;
+        palette.setBrush(target.m_group, target.m_role, brush);
+        palette.setBrush(target.m_group, QPalette::PlaceholderText, placeholder);
+        palette.resolve(palette.resolve() & ~temporary);
+        return;
+    }
+#endif
+    palette.setBrush(target.m_group, target.m_role, brush);
+}
+
+// 只冻结报告，不用重建的画刷覆盖应用中的未选资源。
 QPalette paletteRecord(const QPalette &source)
 {
     QPalette record = source;
@@ -289,17 +336,7 @@ QPalette paletteRecord(const QPalette &source)
             {
                 continue;
             }
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-            // 防止 Qt 5 在复制文字纹理时隐式派生占位文字画刷。
-            if (colorRole == QPalette::Text || colorRole == QPalette::WindowText || colorRole == QPalette::ButtonText)
-            {
-                record.setBrush(
-                    colorGroup, QPalette::PlaceholderText, source.brush(colorGroup, QPalette::PlaceholderText));
-            }
-#endif
-            QBrush copy = brush;
-            copy.setTextureImage(brush.textureImage().copy());
-            record.setBrush(colorGroup, colorRole, copy);
+            setBrush(record, {colorGroup, colorRole}, brushRecord(brush));
         }
     }
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -358,8 +395,9 @@ bool sameBrush(const QBrush &left, const QBrush &right)
     return !leftPixels.isNull() && leftPixels == rightPixels;
 }
 
-void observeImpacts(PaletteApplicationResult &result,
-                    const Mapping &targets,
+template <typename Operation, typename Entry>
+void observeImpacts(Operation &result,
+                    const std::vector<Entry> &targets,
                     const QPalette &input,
                     const QPalette &actual,
                     const PaletteEvidence &evidence,
@@ -392,9 +430,10 @@ void observeImpacts(PaletteApplicationResult &result,
     }
 }
 
-void checkImpacts(PaletteApplicationResult &result,
+template <typename Operation, typename Entry>
+void checkImpacts(Operation &result,
                   const PaletteConditions &conditions,
-                  const Mapping &targets,
+                  const std::vector<Entry> &targets,
                   const QPalette &input,
                   const QPalette &actual,
                   bool fontChanged)
@@ -500,74 +539,284 @@ void checkImpacts(PaletteApplicationResult &result,
         }
     }
 }
-} // namespace
 
-Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
-                                 const Mapping &mapping,
-                                 const PaletteConditions &conditions)
+std::optional<Diagnostic> checkConditions(const PaletteConditions &conditions)
 {
     const QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance());
     if (!app)
     {
-        return reject(WidgetPaletteDiagnostics::applicationRequired(),
-                      QStringLiteral("A QApplication instance is required."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::applicationRequired(),
+                               QStringLiteral("A QApplication instance is required."));
     }
     if (app->thread() != QThread::currentThread())
     {
-        return reject(WidgetPaletteDiagnostics::guiThreadRequired(),
-                      QStringLiteral("Check the palette on the GUI thread."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::guiThreadRequired(),
+                               QStringLiteral("Check the palette on the GUI thread."));
     }
     if (conditions.m_invalidation)
     {
         switch (*conditions.m_invalidation)
         {
             case PaletteInvalidation::WriteTargetInvalid:
-                return reject(WidgetPaletteDiagnostics::writeTargetInvalid(),
-                              QStringLiteral("The palette write target is invalid."));
+                return errorDiagnostic(WidgetPaletteDiagnostics::writeTargetInvalid(),
+                                       QStringLiteral("The palette write target is invalid."));
             case PaletteInvalidation::RequestReplaced:
-                return reject(WidgetPaletteDiagnostics::requestReplaced(),
-                              QStringLiteral("The host selected another palette request."));
+                return errorDiagnostic(WidgetPaletteDiagnostics::requestReplaced(),
+                                       QStringLiteral("The host selected another palette request."));
             case PaletteInvalidation::RequestExpired:
-                return reject(WidgetPaletteDiagnostics::requestExpired(),
-                              QStringLiteral("The palette request expired."));
+                return errorDiagnostic(WidgetPaletteDiagnostics::requestExpired(),
+                                       QStringLiteral("The palette request expired."));
             case PaletteInvalidation::AuthorizationRevoked:
-                return reject(WidgetPaletteDiagnostics::authorizationRevoked(),
-                              QStringLiteral("Palette authorization was revoked."));
+                return errorDiagnostic(WidgetPaletteDiagnostics::authorizationRevoked(),
+                                       QStringLiteral("Palette authorization was revoked."));
         }
-        return reject(WidgetPaletteDiagnostics::requestNotCurrent(), QStringLiteral("Unknown invalidation reason."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::requestNotCurrent(),
+                               QStringLiteral("Unknown invalidation reason."));
     }
     if (!conditions.m_authorization)
     {
-        return reject(WidgetPaletteDiagnostics::paletteAuthorizationRequired(),
-                      QStringLiteral("Explicit palette authorization is required."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::paletteAuthorizationRequired(),
+                               QStringLiteral("Explicit palette authorization is required."));
     }
     if (conditions.m_authorization->m_application != app)
     {
-        return reject(WidgetPaletteDiagnostics::applicationNotAuthorized(),
-                      QStringLiteral("Authorization must cover the current application."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::applicationNotAuthorized(),
+                               QStringLiteral("Authorization must cover the current application."));
     }
     if (!conditions.m_current)
     {
-        return reject(WidgetPaletteDiagnostics::requestNotCurrent(),
-                      QStringLiteral("The request must still be current."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::requestNotCurrent(),
+                               QStringLiteral("The request must still be current."));
     }
     if (conditions.m_scope != PaletteScope::Application)
     {
-        return reject(WidgetPaletteDiagnostics::applicationScopeOnly(),
-                      QStringLiteral("Only application-wide palette changes are supported."));
+        return errorDiagnostic(WidgetPaletteDiagnostics::applicationScopeOnly(),
+                               QStringLiteral("Only application-wide palette changes are supported."));
     }
     if (conditions.m_requireIsolation || (conditions.m_preserveFont && !conditions.m_canPreserveFont))
     {
-        return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
-                      QStringLiteral("Application palette changes can affect other widgets and style defaults."));
+        return errorDiagnostic(
+            WidgetPaletteDiagnostics::isolationUnavailable(),
+            QStringLiteral("Application palette changes can affect other widgets and style defaults."));
     }
     if (conditions.m_requiredAdditionalWrite)
     {
         const DiagnosticArgumentsCreationResult arguments =
             DiagnosticArguments::create({{QStringLiteral("requiredWrite"), *conditions.m_requiredAdditionalWrite}});
-        return reject(WidgetPaletteDiagnostics::additionalWriteRequired(),
-                      QStringLiteral("An extra write outside the mapping requires separate authorization."),
-                      *arguments.valueOrNull());
+        return errorDiagnostic(WidgetPaletteDiagnostics::additionalWriteRequired(),
+                               QStringLiteral("An extra write outside the mapping requires separate authorization."),
+                               *arguments.valueOrNull());
+    }
+    return std::nullopt;
+}
+
+Diagnostic unconfirmedRequest()
+{
+    return errorDiagnostic(WidgetPaletteDiagnostics::requestNotCurrent(),
+                           QStringLiteral("Cannot confirm the current palette request."));
+}
+
+std::optional<PaletteConditions> confirmConditions(const PaletteConditions &conditions,
+                                                   const std::function<PaletteConditions()> &recheck)
+{
+    const bool preserveFont = conditions.m_preserveFont;
+    const std::vector<PaletteTarget> preserveBrushes = conditions.m_preserveBrushes;
+    const std::vector<PaletteTarget> preserveGradients = conditions.m_preserveGradients;
+    std::optional<PaletteConditions> latest;
+    try
+    {
+        if (recheck)
+        {
+            latest = recheck();
+        }
+    }
+    catch (...)
+    {
+        // 宿主未能确认本次条件，不能退回到预检时的授权。
+        latest.reset();
+    }
+    if (!latest)
+    {
+        return std::nullopt;
+    }
+    latest->m_preserveFont = preserveFont || latest->m_preserveFont;
+    latest->m_preserveBrushes.insert(latest->m_preserveBrushes.end(), preserveBrushes.begin(), preserveBrushes.end());
+    latest->m_preserveGradients.insert(
+        latest->m_preserveGradients.end(), preserveGradients.begin(), preserveGradients.end());
+    return latest;
+}
+
+template <typename Entry>
+std::optional<Diagnostic> checkEffects(const PaletteConditions &conditions,
+                                       const std::vector<Entry> &targets,
+                                       QVector<Diagnostic> &impacts)
+{
+    for (const PaletteTarget &target : conditions.m_preserveBrushes)
+    {
+        if (!concrete(target))
+        {
+            return invalidConstraint(target);
+        }
+        if (!contains(conditions.m_canPreserveBrushes, target) || contains(targets, target))
+        {
+            return errorDiagnostic(WidgetPaletteDiagnostics::isolationUnavailable(),
+                                   QStringLiteral("Cannot guarantee brush isolation."),
+                                   location(target));
+        }
+    }
+    if (!targets.empty())
+    {
+        impacts.append(
+            diagnostic(WidgetPaletteDiagnostics::applicationPalettePropagation(),
+                       DiagnosticSeverity::Info,
+                       QStringLiteral("Setting the application palette may reset class palettes and notify widgets.")));
+        if (conditions.m_fontEffect != PaletteFontEffect::NotExpected)
+        {
+            if (conditions.m_fontEffect != PaletteFontEffect::Accepted)
+            {
+                return errorDiagnostic(WidgetPaletteDiagnostics::fontEffectNotAccepted(),
+                                       QStringLiteral("An unavoidable font change requires acceptance."));
+            }
+            if (conditions.m_preserveFont)
+            {
+                return errorDiagnostic(WidgetPaletteDiagnostics::isolationUnavailable(),
+                                       QStringLiteral("An unavoidable font change conflicts with font isolation."));
+            }
+            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedFontEffect(),
+                                      DiagnosticSeverity::Info,
+                                      QStringLiteral("A font change is expected.")));
+        }
+        for (const PaletteEffect &effect : conditions.m_effects)
+        {
+            if (!concrete(effect.m_target))
+            {
+                return invalidConstraint(effect.m_target);
+            }
+            const DiagnosticArguments arguments = location(effect.m_target);
+            if (!effect.m_accepted)
+            {
+                return errorDiagnostic(WidgetPaletteDiagnostics::effectNotAccepted(),
+                                       QStringLiteral("An unavoidable palette effect requires acceptance."),
+                                       arguments);
+            }
+            if (contains(conditions.m_preserveBrushes, effect.m_target) ||
+                (contains(conditions.m_preserveGradients, effect.m_target) &&
+                 QApplication::palette().brush(effect.m_target.m_group, effect.m_target.m_role).gradient()))
+            {
+                return errorDiagnostic(WidgetPaletteDiagnostics::isolationUnavailable(),
+                                       QStringLiteral("An unavoidable effect conflicts with brush isolation."),
+                                       arguments);
+            }
+            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedEffect(),
+                                      DiagnosticSeverity::Info,
+                                      QStringLiteral("A palette side effect is expected."),
+                                      arguments));
+        }
+    }
+    return std::nullopt;
+}
+
+Result<Targets> checkRestoration(const std::vector<PaletteImpact> &impacts, const PaletteConditions &conditions)
+{
+    if (const std::optional<Diagnostic> reason = checkConditions(conditions))
+    {
+        return Result<Targets>::failure(*reason);
+    }
+    for (const PaletteTarget &target : conditions.m_preserveGradients)
+    {
+        if (!concrete(target))
+        {
+            return Result<Targets>::failure(invalidConstraint(target));
+        }
+    }
+    const QPalette current = QApplication::palette();
+    Targets targets;
+    for (const PaletteImpact &impact : impacts)
+    {
+        const PaletteTarget target = impact.m_target;
+        if (!concrete(target))
+        {
+            return Result<Targets>::failure(invalidConstraint(target));
+        }
+        QString reason;
+        if (!contains(conditions.m_authorization->m_targets, target))
+        {
+            reason = QStringLiteral("TargetNotAuthorized");
+        }
+        else if (impact.m_readbackLimit)
+        {
+            reason = QStringLiteral("ImpactUnconfirmed");
+        }
+        else if (contains(targets, target))
+        {
+            reason = QStringLiteral("DuplicateTarget");
+        }
+        else if (!sameBrush(current.brush(target.m_group, target.m_role), impact.m_after))
+        {
+            reason = QStringLiteral("BrushChanged");
+        }
+        if (!reason.isEmpty())
+        {
+            return Result<Targets>::failure(errorDiagnostic(WidgetPaletteDiagnostics::restorationUnavailable(),
+                                                            QStringLiteral("Cannot restore this palette brush."),
+                                                            location(target, reason)));
+        }
+        if (contains(conditions.m_preserveGradients, target))
+        {
+            return Result<Targets>::failure(
+                errorDiagnostic(WidgetPaletteDiagnostics::isolationUnavailable(),
+                                QStringLiteral("Restoration conflicts with gradient preservation."),
+                                location(target)));
+        }
+        targets.push_back(target);
+    }
+    QVector<Diagnostic> reports;
+    if (const std::optional<Diagnostic> reason = checkEffects(conditions, targets, reports))
+    {
+        return Result<Targets>::failure(*reason);
+    }
+    return Result<Targets>::success(targets, reports);
+}
+
+PaletteApplicationResult::Status completion(bool satisfied, bool unmet, bool unconfirmed)
+{
+    using Status = PaletteApplicationResult::Status;
+    if (unconfirmed)
+    {
+        return Status::Unconfirmed;
+    }
+    if (satisfied && unmet)
+    {
+        return Status::PartiallyApplied;
+    }
+    return satisfied ? Status::Applied : Status::NotSatisfied;
+}
+
+struct PaletteWrite final
+{
+    QPalette m_before;
+    QPalette m_actual;
+    bool m_fontChanged;
+};
+
+PaletteWrite submitPalette(const QPalette &input, const QPalette &candidate, std::optional<QPalette> &submitted)
+{
+    const QPalette before = paletteRecord(input);
+    submitted = paletteRecord(candidate);
+    const QFont font = QApplication::font();
+    QApplication::setPalette(candidate);
+    const QPalette actual = paletteRecord(QApplication::palette());
+    return {before, actual, font != QApplication::font()};
+}
+} // namespace
+
+Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
+                                 const Mapping &mapping,
+                                 const PaletteConditions &conditions)
+{
+    if (const std::optional<Diagnostic> reason = checkConditions(conditions))
+    {
+        return Result<Mapping>::failure(*reason);
     }
     const Result<QPalette> candidate = generatePalette(snapshot, mapping, QApplication::palette());
     if (const Diagnostic *reason = candidate.failureReason())
@@ -578,7 +827,7 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
     {
         if (!concrete(target))
         {
-            return invalidConstraint(target);
+            return Result<Mapping>::failure(invalidConstraint(target));
         }
     }
     // 核心已拒绝异源冲突，以下仅按目标去重，不按颜色推断授权范围。
@@ -603,68 +852,10 @@ Result<Mapping> preflightPalette(const ThemeSnapshot &snapshot,
             targets.push_back(entry);
         }
     }
-    for (const PaletteTarget &target : conditions.m_preserveBrushes)
-    {
-        if (!concrete(target))
-        {
-            return invalidConstraint(target);
-        }
-        if (!contains(conditions.m_canPreserveBrushes, target) || contains(targets, target))
-        {
-            return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
-                          QStringLiteral("Cannot guarantee brush isolation."),
-                          location(target));
-        }
-    }
     QVector<Diagnostic> impacts;
-    if (!targets.empty())
+    if (const std::optional<Diagnostic> reason = checkEffects(conditions, targets, impacts))
     {
-        impacts.append(
-            diagnostic(WidgetPaletteDiagnostics::applicationPalettePropagation(),
-                       DiagnosticSeverity::Info,
-                       QStringLiteral("Setting the application palette may reset class palettes and notify widgets.")));
-        if (conditions.m_fontEffect != PaletteFontEffect::NotExpected)
-        {
-            if (conditions.m_fontEffect != PaletteFontEffect::Accepted)
-            {
-                return reject(WidgetPaletteDiagnostics::fontEffectNotAccepted(),
-                              QStringLiteral("An unavoidable font change requires acceptance."));
-            }
-            if (conditions.m_preserveFont)
-            {
-                return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
-                              QStringLiteral("An unavoidable font change conflicts with font isolation."));
-            }
-            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedFontEffect(),
-                                      DiagnosticSeverity::Info,
-                                      QStringLiteral("A font change is expected.")));
-        }
-        for (const PaletteEffect &effect : conditions.m_effects)
-        {
-            if (!concrete(effect.m_target))
-            {
-                return invalidConstraint(effect.m_target);
-            }
-            const DiagnosticArguments arguments = location(effect.m_target);
-            if (!effect.m_accepted)
-            {
-                return reject(WidgetPaletteDiagnostics::effectNotAccepted(),
-                              QStringLiteral("An unavoidable palette effect requires acceptance."),
-                              arguments);
-            }
-            if (contains(conditions.m_preserveBrushes, effect.m_target) ||
-                (contains(conditions.m_preserveGradients, effect.m_target) &&
-                 QApplication::palette().brush(effect.m_target.m_group, effect.m_target.m_role).gradient()))
-            {
-                return reject(WidgetPaletteDiagnostics::isolationUnavailable(),
-                              QStringLiteral("An unavoidable effect conflicts with brush isolation."),
-                              arguments);
-            }
-            impacts.append(diagnostic(WidgetPaletteDiagnostics::expectedEffect(),
-                                      DiagnosticSeverity::Info,
-                                      QStringLiteral("A palette side effect is expected."),
-                                      arguments));
-        }
+        return Result<Mapping>::failure(*reason);
     }
     return Result<Mapping>::success(targets, impacts);
 }
@@ -680,34 +871,11 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         return {Status::Rejected, {}, initial.diagnostics()};
     }
-    const bool preserveFont = conditions.m_preserveFont;
-    const std::vector<PaletteTarget> preserveBrushes = conditions.m_preserveBrushes;
-    const std::vector<PaletteTarget> preserveGradients = conditions.m_preserveGradients;
-    std::optional<PaletteConditions> latest;
-    try
-    {
-        if (recheck)
-        {
-            latest = recheck();
-        }
-    }
-    catch (...)
-    {
-        // 宿主未能确认本次条件，不能退回到预检时的授权。
-        latest.reset();
-    }
+    const std::optional<PaletteConditions> latest = confirmConditions(conditions, recheck);
     if (!latest)
     {
-        return {Status::Rejected,
-                {},
-                {diagnostic(WidgetPaletteDiagnostics::requestNotCurrent(),
-                            DiagnosticSeverity::Error,
-                            QStringLiteral("Cannot confirm the current palette request."))}};
+        return {Status::Rejected, {}, {unconfirmedRequest()}};
     }
-    latest->m_preserveFont = preserveFont || latest->m_preserveFont;
-    latest->m_preserveBrushes.insert(latest->m_preserveBrushes.end(), preserveBrushes.begin(), preserveBrushes.end());
-    latest->m_preserveGradients.insert(
-        latest->m_preserveGradients.end(), preserveGradients.begin(), preserveGradients.end());
     const Result<Mapping> current = preflightPalette(snapshot, mapping, *latest);
     if (!current.hasValue())
     {
@@ -736,18 +904,13 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
     {
         return result;
     }
-    const QPalette before = paletteRecord(input);
-    result.m_submitted = paletteRecord(candidate.value());
-    const QFont font = QApplication::font();
-    QApplication::setPalette(candidate.value());
-    const QPalette actual = paletteRecord(QApplication::palette());
-    const QFont currentFont = QApplication::font();
+    const PaletteWrite write = submitPalette(input, candidate.value(), result.m_submitted);
     bool satisfied = false;
     bool unmet = false;
     bool unconfirmed = false;
     for (PaletteObservation &target : result.m_targets)
     {
-        target.m_actual = actual.brush(target.m_mapping.m_group, target.m_mapping.m_role);
+        target.m_actual = write.m_actual.brush(target.m_mapping.m_group, target.m_mapping.m_role);
         target.m_readbackLimit = readbackLimit(*latest, {target.m_mapping.m_group, target.m_mapping.m_role});
         if (target.m_readbackLimit)
         {
@@ -771,16 +934,91 @@ PaletteApplicationResult applyPalette(ThemeSnapshot snapshot,
                            location(target.m_mapping)));
         }
     }
-    result.m_status = satisfied ? Status::Applied : Status::NotSatisfied;
-    if (unconfirmed)
+    result.m_status = completion(satisfied, unmet, unconfirmed);
+    checkImpacts(result, *latest, targets, write.m_before, write.m_actual, write.m_fontChanged);
+    return result;
+}
+
+PaletteRestorationResult restorePalette(const std::vector<PaletteImpact> &selected,
+                                        const PaletteConditions &conditions,
+                                        std::function<PaletteConditions()> recheck)
+{
+    using Status = PaletteApplicationResult::Status;
+    const Result<Targets> initial = checkRestoration(selected, conditions);
+    if (!initial.hasValue())
     {
-        result.m_status = Status::Unconfirmed;
+        return {Status::Rejected, {}, initial.diagnostics()};
     }
-    else if (satisfied && unmet)
+    std::vector<PaletteImpact> impacts = selected;
+    for (PaletteImpact &impact : impacts)
     {
-        result.m_status = Status::PartiallyApplied;
+        impact.m_before = brushRecord(impact.m_before);
+        impact.m_after = brushRecord(impact.m_after);
     }
-    checkImpacts(result, *latest, targets, before, actual, font != currentFont);
+    const std::optional<PaletteConditions> latest = confirmConditions(conditions, recheck);
+    if (!latest)
+    {
+        return {Status::Rejected, {}, {unconfirmedRequest()}};
+    }
+    const Result<Targets> current = checkRestoration(impacts, *latest);
+    if (!current.hasValue())
+    {
+        return {Status::Rejected, {}, current.diagnostics()};
+    }
+    PaletteRestorationResult result{Status::NoTargets, {}, current.diagnostics()};
+    if (impacts.empty())
+    {
+        return result;
+    }
+    if (std::all_of(impacts.begin(),
+                    impacts.end(),
+                    [](const PaletteImpact &impact) { return sameBrush(impact.m_before, impact.m_after); }))
+    {
+        result.m_status = Status::AlreadySatisfied;
+        return result;
+    }
+    const QPalette input = QApplication::palette();
+    QPalette candidate = input;
+    for (const PaletteImpact &impact : impacts)
+    {
+        setBrush(candidate, impact.m_target, impact.m_before);
+    }
+    const PaletteWrite write = submitPalette(input, candidate, result.m_submitted);
+    using Outcome = PaletteRestoration::Outcome;
+    bool restored = false;
+    bool unconfirmed = false;
+    bool unmet = false;
+    for (const PaletteImpact &impact : impacts)
+    {
+        const PaletteTarget target = impact.m_target;
+        const QBrush &actual = write.m_actual.brush(target.m_group, target.m_role);
+        Outcome outcome = Outcome::Restored;
+        const std::optional<QString> limit = readbackLimit(*latest, target);
+        if (limit)
+        {
+            unconfirmed = true;
+            outcome = Outcome::Unconfirmed;
+            result.m_diagnostics.append(errorDiagnostic(WidgetPaletteDiagnostics::brushUnconfirmed(),
+                                                        QStringLiteral("Cannot reliably confirm the restored brush."),
+                                                        location(target, limit)));
+        }
+        else if (sameBrush(impact.m_before, actual))
+        {
+            restored = true;
+        }
+        else
+        {
+            unmet = true;
+            outcome = Outcome::NotRestored;
+            result.m_diagnostics.append(
+                errorDiagnostic(WidgetPaletteDiagnostics::brushNotRestored(),
+                                QStringLiteral("The application brush differs from its original value."),
+                                location(target)));
+        }
+        result.m_targets.push_back({outcome, target, impact.m_before, actual, limit});
+    }
+    result.m_status = completion(restored, unmet, unconfirmed);
+    checkImpacts(result, *latest, current.value(), write.m_before, write.m_actual, write.m_fontChanged);
     return result;
 }
 } // namespace x76c::style::widgets
