@@ -1,7 +1,7 @@
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 
-#include "ThemeContextSamples.h"
+#include <x76c/style/ThemePreparation.h>
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -25,7 +25,7 @@
 namespace
 {
 using namespace x76c::style;
-namespace ctx = x76c::style::tests::contextSamples;
+
 static_assert(std::is_move_constructible_v<ThemeSubscription> && std::is_move_assignable_v<ThemeSubscription>);
 static_assert(!std::is_copy_constructible_v<ThemeSubscription> && !std::is_copy_assignable_v<ThemeSubscription>);
 
@@ -79,15 +79,29 @@ void checkStart(const Record &record, const ThemeState &state, quint64 revision)
     checkState(record.m_initial.front().m_state, state);
 }
 
+void deliverQueuedCalls()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+}
+
+ThemeSnapshot accentSnapshot(const QString &color)
+{
+    const Result<TypeId> type = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    return ThemePreparation::prepareDeclarations(
+               {{X76C_TOKEN_ID("accent"), TokenDefinition::literal(color, type.value())}})
+        .snapshot()
+        .value();
+}
+
 void synchronizesNewContext()
 {
-    const ThemeState blue(ctx::snapshotA(), EffectiveAppearance::Light);
+    const ThemeState blue(accentSnapshot(QStringLiteral("#0000ff")), EffectiveAppearance::Light);
     ThemeContext context(blue);
     Record record;
     Receiver receiver;
     receiver.initConnections(context);
     const ThemeSubscription subscription = record.subscribe(context, receiver);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     checkStart(record, blue, 0);
     CHECK(record.m_changes.empty());
     CHECK(receiver.m_direct.empty());
@@ -114,8 +128,9 @@ struct Preview final
         checkState(m_context.state(), state);
     }
 
-    const ThemeState m_blue{ctx::snapshotA(), EffectiveAppearance::Light};
-    const ThemeState m_green{ctx::snapshotB(), EffectiveAppearance::Dark};
+    const ThemeState m_blue{accentSnapshot(QStringLiteral("#0000ff")), EffectiveAppearance::Light};
+    const ThemeState m_green{accentSnapshot(QStringLiteral("#00ff00")), EffectiveAppearance::Light};
+    const ThemeState m_dark{m_green.snapshot(), EffectiveAppearance::Dark};
     ThemeContext m_context{m_blue};
 };
 
@@ -125,7 +140,18 @@ void checkChange(const ThemeStateChangePtr &change, const ThemeState &state, qui
     CHECK(change->previousRevision() == revision - 1);
     CHECK(change->currentRevision() == revision);
     checkState(change->state(), state);
-    CHECK(change->appearanceChanged());
+    CHECK(change->appearanceChanged() == (revision == 12));
+    const ThemeChangeSet changes = change->changes();
+    if (revision == 11)
+    {
+        CHECK(changes.entries().size() == 1);
+        CHECK(changes.kind(X76C_TOKEN_ID("accent")) == ThemeChangeSet::Kind::Modified);
+    }
+    else
+    {
+        CHECK(revision == 12);
+        CHECK(changes.isEmpty());
+    }
 }
 
 void addingThirdSubscriptionOnlySynchronizesNewcomer()
@@ -137,18 +163,18 @@ void addingThirdSubscriptionOnlySynchronizesNewcomer()
     QObject receiver;
     const ThemeSubscription one = first.subscribe(preview.m_context, receiver);
     const ThemeSubscription two = second.subscribe(preview.m_context, receiver);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     checkStart(first, preview.m_blue, 10);
     checkStart(second, preview.m_blue, 10);
     const ThemeSubscription three = third.subscribe(preview.m_context, receiver);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     for (const Record *record : {&first, &second, &third})
     {
         checkStart(*record, preview.m_blue, 10);
         CHECK(record->m_changes.empty());
     }
     preview.submit(preview.m_green, 11);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     for (const Record *record : {&first, &second, &third})
     {
         checkStart(*record, preview.m_blue, 10);
@@ -166,15 +192,15 @@ void sameReceiverStartsAtDifferentRevisions()
     const ThemeSubscription one = first.subscribe(preview.m_context, receiver);
     preview.submit(preview.m_green, 11);
     const ThemeSubscription two = second.subscribe(preview.m_context, receiver);
-    preview.submit(preview.m_blue, 12);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
     checkStart(first, preview.m_blue, 10);
     checkStart(second, preview.m_green, 11);
     CHECK(first.m_changes.size() == 2);
     CHECK(second.m_changes.size() == 1);
     checkChange(first.m_changes.front(), preview.m_green, 11);
-    checkChange(first.m_changes.back(), preview.m_blue, 12);
-    checkChange(second.m_changes.front(), preview.m_blue, 12);
+    checkChange(first.m_changes.back(), preview.m_dark, 12);
+    checkChange(second.m_changes.front(), preview.m_dark, 12);
 }
 
 void directConnectionOnlyReceivesRealChanges()
@@ -184,30 +210,25 @@ void directConnectionOnlyReceivesRealChanges()
     Receiver receiver;
     receiver.initConnections(preview.m_context);
     ThemeSubscription subscription = record.subscribe(preview.m_context, receiver);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     checkStart(record, preview.m_blue, 10);
     CHECK(record.m_changes.empty());
     CHECK(receiver.m_direct.empty());
 
     preview.submit(preview.m_green, 11);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     CHECK(record.m_changes.size() == 1);
     CHECK(receiver.m_direct.size() == 1);
     for (const ThemeStateChangePtr &change : {record.m_changes.front(), receiver.m_direct.front()})
     {
         checkChange(change, preview.m_green, 11);
-        const ThemeChangeSet changes = change->changes();
-        CHECK(changes.entries().size() == 3);
-        CHECK(changes.kind(ctx::ACCENT) == ThemeChangeSet::Kind::Modified);
-        CHECK(changes.kind(ctx::RADIUS) == ThemeChangeSet::Kind::Removed);
-        CHECK(changes.kind(ctx::BORDER) == ThemeChangeSet::Kind::Added);
     }
     subscription.cancel();
-    preview.submit(preview.m_blue, 12);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    preview.submit(preview.m_dark, 12);
+    deliverQueuedCalls();
     CHECK(record.m_changes.size() == 1);
     CHECK(receiver.m_direct.size() == 2);
-    checkChange(receiver.m_direct.back(), preview.m_blue, 12);
+    checkChange(receiver.m_direct.back(), preview.m_dark, 12);
 }
 
 void rejectsMissingCallbackBeforeDelivery()
@@ -238,7 +259,7 @@ void rejectsMissingCallbackBeforeDelivery()
         }
     }
     preview.submit(preview.m_green, 11);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    deliverQueuedCalls();
     CHECK(!called);
 }
 } // namespace
