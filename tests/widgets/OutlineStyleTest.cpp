@@ -15,11 +15,15 @@
 
 #include <QApplication>
 #include <QCommonStyle>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QImage>
 #include <QPainter>
 #include <QPalette>
 #include <QPointer>
 #include <QStyle>
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/TokenId.h>
 
 #include <memory>
 #include <utility>
@@ -149,6 +153,113 @@ void menuDelegation()
     CHECK(proxy->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 24));
     CHECK(installed && QApplication::style() == installed && compact && proxy->baseStyle() == compact);
 }
+
+void checkMissingWidth(const Adoption &received)
+{
+    CHECK(received.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> cause =
+        ConsumerDiagnostics::missingValueDetails(received.m_diagnostics.front());
+    CHECK(cause && cause->m_token == X76C_TOKEN_ID("border.width") &&
+          cause->m_expected == previewType(QStringLiteral("Dimension")));
+}
+
+void delayedFirstDelivery()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
+    CHECK(context.submit(previewTheme(QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 2);
+    QPointer<QStyle> installed = QApplication::style();
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(candidate && !candidate->bound());
+    candidate->bind(context, source, OutlineStyle::Delivery::Queued);
+    CHECK(candidate->bound() && !candidate->adoption());
+    CHECK(!candidate->state() && !candidate->ready());
+    CHECK(candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    CHECK(installed && QApplication::style() == installed);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(candidate->bound() && candidate->adoption());
+    const Adoption received = candidate->adoption().value();
+    CHECK(received.m_initialCount == 1 && received.m_changeCount == 0 && !received.m_previousRevision);
+    CHECK(received.m_attempt.m_source == source && received.m_attempt.m_revision == 2);
+    CHECK(received.m_status == Adoption::Status::Unavailable && !received.m_active);
+    CHECK(!candidate->state() && !candidate->ready());
+    checkMissingWidth(received);
+    CHECK(candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    CHECK(installed && QApplication::style() == installed);
+    CHECK(context.submit(previewTheme(QStringLiteral("#ff0000"), std::nullopt)).confirmedRevision() == 3);
+    CHECK(candidate->adoption() && candidate->adoption()->m_changeCount == 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(candidate->bound() && candidate->adoption());
+    const Adoption repeated = candidate->adoption().value();
+    CHECK(repeated.m_instance == received.m_instance && repeated.m_initialCount == 1 && repeated.m_changeCount == 1);
+    CHECK(repeated.m_previousRevision == 2 && repeated.m_attempt.m_revision == 3 &&
+          repeated.m_attempt.m_source == source);
+    CHECK(repeated.m_status == Adoption::Status::Unavailable && !repeated.m_active);
+    checkMissingWidth(repeated);
+    CHECK(!candidate->ready() && !candidate->state() && candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    CHECK(installed && QApplication::style() == installed);
+}
+
+void firstDeliveryAtSix()
+{
+    const ThemeState blue = previewTheme(QStringLiteral("#0000ff"), 2);
+    const ThemeState green = previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#000000"));
+    ThemeContext context(blue);
+    for (quint64 revision = 1; revision <= 5; ++revision)
+    {
+        CHECK(context.submit(revision % 2 == 1 ? green : blue).confirmedRevision() == revision);
+    }
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> existing = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(existing);
+    existing->bind(context, source);
+    CHECK(existing->ready());
+    const ThemeState purple = previewTheme(QStringLiteral("#800080"), std::nullopt);
+    CHECK(context.submit(ThemeState(purple.snapshot(), EffectiveAppearance::Dark)).confirmedRevision() == 6);
+    std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(candidate);
+    candidate->bind(context, source);
+    CHECK(existing->adoption() && candidate->adoption() && candidate->bound());
+    const Adoption older = existing->adoption().value();
+    const Adoption first = candidate->adoption().value();
+    CHECK(older.m_active && older.m_active->m_revision == 5 && older.m_status == Adoption::Status::Retained);
+    CHECK(first.m_instance != older.m_instance && first.m_initialCount == 1 && first.m_changeCount == 0);
+    CHECK(first.m_attempt.m_source == source && first.m_attempt.m_revision == 6 && !first.m_previousRevision);
+    CHECK(first.m_status == Adoption::Status::Unavailable && !first.m_active);
+    checkMissingWidth(first);
+    CHECK(!candidate->state() && !candidate->ready() && candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+}
+
+void destroyBeforeFirstAdoption()
+{
+    ThemeContext fallback(previewTheme(QStringLiteral("#0000ff"), 2));
+    const QUuid source = QUuid::createUuid();
+    QPointer<QStyle> installed = QApplication::style();
+    std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(candidate);
+    {
+        ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+        CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
+        CHECK(context.submit(previewTheme(QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 2);
+        candidate->bind(context, source, OutlineStyle::Delivery::Queued);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        CHECK(candidate->bound() && candidate->adoption() && !candidate->ready());
+        checkMissingWidth(candidate->adoption().value());
+        // 兼容状态已排队，但接收关系将先于交付失效。
+        CHECK(context.submit(previewTheme(QStringLiteral("#800080"), 4)).confirmedRevision() == 3);
+    }
+    CHECK(!candidate->bound());
+    CHECK(fallback.submit(previewTheme(QStringLiteral("#ff0000"), 4)).confirmedRevision() == 1);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(!candidate->bound() && !candidate->ready() && !candidate->state() && candidate->adoption());
+    const Adoption last = candidate->adoption().value();
+    CHECK(last.m_initialCount == 1 && last.m_changeCount == 0 && !last.m_active);
+    CHECK(last.m_attempt.m_source == source && last.m_attempt.m_revision == 2);
+    CHECK(last.m_status == Adoption::Status::Unavailable);
+    checkMissingWidth(last);
+    CHECK(installed && QApplication::style() == installed);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -158,5 +269,8 @@ int main(int argc, char **argv)
     initialStroke();
     paintAndMeasure();
     menuDelegation();
+    delayedFirstDelivery();
+    firstDeliveryAtSix();
+    destroyBeforeFirstAdoption();
     return 0;
 }

@@ -6,6 +6,7 @@
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
 
+#include <QPointer>
 #include <QProxyStyle>
 #include <QStyle>
 
@@ -42,8 +43,20 @@ public:
         return m_state.has_value();
     }
 
+    enum class Delivery
+    {
+        Immediate, ///< 在订阅回调中直接交付给样式。
+        Queued     ///< 初始同步与后续变化按顺序投递到同一 GUI 队列。
+    };
+
     /** @brief 在 GUI 线程订阅同线程上下文。source 由宿主稳定分配，交付不代表采用。 */
-    void bind(ThemeContext &context, const QUuid &source);
+    void bind(ThemeContext &context, const QUuid &source, Delivery delivery = Delivery::Immediate);
+
+    /** @brief 当前订阅是否存在且来源仍然存活，与交付、首绘条件分别判断。 */
+    [[nodiscard]] bool bound() const noexcept
+    {
+        return !m_context.isNull();
+    }
 
     /** @brief 首次交付前为空；拒绝不改变上一次成功采用的来源和版本。 */
     [[nodiscard]] std::optional<Adoption> adoption() const
@@ -72,11 +85,14 @@ private:
     using QProxyStyle::setBaseStyle;
     static bool canAccept(const QStyle *base);
     explicit OutlineStyle(std::unique_ptr<QStyle> base);
+    void deliver(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous, Delivery delivery);
     void consider(const ThemeState &state, const QUuid &source, quint64 revision);
 
     int m_width = 0;
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_state;
+    QPointer<ThemeContext> m_context;
+    std::unique_ptr<QObject> m_inbox;
     std::optional<ThemeSubscription> m_subscription;
 };
 } // namespace x76c::style::examples

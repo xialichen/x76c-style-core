@@ -2,6 +2,8 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QMetaObject>
+#include <QObject>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -61,25 +63,41 @@ bool OutlineStyle::canAccept(const QStyle *base)
 
 OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base) : QProxyStyle(base.release()) {}
 
-void OutlineStyle::bind(ThemeContext &context, const QUuid &source)
+void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery delivery)
 {
     m_subscription.reset();
+    // 每次订阅使用独立接收者。销毁旧接收者时，Qt 一并移除其尚未处理的投递。
+    m_inbox = std::make_unique<QObject>();
+    m_context = &context;
     m_subscription = context.subscribe(
-        *this,
-        [this, source](ThemeState state, quint64 revision)
+        *m_inbox,
+        [this, source, delivery](ThemeState state, quint64 revision)
+        { deliver(state, {source, revision}, std::nullopt, delivery); },
+        [this, source, delivery](ThemeStateChangePtr change)
+        { deliver(change->state(), {source, change->currentRevision()}, change->previousRevision(), delivery); });
+}
+
+void OutlineStyle::deliver(const ThemeState &state,
+                           const Revision &attempt,
+                           std::optional<quint64> previous,
+                           Delivery delivery)
+{
+    QMetaObject::invokeMethod(
+        m_inbox.get(),
+        [this, state, attempt, previous]()
         {
+            if (!bound())
+            {
+                return;
+            }
             if (!m_adoption)
             {
                 m_adoption.emplace();
             }
-            m_adoption->recordDelivery(std::nullopt);
-            consider(state, source, revision);
+            m_adoption->recordDelivery(previous);
+            consider(state, attempt.m_source, attempt.m_revision);
         },
-        [this, source](ThemeStateChangePtr change)
-        {
-            m_adoption->recordDelivery(change->previousRevision());
-            consider(change->state(), source, change->currentRevision());
-        });
+        delivery == Delivery::Queued ? Qt::QueuedConnection : Qt::DirectConnection);
 }
 
 void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
