@@ -70,27 +70,27 @@ DiagnosticId OutlineStyle::belowMinimumWidth()
     return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("BelowMinimumWidth")).value();
 }
 
-QString OutlineStyle::knownOwner(const QStyle &base)
+OutlineStyle::Owner OutlineStyle::knownOwner(const QStyle &base)
 {
     if (&base == QApplication::style())
     {
-        return QStringLiteral("application");
+        return Owner::Application;
     }
     if (base.proxy() != &base)
     {
-        return QStringLiteral("proxy");
+        return Owner::Proxy;
     }
     if (base.parent())
     {
-        return QStringLiteral("parent");
+        return Owner::Parent;
     }
-    return {};
+    return Owner::Unconfirmed;
 }
 
 bool OutlineStyle::canAccept(const QStyle *base)
 {
     return base && qApp && QThread::currentThread() == qApp->thread() && base->thread() == qApp->thread() &&
-           knownOwner(*base).isEmpty();
+           knownOwner(*base) == Owner::Unconfirmed;
 }
 
 OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base, const ButtonTokens &tokens)
