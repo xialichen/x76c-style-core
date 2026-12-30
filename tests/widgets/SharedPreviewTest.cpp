@@ -1358,6 +1358,7 @@ int main(int argc, char **argv)
         control.establish();
         control.exerciseStyleControl();
     }
+    x76c::style::examples::testCurrentImplementation();
     highlightOnly();
     textOnly();
     lowerWidthRemains();

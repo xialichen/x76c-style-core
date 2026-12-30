@@ -1,11 +1,13 @@
 #include "BaseDeliveryTest.h"
 #include "BaseDelivery.h"
+#include "BusinessSupply.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
 #include "PreviewTheme.h"
+#include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QUuid>
@@ -60,6 +62,20 @@ QSize menuSize(QStyle &style)
     return style.sizeFromContents(QStyle::CT_MenuItem, &menu, QSize(96, 16));
 }
 
+void checkRejected(const BaseDelivery &delivery, const DiagnosticId &reason)
+{
+    CHECK(!delivery.m_candidate && !delivery.m_report.qualified() && !delivery.m_report.accepted() &&
+          !delivery.m_report.delivered());
+    const std::optional<Diagnostic> diagnostic = delivery.m_report.diagnostic();
+    CHECK(diagnostic && diagnostic->id() == reason);
+}
+
+void checkDelivered(const BaseDelivery &delivery)
+{
+    CHECK(delivery.m_candidate && delivery.m_report.qualified() && delivery.m_report.accepted() &&
+          delivery.m_report.delivered() && !delivery.m_report.diagnostic());
+}
+
 void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base)
 {
     const quint64 created = OutlineStyle::constructionCount();
@@ -70,8 +86,7 @@ void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base
     CHECK(!base && observed && delivery.m_candidate);
     CHECK(OutlineStyle::constructionCount() == created + 1);
     Lifetime proxyLife(*delivery.m_candidate);
-    CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
-    CHECK(!delivery.m_report.diagnostic());
+    checkDelivered(delivery);
     CHECK(delivery.m_candidate->baseStyle() == observed && !delivery.m_candidate->ready());
     CHECK(menuSize(*delivery.m_candidate) == QSize(96, 24));
     CHECK(observed->lastMenuCall().m_count == calls + 1 && observed->lastMenuCall().m_output == QSize(96, 24));
@@ -130,7 +145,7 @@ void retainPreview(PreviewAppearance &appearance)
     Lifetime baseLife(*base);
     unchanged("owned");
     BaseDelivery delivery = deliverBase(std::move(supplied));
-    CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
+    checkDelivered(delivery);
     CHECK(!supplied && delivery.m_candidate && base && delivery.m_candidate->baseStyle() == base);
     Lifetime proxyLife(*delivery.m_candidate);
     unchanged("accepted");
@@ -176,11 +191,45 @@ void testBaseDelivery(PreviewAppearance &appearance)
     const quint64 created = OutlineStyle::constructionCount();
     const BaseDelivery omitted = deliverBase(std::unique_ptr<MenuBase>{});
     CHECK(OutlineStyle::constructionCount() == created);
-    CHECK(!omitted.m_candidate && !omitted.m_report.qualified() && !omitted.m_report.accepted() &&
-          !omitted.m_report.delivered());
-    const std::optional<Diagnostic> problem = omitted.m_report.diagnostic();
-    CHECK(problem && problem->id() == BaseDiagnostics::missingBase());
+    checkRejected(omitted, BaseDiagnostics::missingBase());
     appearance.verify("missing-base");
     retainPreview(appearance);
 }
+
+void testCurrentImplementation()
+{
+    PreviewAppearance appearance;
+    const QPointer<MenuBase> current = appearance.establish(MenuBase::Density::Compact);
+    CHECK(current && menuSize(*current) == QSize(96, 24));
+    current->setObjectName(QStringLiteral("Modern"));
+    const quint64 created = OutlineStyle::constructionCount();
+    const BaseDelivery unavailable = rebuildBusiness(current, {});
+    checkRejected(unavailable, BaseDiagnostics::identifier(QStringLiteral("CannotRebuildBusiness")));
+    CHECK(OutlineStyle::constructionCount() == created && current && menuSize(*current) == QSize(96, 24));
+    appearance.verify("observe-only");
+
+    std::unique_ptr<QCommonStyle> other = std::make_unique<QCommonStyle>();
+    other->setObjectName(current->objectName());
+    Lifetime otherLife(*other);
+    const BaseDelivery sameName = rebuildBusiness(current, [&other]() { return std::move(other); });
+    checkRejected(sameName, BaseDiagnostics::identifier(QStringLiteral("BusinessImplementationMismatch")));
+    CHECK(!other && otherLife.count() == 1 && OutlineStyle::constructionCount() == created);
+    CHECK(current && current->objectName() == QStringLiteral("Modern") && menuSize(*current) == QSize(96, 24));
+    appearance.verify("same-name");
+    const auto createStandard = []() { return std::make_unique<MenuBase>(MenuBase::Density::Standard); };
+    BaseDelivery delivery = rebuildBusiness(current, createStandard);
+    checkDelivered(delivery);
+    const QPointer<MenuBase> base = dynamic_cast<MenuBase *>(delivery.m_candidate->baseStyle());
+    CHECK(base && base != current);
+    Lifetime baseLife(*base);
+    Lifetime proxyLife(*delivery.m_candidate);
+    CHECK(menuSize(*delivery.m_candidate) == QSize(96, 32));
+    CHECK(base->lastMenuCall().m_output == QSize(96, 32));
+    CHECK(menuSize(*current) == QSize(96, 24));
+    appearance.verify("same-implementation");
+    delivery.m_candidate.reset();
+    CHECK(proxyLife.count() == 1 && baseLife.count() == 1);
+    appearance.verify("rebuilt-released");
+}
+
 } // namespace x76c::style::examples

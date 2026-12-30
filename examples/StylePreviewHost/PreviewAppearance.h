@@ -26,8 +26,8 @@ void setHostControlPalette(const QPalette &palette);
 class PreviewAppearance final : public QWidget
 {
 public:
-    /** @brief 由宿主安装标准密度的 A 并固定外观，返回非拥有式观测。 */
-    QPointer<MenuBase> establish();
+    /** @brief 由宿主安装指定密度的 A 并固定外观，返回非拥有式观测。 */
+    QPointer<MenuBase> establish(MenuBase::Density density = MenuBase::Density::Standard);
 
     /** @brief 只在隔离专项中校验观察能力，不穿插进正常预览。 */
     void exerciseControls();

@@ -20,6 +20,7 @@ struct HostSubmissions final
     int m_count = 0;
 };
 
+void testCurrentImplementation();
 void testBaseDelivery(PreviewAppearance &appearance);
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_TESTS_BASEDELIVERYTEST_H

@@ -20,12 +20,12 @@ QPointer<QStyle> installHostAlternative()
     return selected;
 }
 
-QPointer<MenuBase> PreviewAppearance::establish()
+QPointer<MenuBase> PreviewAppearance::establish(MenuBase::Density density)
 {
     setAttribute(Qt::WA_ShowWithoutActivating);
     show();
     m_styleChanges = 0;
-    m_style = new MenuBase(MenuBase::Density::Standard);
+    m_style = new MenuBase(density);
     QApplication::setStyle(m_style);
     CHECK(m_styleChanges > 0 && QApplication::style() == m_style);
 
