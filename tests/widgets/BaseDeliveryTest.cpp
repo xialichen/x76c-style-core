@@ -261,12 +261,17 @@ private:
     std::optional<Lifetime> m_lifetime;
 };
 
+template <typename T> void checkDiagnosticValue(const Diagnostic &diagnostic, const QString &name, const T &expected)
+{
+    const DiagnosticArgumentValue *value = diagnostic.arguments().find(name);
+    CHECK(value && value->getIf<T>() && *value->getIf<T>() == expected);
+}
+
 template <typename T> void checkArgument(const BaseDelivery &delivery, const QString &name, const T &expected)
 {
     const std::optional<Diagnostic> problem = delivery.m_report.diagnostic();
     CHECK(problem);
-    const DiagnosticArgumentValue *value = problem->arguments().find(name);
-    CHECK(value && value->getIf<T>() && *value->getIf<T>() == expected);
+    checkDiagnosticValue(*problem, name, expected);
 }
 
 void checkSavedDensity(PreviewAppearance &appearance, QPointer<MenuBase> current, MenuBase::Settings saved)
@@ -1201,6 +1206,108 @@ void previewWithBadge(PreviewAppearance &appearance)
     appearance.verify("badge-released");
 }
 
+// 入参约定：本次是应用亲自提供的自有实例，调用结束时没有取得 P。
+// 只读报告，不回查句柄、观察者或已销毁对象；这个结论只针对返回时点。
+enum class OwnerAction
+{
+    ReleaseOwnedBase,
+    NoRelease
+};
+
+OwnerAction onFailedHandoff(const DeliveryReport &report)
+{
+    CHECK(!report.delivered());
+    return report.accepted() ? OwnerAction::NoRelease : OwnerAction::ReleaseOwnedBase;
+}
+
+struct FailedPreviews final
+{
+    DeliveryReport m_refused;
+    DeliveryReport m_abandoned;
+};
+
+struct PreviewInputs final
+{
+    MenuBase::Settings m_standard{MenuBase::Density::Standard};
+    MenuBase::Settings m_compact{MenuBase::Density::Compact};
+    QImage m_badge;
+};
+
+FailedPreviews saveFailures(PreviewAppearance &appearance, std::weak_ptr<PreviewInputs> &environment)
+{
+    const std::shared_ptr<PreviewInputs> inputs = std::make_shared<PreviewInputs>();
+    environment = inputs;
+    const quint64 before = OutlineStyle::constructionCount();
+    ObservedMenu first;
+    ObservedMenu second;
+    std::optional<Lifetime> proxy;
+    const auto load = [&proxy, inputs](const OutlineStyle &candidate)
+    {
+        CHECK(!proxy);
+        proxy.emplace(candidate);
+        return inputs->m_badge;
+    };
+    std::unique_ptr<MenuBase> supplied = first.create(inputs->m_standard);
+    const BaseDelivery rejected = prepareMarkedPreview(std::move(supplied), load);
+    const OwnerAction firstAction = onFailedHandoff(rejected.m_report);
+    CHECK(firstAction == OwnerAction::ReleaseOwnedBase);
+    CHECK(!proxy && first.instance() && supplied.get() == first.instance());
+    CHECK(OutlineStyle::constructionCount() == before && menuSize(*supplied) == QSize(96, 32));
+    checkStandardRefusal(rejected);
+    supplied.reset();
+    first.checkCleared();
+    appearance.verify("application-disposed-first-base");
+
+    supplied = second.create(inputs->m_compact);
+    const BaseDelivery abandoned = prepareMarkedPreview(std::move(supplied), load);
+    const OwnerAction secondAction = onFailedHandoff(abandoned.m_report);
+    CHECK(secondAction == OwnerAction::NoRelease);
+    CHECK(!supplied && proxy && proxy->count() == 1 && OutlineStyle::constructionCount() == before + 1);
+    second.checkCleared();
+    checkInitializationFailure(abandoned);
+    appearance.verify("proxy-disposed-second-base");
+    return {rejected.m_report, abandoned.m_report};
+}
+
+void checkSavedFailures(const FailedPreviews &history)
+{
+    CHECK(!history.m_refused.qualified() && !history.m_refused.accepted() && !history.m_refused.delivered());
+    CHECK(history.m_abandoned.qualified() && history.m_abandoned.accepted() && !history.m_abandoned.delivered());
+    const std::optional<Diagnostic> refusal = history.m_refused.diagnostic();
+    const std::optional<Diagnostic> failure = history.m_abandoned.diagnostic();
+    CHECK(refusal && refusal->id() == BaseDiagnostics::densityMismatch());
+    CHECK(failure && failure->id() == BaseDiagnostics::initializationFailed());
+    checkDiagnosticValue(*refusal, QStringLiteral("required"), QStringLiteral("Compact"));
+    checkDiagnosticValue(*refusal, QStringLiteral("actual"), QStringLiteral("Standard"));
+    checkDiagnosticValue(*failure, QStringLiteral("resource"), QStringLiteral("previewBadge"));
+    checkDiagnosticValue(*failure, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
+    checkDiagnosticValue(*failure, QStringLiteral("requiredDensity"), QStringLiteral("Compact"));
+}
+
+void failedHandoffs(PreviewAppearance &appearance)
+{
+    std::weak_ptr<PreviewInputs> environment;
+    const FailedPreviews history = saveFailures(appearance, environment);
+    CHECK(environment.expired());
+    checkSavedFailures(history);
+    ObservedMenu replacement;
+    std::unique_ptr<MenuBase> fresh = replacement.create({MenuBase::Density::Compact});
+    const QPointer<MenuBase> current = replacement.instance();
+    CHECK(current && current.data() == fresh.get() && !fresh->parent() && fresh->proxy() == fresh.get());
+    BaseDelivery retry = prepareMarkedPreview(std::move(fresh), makeBadge);
+    checkDelivered(retry);
+    CHECK(!fresh && current && retry.m_candidate->baseStyle() == current);
+    Lifetime proxy(*retry.m_candidate);
+    checkMenuDelegation(*retry.m_candidate, *current, 24);
+    checkSavedFailures(history);
+    appearance.verify("fresh-candidate-after-failures");
+    retry.m_candidate.reset();
+    CHECK(!current && proxy.count() == 1 && retry.m_report.delivered());
+    replacement.checkCleared();
+    checkSavedFailures(history);
+    appearance.verify("fresh-candidate-released");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1237,6 +1344,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     stopTemporaryHandoff(appearance);
     initializeAfterHandoff(appearance);
     previewWithBadge(appearance);
+    failedHandoffs(appearance);
     retainPreview(appearance);
 }
 

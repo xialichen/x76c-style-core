@@ -27,7 +27,8 @@ using BadgeSource = std::function<QImage(const OutlineStyle &)>;
     {
         return rejectBase(BaseDiagnostics::missingBadgeSource(), QStringLiteral("A preview badge source is required."));
     }
-    BaseDelivery preparation = deliverBusiness(std::move(base), {MenuBase::Density::Compact, {}});
+    const MenuBase::Density required = MenuBase::Density::Compact;
+    BaseDelivery preparation = deliverBusiness(std::move(base), {required, {}});
     if (!preparation.m_candidate)
     {
         return preparation;
@@ -38,7 +39,7 @@ using BadgeSource = std::function<QImage(const OutlineStyle &)>;
         const DiagnosticArgumentsCreationResult details =
             DiagnosticArguments::create({{QStringLiteral("resource"), QStringLiteral("previewBadge")},
                                          {QStringLiteral("implementation"), QStringLiteral("BusinessStyle")},
-                                         {QStringLiteral("requiredDensity"), QStringLiteral("Compact")}});
+                                         {QStringLiteral("requiredDensity"), densityName(required)}});
         const Diagnostic problem = Diagnostic::create(BaseDiagnostics::initializationFailed(),
                                                       DiagnosticSeverity::Error,
                                                       QStringLiteral("Could not initialize the proxy preview badge."),
