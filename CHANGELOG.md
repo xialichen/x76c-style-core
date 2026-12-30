@@ -1,0 +1,26 @@
+# 变更记录
+
+本页记录影响应用和样式库开发者的变化。版本选择见[预览版编号与变更治理](docs/engineering/versioning.md)。
+
+## Unreleased
+
+计划首次公开发行 **0.1.0 — Developer Preview**（`0.1` 系列）。以下内容尚未发行，不代表已经创建标签或发布安装包。
+
+### 首次接入
+
+- 计划通过本仓库的 `v0.1.0` 标签和 GitHub Release 提供源码，可用 `add_subdirectory()` 嵌入或自行构建安装。使用者提供匹配的 Qt；首发不提供预编译 SDK，不向包管理器发布。
+- [正式源码包与校验](docs/engineering/versioning.md#正式源码包与校验)：计划提供 ZIP、tar.gz 和 `SHA256SUMS`。清单只对应维护者上传的两份附件，不适用于 GitHub 自动生成的源码归档。
+- 只处理主题数据时，使用 `X76C::StyleCore` 即可。可定义、组合和校验主题，查询快照、比较设计值，也可以使用独立主题上下文接收状态变化。核心只需 Qt Core 和 Gui。
+- 保留应用已有样式时，可选用 `X76C::StyleWidgets` 按单次授权调整调色板。提交主题不会自动换色，后端换色失败不回滚已生效的主题。
+- 不同样式可按各自要求采用或拒绝共享状态，不必继承统一的样式基类，也不指定 Fusion。示例中的代理和基础实例供应代码不是公共样式工厂。
+
+### 许可
+
+- 项目采用 [MIT 许可证](LICENSE)。Qt 调试可视化文件的原始署名和许可见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+### 兼容性与限制
+
+- [源码和安装包接入](README.md#创建第一个-token-标识)使用同一套公开目标。最低语言标准为 C++17；Qt 5.15 和 Qt 6.5 起的 Qt 6 分别构建，不混用二进制。
+- [平台政策](docs/engineering/platform-support.md)覆盖仍在常规支持期的 Windows 11 x64 与 Linux x86_64 glibc 源码接入，支持动态 Qt 搭配动态或静态 StyleCore。Windows 10 x64 尽力兼容。首发候选仍须完成四组基线复验及现行环境补验。
+- [同系列向后兼容](docs/engineering/preview-compatibility.md)以重新构建为前提。头文件、核心与所需的 Widgets 后端须配套；升级时重建受影响的应用、样式库和插件，不承诺只替换动态库即可运行。
+- [首期联合验收](docs/validation/first-milestone.md)记录了三条独立路径和组合回归的工程证据，不代替发行候选复验。完整主题管理器、主题文件仓库、持续外观管理和插件发现不在首期交付范围内。

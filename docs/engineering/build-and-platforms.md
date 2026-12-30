@@ -1,8 +1,8 @@
 # 构建、组件与平台基线
 
-[架构基线](../X76C-StyleCore.md) · [源码布局与命名](project-layout.md) · [构建验收](../validation/build.md) · [工具链探测](../validation/experiments.md#工具链探测)
+[架构基线](../X76C-StyleCore.md) · [源码布局与命名](project-layout.md) · [预览版平台支持](platform-support.md) · [构建验收](../validation/build.md) · [工具链探测](../validation/experiments.md#工具链探测)
 
-这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 单次换色](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[示例 A、B、C](../validation/build.md#示例-abc)。路径 C 的两款样式直接使用 Qt Widgets，主题能力只取自 `X76C::StyleCore`，不要求全局换色后端。维护者的开发环境不构成额外的消费要求。
+这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 单次换色](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[示例 A、B、C](../validation/build.md#示例-abc)。路径 C 的两款样式直接使用 Qt Widgets，主题能力只取自 `X76C::StyleCore`，不要求全局换色后端。维护者的开发环境不构成额外的消费要求。跨发行版本升级时，另见[二进制与组件配套](preview-compatibility.md#二进制与组件配套)。
 
 ## Qt 版本支持与构建边界
 
@@ -92,7 +92,7 @@ target_link_libraries(DesktopApp PRIVATE X76C::StyleWidgets)
 
 ## 静态与动态构建
 
-首期支持两种链接形式。配置 StyleCore 时用 `X76C_STYLECORE_BUILD_SHARED` 统一选择本次要生成的库类型，默认 `ON`。该选项既不决定是否构建 Widgets 组件，也不改变所选 Qt 套件的链接形式（[ADR 0091](../adr/0091-unified-static-or-shared-build.md)）。
+首期在动态 Qt 下支持 StyleCore 的两种链接形式，静态 Qt 暂不承诺。配置 StyleCore 时用 `X76C_STYLECORE_BUILD_SHARED` 统一选择本次要生成的库类型，默认 `ON`。该选项既不决定是否构建 Widgets 组件，也不改变所选 Qt 套件的链接形式（[ADR 0091](../adr/0091-unified-static-or-shared-build.md)）。
 
 | 项目选项 | 仅构建核心 | 同时构建 Widgets |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ target_link_libraries(DesktopApp PRIVATE X76C::StyleWidgets)
 
 ## 首期平台与按需验证范围
 
-首期只验收 **Windows x64 和 Linux x64**。两个平台都要分别验证 Qt 5.15 和 Qt 6.5 两条基线，共四组环境（[ADR 0084](../adr/0084-first-milestone-windows-linux-x64.md)）。其他平台、架构和设备按需验证，不是首期交付条件。仓库中保留的构建预设不等于相应目标已经通过验收。
+首期基础能力只验收 **Windows x64 和 Linux x64**。预览版的[支持范围](platform-support.md#如何判断目标环境)和[首次公开发行的补验要求](platform-support.md#已有证据和首发门槛)另列。两个平台都要分别验证 Qt 5.15 和 Qt 6.5 两条基线，共四组环境（[ADR 0084](../adr/0084-first-milestone-windows-linux-x64.md)）。其他平台、架构和设备按需验证，不是首期交付条件。仓库中保留的构建预设不等于相应目标已经通过验收。
 
 32 位 x86 Linux 是未来的兼容方向，目前没有相应设备，编译方式尚未确定。待有具体需求和验证环境时，再核对目标 CPU、用户空间 ABI、运行库、Qt 套件与平台插件，选择合适的工具链并在设备上验证。首期不要求准备 32 位 SDK、sysroot 或专用构建预设。
 
@@ -126,4 +126,4 @@ target_link_libraries(DesktopApp PRIVATE X76C::StyleWidgets)
 
 使用 Linux 侧的编译器、Qt 开发套件和构建工具，构建目录与 Windows 隔离。通过 WSL 互操作启动的 Windows 程序不计入 Linux 验收结果。
 
-[早期工具链探测](../validation/experiments.md#工具链探测)保留当时的候选版本和预演结果。[首期联合验收](../validation/first-milestone.md)记录实际覆盖的套件。未决定的系统支持范围与发布策略见[工程待办](../roadmap/open-questions.md)。
+[早期工具链探测](../validation/experiments.md#工具链探测)保留当时的候选版本和预演结果。[首期联合验收](../validation/first-milestone.md)记录实际覆盖的套件。后续发布事项见[工程待办](../roadmap/open-questions.md#工程与发布)。
