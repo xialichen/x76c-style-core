@@ -17,6 +17,21 @@ namespace x76c::style::examples
 class MenuBase final : public QCommonStyle
 {
 public:
+    using QCommonStyle::polish;
+    using QCommonStyle::unpolish;
+
+    void polish(QPalette &palette) override
+    {
+        ++m_paletteCalls;
+        QCommonStyle::polish(palette);
+    }
+
+    void unpolish(QApplication *application) override
+    {
+        ++m_removals;
+        QCommonStyle::unpolish(application);
+    }
+
     enum class Density
     {
         Standard,
@@ -55,6 +70,9 @@ public:
         m_last = {m_last.m_count + 1, menu->text, contents, result};
         return result;
     }
+
+    int m_paletteCalls = 0; ///< 只记录全局调色板处理，不计局部控件。
+    int m_removals = 0;
 
 private:
     const Density m_density;

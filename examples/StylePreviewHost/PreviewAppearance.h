@@ -1,7 +1,8 @@
-#ifndef X76C_STYLE_TESTS_PREVIEWAPPEARANCE_H
-#define X76C_STYLE_TESTS_PREVIEWAPPEARANCE_H
+#ifndef X76C_STYLE_EXAMPLES_PREVIEWAPPEARANCE_H
+#define X76C_STYLE_EXAMPLES_PREVIEWAPPEARANCE_H
 
 #include "ButtonPreview.h"
+#include "MenuBase.h"
 
 #include <QApplication>
 #include <QCommonStyle>
@@ -14,41 +15,22 @@
 #include <QWidget>
 #include <QtGlobal>
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 /** @brief 单独的宿主选区色对照，不由预览样式发起。 */
 void setHostControlPalette(const QPalette &palette);
 /** @brief 由宿主主动改选样式，返回由 QApplication 持有的安装实例。 */
 [[nodiscard]] QPointer<QStyle> installHostAlternative();
 
-/** @brief 只记录应用调色板处理及应用样式卸载，不把预览控件的 polish 计入全局操作。 */
-class PreviewBusinessStyle final : public QCommonStyle
-{
-public:
-    using QCommonStyle::polish;
-    using QCommonStyle::unpolish;
-
-    void polish(QPalette &palette) override
-    {
-        ++m_paletteCalls;
-        QCommonStyle::polish(palette);
-    }
-
-    void unpolish(QApplication *application) override
-    {
-        ++m_removals;
-        QCommonStyle::unpolish(application);
-    }
-
-    int m_paletteCalls = 0;
-    int m_removals = 0;
-};
-
 /** @brief 独立业务窗口；只观察全局外观事件，窗口曝光、普通重绘和预览按钮的局部事件不属于写入。 */
 class PreviewAppearance final : public QWidget
 {
 public:
-    void establish();
+    /** @brief 由宿主安装标准密度的 A 并固定外观，返回非拥有式观测。 */
+    QPointer<MenuBase> establish();
+
+    /** @brief 只在隔离专项中校验观察能力，不穿插进正常预览。 */
+    void exerciseControls();
 
     void verify(const char *stage) const
     {
@@ -107,7 +89,7 @@ private:
 
     void checkControls();
 
-    QPointer<PreviewBusinessStyle> m_style;
+    QPointer<MenuBase> m_style;
     QFont m_font;
     QPalette m_palette;
     QPointer<QStyle> m_lastStyle;
@@ -118,6 +100,6 @@ private:
     int m_fontChanges = 0;
     int m_paletteChanges = 0;
 };
-} // namespace x76c::style::tests
+} // namespace x76c::style::examples
 
-#endif // X76C_STYLE_TESTS_PREVIEWAPPEARANCE_H
+#endif // X76C_STYLE_EXAMPLES_PREVIEWAPPEARANCE_H

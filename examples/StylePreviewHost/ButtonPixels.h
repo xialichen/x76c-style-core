@@ -1,5 +1,5 @@
-#ifndef X76C_STYLE_TESTS_BUTTONPIXELS_H
-#define X76C_STYLE_TESTS_BUTTONPIXELS_H
+#ifndef X76C_STYLE_EXAMPLES_BUTTONPIXELS_H
+#define X76C_STYLE_EXAMPLES_BUTTONPIXELS_H
 
 #include "ButtonPreview.h"
 
@@ -9,7 +9,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 /** @brief 只统计相对无字画面发生变化的完全覆盖像素，排除背景同色和抗锯齿边缘。 */
 inline void checkText(ButtonPreview &button, const QImage &pixels, const QColor &expected)
@@ -37,7 +37,7 @@ inline void checkText(ButtonPreview &button, const QImage &pixels, const QColor 
 }
 
 /** @brief 在字形之外采样主体，再独立核对文字。 */
-inline void checkFill(ButtonPreview &button, const QColor &expected, const QColor &text)
+inline QColor checkFill(ButtonPreview &button, const QColor &expected, const QColor &text)
 {
     const QImage pixels = button.capture();
     const QColor body = pixels.pixelColor(pixels.width() / 4, pixels.height() / 2);
@@ -47,10 +47,11 @@ inline void checkFill(ButtonPreview &button, const QColor &expected, const QColo
           qPrintable(body.name()));
     CHECK(body == expected);
     checkText(button, pixels, text);
+    return body;
 }
 
 /** @brief 以物理像素核对四边和内沿，不能用样式自报的度量作为预期值。 */
-inline void checkOutline(ButtonPreview &button, const QColor &accent, int logicalWidth, const QColor &text)
+inline QColor checkOutline(ButtonPreview &button, const QColor &accent, int logicalWidth, const QColor &text)
 {
     const QImage pixels = button.capture();
     const int x = pixels.width() / 4;
@@ -85,6 +86,7 @@ inline void checkOutline(ButtonPreview &button, const QColor &accent, int logica
     }
     CHECK(pixels.pixelColor(x, y) != accent);
     checkText(button, pixels, text);
+    return pixels.pixelColor(0, y);
 }
-} // namespace x76c::style::tests
-#endif // X76C_STYLE_TESTS_BUTTONPIXELS_H
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_BUTTONPIXELS_H

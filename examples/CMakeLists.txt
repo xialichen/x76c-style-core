@@ -13,4 +13,8 @@ endfunction()
 x76c_add_example(X76CPathA X76C::StyleCore ThemeSnapshotHost/main.cpp ThemeSnapshotHost/Inspector.cpp)
 if(X76C_STYLECORE_BUILD_WIDGETS)
     x76c_add_example(X76CPathB X76C::StyleWidgets BusinessStyleHost/main.cpp)
+    x76c_add_example(X76CPathC X76C::StyleCore
+        StylePreviewHost/main.cpp StylePreviewHost/PreviewAppearance.cpp StylePreviewHost/PreviewSequence.cpp
+        StylePreviewHost/FillStyle.cpp StylePreviewHost/OutlineStyle.cpp)
+    target_link_libraries(X76CPathC PRIVATE Qt${X76CStyleCore_QtMajor}::Widgets)
 endif()

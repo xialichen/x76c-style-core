@@ -1,5 +1,5 @@
-#ifndef X76C_STYLE_TESTS_BUTTONPREVIEW_H
-#define X76C_STYLE_TESTS_BUTTONPREVIEW_H
+#ifndef X76C_STYLE_EXAMPLES_BUTTONPREVIEW_H
+#define X76C_STYLE_EXAMPLES_BUTTONPREVIEW_H
 
 #include <QApplication>
 #include <QColor>
@@ -26,7 +26,7 @@
         }                                                                                                              \
     } while (false)
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 inline void prepareButtonPalette()
 {
@@ -44,14 +44,7 @@ public:
     explicit ButtonPreview(QStyle &style) : QPushButton(tr("H"))
     {
         setStyle(&style);
-        setAttribute(Qt::WA_ShowWithoutActivating);
-        setFocusPolicy(Qt::NoFocus);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        resize(200, 80);
-        QFont label = font();
-        label.setPixelSize(32);
-        label.setBold(true);
-        setFont(label);
+        buildUi();
     }
 
     QImage capture()
@@ -77,6 +70,18 @@ public:
     }
 
 private:
+    void buildUi()
+    {
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        resize(200, 80);
+        QFont label = font();
+        label.setPixelSize(32);
+        label.setBold(true);
+        setFont(label);
+    }
+
     void paintEvent(QPaintEvent *event) override
     {
         QPushButton::paintEvent(event);
@@ -85,5 +90,5 @@ private:
 
     bool m_painted = false;
 };
-} // namespace x76c::style::tests
-#endif // X76C_STYLE_TESTS_BUTTONPREVIEW_H
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_BUTTONPREVIEW_H

@@ -23,10 +23,10 @@ endfunction()
 x76c_add_preview_test(FillStyle FillStyleTest.cpp "${previewDir}/FillStyle.cpp")
 x76c_add_preview_test(OutlineStyle OutlineStyleTest.cpp "${previewDir}/OutlineStyle.cpp")
 # 联合宿主也实例化了样式的内联和模板入口，只排除独立的主动写入对照。
-add_library(X76CPreviewObjects OBJECT SharedPreviewTest.cpp "${previewDir}/FillStyle.cpp" "${previewDir}/OutlineStyle.cpp")
+add_library(X76CPreviewObjects OBJECT SharedPreviewTest.cpp "${previewDir}/PreviewSequence.cpp" "${previewDir}/FillStyle.cpp" "${previewDir}/OutlineStyle.cpp")
 target_link_libraries(X76CPreviewObjects PRIVATE X76C::StyleCore Qt${X76CStyleCore_QtMajor}::Widgets)
 target_include_directories(X76CPreviewObjects PRIVATE "${previewDir}" "${PROJECT_SOURCE_DIR}/tests/core")
-x76c_add_preview_test(SharedPreview PreviewAppearance.cpp "$<TARGET_OBJECTS:X76CPreviewObjects>")
+x76c_add_preview_test(SharedPreview "${previewDir}/PreviewAppearance.cpp" "$<TARGET_OBJECTS:X76CPreviewObjects>")
 if(MSVC OR CMAKE_NM)
     add_test(NAME Widgets.PreviewCalls COMMAND "${CMAKE_COMMAND}"
         "-DOBJECTS=$<TARGET_OBJECTS:X76CPreviewObjects>"

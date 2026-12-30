@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [源码布局与命名](project-layout.md) · [构建验收](../validation/build.md) · [工具链探测](../validation/experiments.md#工具链探测)
 
-这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 换色预检](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[当前交付的示例 A 和 B](../validation/build.md#示例-a-和-b)，路径 C 留待后续。维护者的开发环境不构成额外的消费要求。
+这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 换色预检](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[示例 A、B、C](../validation/build.md#示例-abc)。路径 C 的两款样式直接使用 Qt Widgets，主题能力只取自 `X76C::StyleCore`，不要求全局换色后端。维护者的开发环境不构成额外的消费要求。
 
 ## Qt 版本支持与构建边界
 

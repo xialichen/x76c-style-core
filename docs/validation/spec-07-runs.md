@@ -18,7 +18,9 @@
 
 ## 独立样式与实际呈现
 
-使用完整开发预设的 Widgets 测试，另在仓库外把对应的测试源、[普通按钮夹具](../../tests/widgets/ButtonPreview.h)、[像素检查](../../tests/widgets/ButtonPixels.h) 和所需的[示例源码](../../examples/StylePreviewHost) 复制到同一目录。迁移完整安装包，`find_package(X76CStyleCore CONFIG REQUIRED)` 只取核心，宿主另找匹配的 Qt Widgets。用 `X76C::StyleCore` 和 `Qt5::Widgets` 或 `Qt6::Widgets` 链接，不使用 `X76C::StyleWidgets`。四套环境各测动态、静态安装及 Debug、Release。Windows 使用 `windows` 平台，若需从重定向的标准错误读取 Qt 日志，在子进程设置 `QT_FORCE_STDERR_LOGGING=1`、`QT_LOGGING_TO_CONSOLE=1`；Linux 在 WSLg 使用 `xcb`。等待窗口曝光和真实绘制，再抓取按钮图像，不比较整幅截图。
+使用完整开发预设的 Widgets 测试，另在仓库外把对应的测试源、[普通按钮夹具](../../examples/StylePreviewHost/ButtonPreview.h)、[像素检查](../../examples/StylePreviewHost/ButtonPixels.h) 和所需的[示例源码](../../examples/StylePreviewHost) 复制到同一目录。迁移完整安装包，`find_package(X76CStyleCore CONFIG REQUIRED)` 只取核心，宿主另找匹配的 Qt Widgets。用 `X76C::StyleCore` 和 `Qt5::Widgets` 或 `Qt6::Widgets` 链接，不使用 `X76C::StyleWidgets`。四套环境各测动态、静态安装及 Debug、Release。Windows 使用 `windows` 平台，若需从重定向的标准错误读取 Qt 日志，在子进程设置 `QT_FORCE_STDERR_LOGGING=1`、`QT_LOGGING_TO_CONSOLE=1`；Linux 在 WSLg 使用 `xcb`。等待窗口曝光和真实绘制，再抓取按钮图像，不比较整幅截图。
+
+以下逐票记录描述各票验收时的文件组合。#133 把按钮、像素检查和联合序列移入示例目录。当前复跑请用[完整开发预设](build.md#示例-abc)及 [Widgets 测试的实际源文件清单](../../tests/widgets/CMakeLists.txt)：单样式目标仍只编译各自的实现，联合测试另编译 `PreviewSequence.cpp` 和 `PreviewAppearance.cpp`，材质夹具只供测试使用。普通使用者直接运行[独立样式预览宿主](build.md#独立样式预览宿主)，不需要这些测试源。
 
 ### #109 · 仅填充样式（ADOPT-78）
 
@@ -34,7 +36,7 @@
 
 ### #111 · 未定制的菜单度量（ADOPT-94，联验 BASE-12 的委托）
 
-- 复跑 `Widgets.OutlineStyle` 的 `menuDelegation()`，独立宿主另带 [MenuBase.h](../../examples/StylePreviewHost/MenuBase.h)。应用只安装标准密度的 A；同一实现的紧凑 B 显式交给未全局安装的代理 P。用 `QPointer` 区分 A、B，先核对 P 的基础实例确为 B，再通过 P 调用 `sizeFromContents(CT_MenuItem)`。普通菜单项 `Open`、无控件、内容尺寸 `96 × 16`：A 前后均为 `96 × 32`，P 给出 `96 × 24`；本次 A 计数不变，B 增加一次，记录的标签、输入和输出与本次调用相符。另传 `96 × 37`，B 和 P 都返回 `96 × 37`，第一次记录不变。
+- 复跑 `Widgets.OutlineStyle` 的 `previewProxy()`，独立宿主另带 [MenuBase.h](../../examples/StylePreviewHost/MenuBase.h)。应用只安装标准密度的 A；同一实现的紧凑 B 显式交给未全局安装的代理 P。用 `QPointer` 区分 A、B，先核对 P 的基础实例确为 B，再通过 P 调用 `sizeFromContents(CT_MenuItem)`。普通菜单项 `Open`、无控件、内容尺寸 `96 × 16`：A 前后均为 `96 × 32`，P 给出 `96 × 24`；本次 A 计数不变，B 增加一次，记录的标签、输入和输出与本次调用相符。另传 `96 × 37`，B 和 P 都返回 `96 × 37`，第一次记录不变。
 - 同一 P 的按钮从蓝边 2 到绿边 4，白字不变，实际留白度量 `8 → 10`，菜单仍为 24，应用仍用 A。此记录不代替 BASE-77 的独立重试序列或 BASE-78 的供应、拒绝和释放验收。
 - 完整预设：Qt 5 每配置 69/69，Qt 6 每配置 68/68，共 548 次通过。独立迁移包 16/16 通过。
 
@@ -184,3 +186,42 @@
 - 四次独立从蓝色白字、宽度 2 开始，分别取消或销毁一方，再提交绿色黑字、宽度 4。另一方各收到一次变更并独立采用和绘制；留下的描边留白为 10。取消但未销毁的一方仍画蓝色白字；销毁的一方由弱观察确认释放。临时略掉描边取消时，入口计数检查失败。本组不继续供应重试。
 - 调用层对照：`Widgets.PreviewCalls` 检查实际链接到联合测试的两款样式对象及 `SharedPreviewTest.cpp` 中的真实调用点（包括内联和模板实例化）。仅将宿主主动设置外观的对照放在独立的 `PreviewAppearance.cpp`，不混入受检对象。在 Linux 用 `nm -u`、MSVC 用链接器 `/dump /symbols` 检查对 `QApplication`、`QGuiApplication` 的样式、字体和调色板设置入口的直接引用。以接管检查所需的 `QApplication::style()` 读取作正对照，不能取得有效符号时不判通过。WSLg Qt 5 Debug 在 `FillStyle::consider()` 临时插入 `QApplication::setFont(QApplication::font())`：运行时只有等值刷新，调用检查仍报 `QApplication7setFont`，还原后通过。另在内联 `FillStyle::unbind()` 临时插入同样的等值写入，取消阶段运行时仅见 `refresh=1`，调用检查从 `SharedPreviewTest.cpp.o` 查出 `QApplication7setFont`。还原后把取消实现移到受检的 `FillStyle.cpp`。此检查不对动态查找或外部代码归因，须与窗口观测配合。
 - 完整预设：Qt 5 每配置 71/71，Qt 6 每配置 70/70，共 564 次通过。独立迁移包 16/16 通过。
+
+## 路径 C 交付
+
+### #133 · 独立样式预览宿主（ADOPT-97）
+
+按[示例开关矩阵](build.md#可选目标验收)与[源码及迁移包步骤](build.md#独立样式预览宿主)复跑。根工程目标 `X76CPathC`、独立消费工程 `StylePreviewHost` 和专项测试使用相同的[样式与预览源码](../../examples/StylePreviewHost/)。不需要测试工程或样式插件即可运行示例。C1 验证明确交付独立实例后的成功委托；供应失败、归属冲突、接管与清理的专项验收仍由 [#8](https://github.com/xialichen/x76c-style-core/issues/8) 负责。
+
+**实际画面与采用结果**
+
+- C1：同一 `CT_MenuItem` 输入 96×16，应用的标准实例 A 返回 32，代理返回 24，独立紧凑实例 B 新增一次调用并返回 24。输入高度改为 37 时实际返回 37。先独立预览描边，再用不含宽度的契约独立预览填充，均在自己的上下文中从蓝色变为绿色。
+- 另建共享上下文。等价按钮保持白字、`Light` 和相同应用调色板，窗口曝光后取实际像素；留白读取 `PM_ButtonMargin`，不是由表中宽度推算。下表版本按「收到/采用」记录。
+
+| 步骤 | 上下文 | 填充 | 描边 | 主体 / 边框 | 逻辑边宽 / 留白 | 描边诊断 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| C2 | 0 | 0/0 | 0/0 | `#0000ff` / `#0000ff` | 2 / 8 | 无 |
+| C3 | 1 | 1/1 | 1/1 | `#00ff00` / `#00ff00` | 2 / 8 | 无 |
+| C4 | 2 | 2/2 | 2/1 | `#800080` / `#00ff00` | 2 / 8 | 缺 `border.width` |
+| C5 | 3 | 3/3 | 3/3 | `#800080` / `#800080` | 4 / 10 | 无 |
+
+- C5 的 `2 → 3` 通知只有宽度新增，描边从 1 恢复到 3 时颜色也更新。宿主从外观基线到两个预览释放共核对 10 个 `isolation` 采样点，样式、字体、调色板、`polish` 及卸载计数均为零。另有 #132 的纯刷新与主动写入对照。
+- 主序列结束后各用独立上下文：宿主选区从橙改红时两个按钮仍为绿色，版本仍为 1；只改主题文字时两处字形从白变青，主体和边框仍绿；撤去上层覆盖但下层仍有宽度 4 时，描边采用 2，紫边、留白 10。首次拒绝、`5 → 6`、`7 → 10` 及跨来源恢复由专项用例分别复跑。
+
+**工具与实际加载**
+
+四套环境均为 x86_64、C++17、Ninja Multi-Config（Ninja 1.12.1），Debug 和 Release 分开运行，`moc -v`、编译及运行 Qt 版本一致。Windows 用进程模块清单、Linux 用 `LD_DEBUG=libs` 的实际初始化记录核对库和插件，以下目录相对各自的 Qt 安装前缀。Linux 在 WSLg 的 `xcb` 窗口中验证，不推断其他桌面会话的结果。
+
+| 环境 | 编译器 / CMake | Qt | Core、Gui、Widgets 实载库 | 平台插件 |
+| --- | --- | --- | --- | --- |
+| Windows 11 x64 | MSVC 19.44 / 3.30.0-rc4 | 5.15.2 | `msvc2019_64/bin/Qt5{Core,Gui,Widgets}[d].dll` | `plugins/platforms/qwindows[d].dll` |
+| Windows 11 x64 | MSVC 19.44 / 3.30.0-rc4 | 6.5.3 | `msvc2019_64/bin/Qt6{Core,Gui,Widgets}[d].dll` | `plugins/platforms/qwindows[d].dll` |
+| Ubuntu 24.04 WSL2 x64 | GCC 13.3 / 3.28.3 | 5.15.16 | `x64-linux-dynamic` 的 `lib/libQt5{Core,Gui,Widgets}.so.5` | `plugins/platforms/libqxcb.so` |
+| Ubuntu 24.04 WSL2 x64 | GCC 13.3 / 3.28.3 | 6.5.3 | `gcc_64/lib/libQt6{Core,Gui,Widgets}.so.6` | `plugins/platforms/libqxcb.so` |
+
+Windows 的 `[d]` 仅在 Debug 出现。Linux Qt 5 的 Debug 库和插件目录均另带 `debug/` 前缀，Qt 6 两配置共用该套件的库和插件。两平台再按 Qt 5 → 6 → 5 顺序各复跑 Debug、Release 的 A、B、C，未复用其他套件的缓存。
+
+- 目标清单 80/80：每套环境用 CMake File API 读取根工程和子目录各 8 组开关及各自默认配置，再核对完整预设两配置。默认只生成动态核心；只启用示例时只有 A，示例与 Widgets 同开时有 A、B、C。关闭测试的 Release 运行共 32/32（每套环境根工程与子目录各跑 A 和 A、B、C 两组）。
+- 路径 C 进程取证 40/40：每套环境每配置各跑完整预设、动态与静态源码接入、动态与静态迁移核心包。仓库外只复制示例和独立消费工程，逐文件比对源码。动态方式只加载对应构建目录或迁移前缀下的 `X76CStyleCore`，静态方式不加载 StyleCore 动态库；所有 C 进程均未加载 `X76CStyleWidgets`。
+- 既有独立消费者 96/96：四套环境、两个配置各复跑主题快照、主题运行时、纯调色板预览和业务样式宿主的动态源码接入与完整包动态、静态接入。前三者使用无 Widgets 的精简套件，Linux 移除显示环境变量。以上专项检查不与 CTest 数量相加。
+- 完整预设：Qt 5 每配置 72/72，Qt 6 每配置 71/71，共 572 次通过。

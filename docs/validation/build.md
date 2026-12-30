@@ -57,7 +57,7 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 
 ## 可选目标验收
 
-以下是首期目标矩阵。当前 [#106](https://github.com/xialichen/x76c-style-core/issues/106) 只核对其中已交付的 A、B，含 C 的两行暂按 A、B 验收。示例和测试同时开启时，已有示例也注册为 CTest 用例。
+以下是首期目标矩阵。示例和测试同时开启时，已启用的示例也注册为 CTest 用例。三条路径的目标清单及实际运行结果见 [#133 验收记录](spec-07-runs.md#路径-c-交付)。
 
 分别用干净构建目录验证独立构建和子目录接入。以下三列依次对应 `X76C_STYLECORE_BUILD_WIDGETS`、`X76C_STYLECORE_BUILD_EXAMPLES`、`X76C_STYLECORE_BUILD_TESTS`。核对项目实际生成的库和可执行目标，而不只检查缓存变量。
 
@@ -75,9 +75,9 @@ Qt 6 的最低版本验证使用 6.5 系列的套件；更新的 Qt 6 次版本�
 -   不传项目选项时，即使宿主启用测试且 Qt Widgets 可用，结果也应与首行一致。完整开发预设应与末行一致。两种情况下默认链接形式均为动态库。
 -   禁用 Qt Widgets 包查找，前四组仍应能在具备各自必要依赖的环境中构建。显式开启 Widgets 则须在配置阶段报告缺失依赖，不得自动退回仅核心。
 
-### 示例 A 和 B
+### 示例 ABC
 
-普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，不开测试也能直接运行。两个目标均只链接公开入口。示例源码在 [examples/](../../examples/)；[独立消费测试](../../tests/integration/)直接编译同一份源码。迁移包验证时只复制对应的示例目录和测试工程，保留相对位置，不复制库源码。
+普通 CMake 入口沿用[最小默认](#可选目标验收)，逐项传入表中选项。`X76CPathA` 复用[路径 A 的独立快照宿主](path-a.md)，`X76CPathB` 复用[独立业务样式宿主](#独立业务样式宿主)，`X76CPathC` 复用[独立样式预览宿主](#独立样式预览宿主)。三者均只使用公开入口，不开测试也能直接运行。示例源码在 [examples/](../../examples/)；[独立消费测试](../../tests/integration/)直接编译同一份源码。迁移包验证时只复制对应的示例目录和测试工程，保留相对位置，不复制库源码。
 
 CMake 3.25+、Ninja Multi-Config，在根目录用完整开发预设复跑示例。为每套工具链设置独立的 `KIT`（如 `linux-x64-qt5.15.16`、`win-x64-qt6.5.3`），`QT_MAJOR` 取 `5` 或 `6`，`QT_PREFIX` 指向该套件，运行时库和插件也切换至该套件。**不能只修改 `QT_PREFIX` 后复用另一套 Qt 的构建目录**，缓存中的 `Qt5_DIR` 或 `Qt6_DIR` 仍会影响选择。
 
@@ -86,14 +86,53 @@ build_dir="build/development-${KIT:?}"
 cmake --preset development -B "$build_dir" -DQT_DEFAULT_MAJOR_VERSION="${QT_MAJOR:?}" \
     -DCMAKE_PREFIX_PATH="${QT_PREFIX:?}" -DCMAKE_CXX_STANDARD=17
 for config in Debug Release; do
-    cmake --build "$build_dir" --config "$config" --target X76CPathA X76CPathB
-    ctest --test-dir "$build_dir" -C "$config" -V -R '^Examples\.X76CPath[AB]$'
+    cmake --build "$build_dir" --config "$config" --target X76CPathA X76CPathB X76CPathC
+    ctest --test-dir "$build_dir" -C "$config" -V -R '^Examples\.X76CPath[ABC]$'
 done
 ```
 
-`development` 显式开启四项，`default` 不改变库默认选项。上例用 `-B` 覆盖预设目录，后两步也必须指定同一目录。`development-debug`、`development-release` 构建与测试预设只用于未覆盖目录、固定单一套件的 `build/development`。CMake 3.16 不使用预设；按[独立主题检查工具](#独立主题检查工具)和[独立业务样式宿主](#独立业务样式宿主)的普通入口，分别在不同目录以 `-DCMAKE_BUILD_TYPE=Debug`、`-DCMAKE_BUILD_TYPE=Release` 配置单配置生成器，使用对应配置的安装包和 Qt 运行库。
+`development` 显式开启四项，`default` 不改变库默认选项。上例用 `-B` 覆盖预设目录，后两步也必须指定同一目录。`development-debug`、`development-release` 构建与测试预设只用于未覆盖目录、固定单一套件的 `build/development`。CMake 3.16 不使用预设；按[独立主题检查工具](#独立主题检查工具)、[独立业务样式宿主](#独立业务样式宿主)和[独立样式预览宿主](#独立样式预览宿主)的普通入口，分别在不同目录以 `-DCMAKE_BUILD_TYPE=Debug`、`-DCMAKE_BUILD_TYPE=Release` 配置单配置生成器，使用对应配置的安装包和 Qt 运行库。
 
-B 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、`PAL-56` 窗口及绘制证据、两条流程结果；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
+B、C 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、B 的 `PAL-56` 窗口与两条流程结果、C 的菜单委托、逐步采用和实际按钮像素；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
+
+### 独立样式预览宿主
+
+[路径 C](../../examples/StylePreviewHost/main.cpp)不需要测试工程、样式插件、主题管理器或标准设计系统。根工程按上表同时启用 Widgets 和示例才生成 `X76CPathC`。这只是构建开关：两款业务样式需要 Qt Widgets，但不依赖 `X76C::StyleWidgets`。独立宿主只链接 `X76C::StyleCore` 和匹配的 `Qt5::Widgets` 或 `Qt6::Widgets`。
+
+**关闭测试直接运行。** 下面的命令在仓库根目录执行，使用 CMake 3.25+、Ninja Multi-Config 和已选好的 Qt 套件。每套工具链用独立目录；运行前按[必验环境](#必验环境)设置 Qt 运行库及平台插件。Windows 使用原生窗口，WSL2 使用 WSLg，不用 `offscreen` 替代窗口验收。
+
+```sh
+preview="build/preview-${KIT:?}"
+cmake -S . -B "$preview" -G "Ninja Multi-Config" -DCMAKE_PREFIX_PATH="${QT_PREFIX:?}" \
+    -DCMAKE_CXX_STANDARD=17 -DX76C_STYLECORE_BUILD_WIDGETS=ON \
+    -DX76C_STYLECORE_BUILD_EXAMPLES=ON -DX76C_STYLECORE_BUILD_TESTS=OFF
+cmake --build "$preview" --config Release --target X76CPathA X76CPathB X76CPathC
+# Linux；Windows 默认动态构建改运行 "$preview/src/core/Release/X76CPathC.exe"
+"$preview/examples/Release/X76CPathC"
+```
+
+**从源码和仅核心安装包分别接入。** [独立消费工程](../../tests/integration/StylePreviewHost/CMakeLists.txt)直接编译同一份示例。以下以 Release 动态库为例；`WORK` 为本套件专用的仓库外空目录（绝对路径）。复跑静态库时将 `X76C_STYLECORE_BUILD_SHARED` 设为 `OFF`，复跑 Debug 时改用该配置，每种组合均换一个空目录。Windows 使用 CMake 可识别的前缀路径。
+
+```sh
+host=tests/integration/StylePreviewHost
+example=examples/StylePreviewHost
+cmake -S "$host" -B "${WORK:?}/source" -G "Ninja Multi-Config" \
+    -DCMAKE_PREFIX_PATH="${QT_PREFIX:?}" -DCMAKE_CXX_STANDARD=17 -DX76C_STYLECORE_BUILD_SHARED=ON
+cmake --build "$WORK/source" --config Release
+ctest --test-dir "$WORK/source" -C Release -V
+cmake --install "$WORK/source" --config Release --prefix "$WORK/stage"
+mv "$WORK/stage" "$WORK/moved"
+mkdir -p "$WORK/copy/tests/integration" "$WORK/copy/examples"
+cp -R "$host" "$WORK/copy/tests/integration/"
+cp -R "$example" "$WORK/copy/examples/"
+cmake -S "$WORK/copy/$host" -B "$WORK/package" -G "Ninja Multi-Config" \
+    -DCMAKE_PREFIX_PATH="$WORK/moved;$QT_PREFIX" -DCMAKE_CXX_STANDARD=17 -DSTYLE_PREVIEW_HOST_USE_PACKAGE=ON
+cmake --build "$WORK/package" --config Release
+# 动态库：Linux 将 moved/lib 加入 LD_LIBRARY_PATH，Windows 将 moved/bin 加入 PATH。
+LD_LIBRARY_PATH="$WORK/moved/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ctest --test-dir "$WORK/package" -C Release -V
+```
+
+C1 用相同菜单输入检查标准实例 A 返回 32，代理 P 委托给独立紧凑实例 B 返回 24。先看描边、填充各自工作，再看共享上下文的 `C2`～`C5`。日志中 `fill`、`outline` 均按 `收到版本/采用版本` 输出。`isolation` 的样式、字体、配色、`polish` 和卸载计数应为零；不把无外观变化的刷新当成写入。主序列结束后，各用新上下文执行选区、文字和下层宽度对照，最后输出 `PATH-C complete`。新候选、跨版本恢复及切换来源见[专项验证](spec-07-runs.md)，不混入主序列。C1 仅验证成功交接与实际委托，供应失败、所有权冲突、接管及清理的完整验收由 [SPEC-08](https://github.com/xialichen/x76c-style-core/issues/8) 负责。
 
 ## 链接形式验收
 

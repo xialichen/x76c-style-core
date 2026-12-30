@@ -1,5 +1,7 @@
-#ifndef X76C_STYLE_TESTS_PREVIEWTHEME_H
-#define X76C_STYLE_TESTS_PREVIEWTHEME_H
+#ifndef X76C_STYLE_EXAMPLES_PREVIEWTHEME_H
+#define X76C_STYLE_EXAMPLES_PREVIEWTHEME_H
+
+#include "ButtonPreview.h"
 
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeDefinition.h>
@@ -12,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 inline TypeId previewType(const QString &name)
 {
@@ -51,7 +53,8 @@ inline ThemeState previewTheme(const QString &accent,
         entries.emplace_back(border, TokenDefinition::literal(*width));
     }
     const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, previewOptions());
+    CHECK(result.succeeded() && result.snapshot());
     return ThemeState(result.snapshot().value(), EffectiveAppearance::Light);
 }
-} // namespace x76c::style::tests
-#endif // X76C_STYLE_TESTS_PREVIEWTHEME_H
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_PREVIEWTHEME_H
