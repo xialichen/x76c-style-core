@@ -31,7 +31,7 @@ struct HostSubmissions final
 class Lifetime final : public QObject
 {
 public:
-    explicit Lifetime(QObject &instance)
+    explicit Lifetime(const QObject &instance)
     {
         initConnections(instance);
     }
@@ -42,7 +42,7 @@ public:
     }
 
 private:
-    void initConnections(QObject &instance)
+    void initConnections(const QObject &instance)
     {
         QObject::connect(&instance, &QObject::destroyed, this, [this]() { ++m_count; });
     }

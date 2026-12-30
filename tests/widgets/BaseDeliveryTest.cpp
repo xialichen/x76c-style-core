@@ -4,6 +4,7 @@
 #include "BusinessSupply.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
+#include "MarkedPreview.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
@@ -1132,6 +1133,74 @@ void stopTemporaryHandoff(PreviewAppearance &appearance)
     appearance.verify("preparation-released-cancelled-base");
 }
 
+void checkInitializationFailure(const BaseDelivery &failed)
+{
+    CHECK(failed.m_report.qualified() && failed.m_report.accepted());
+    CHECK(!failed.m_report.delivered() && !failed.m_candidate);
+    const std::optional<Diagnostic> reason = failed.m_report.diagnostic();
+    CHECK(reason && reason->id() == BaseDiagnostics::initializationFailed());
+    checkArgument(failed, QStringLiteral("resource"), QStringLiteral("previewBadge"));
+    checkArgument(failed, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
+    checkArgument(failed, QStringLiteral("requiredDensity"), QStringLiteral("Compact"));
+}
+
+void initializeAfterHandoff(PreviewAppearance &appearance)
+{
+    const quint64 before = OutlineStyle::constructionCount();
+    ObservedMenu owner;
+    std::unique_ptr<MenuBase> supplied = owner.create({MenuBase::Density::Compact});
+    const QPointer<MenuBase> original = owner.instance();
+    std::optional<Lifetime> proxy;
+    const auto load = [&supplied, &proxy, original, before, &appearance](const OutlineStyle &candidate)
+    {
+        CHECK(!supplied && !proxy && original && OutlineStyle::constructionCount() == before + 1);
+        CHECK(candidate.baseStyle() == original && original->proxy() == &candidate && original->parent() == &candidate);
+        CHECK(QApplication::style() != &candidate && !candidate.bound());
+        proxy.emplace(candidate);
+        checkConflict(*original, QStringLiteral("proxy"));
+        appearance.verify("owned-before-initialization");
+        return QImage{};
+    };
+    const BaseDelivery missing = prepareMarkedPreview(std::unique_ptr<MenuBase>{}, load);
+    checkRejected(missing, BaseDiagnostics::missingBase());
+    CHECK(!proxy && OutlineStyle::constructionCount() == before);
+    appearance.verify("missing-before-initialization");
+    const BaseDelivery noSource = prepareMarkedPreview(std::move(supplied), {});
+    checkRejected(noSource, BaseDiagnostics::missingBadgeSource());
+    CHECK(supplied && supplied.get() == original && !proxy && OutlineStyle::constructionCount() == before);
+    appearance.verify("missing-badge-source");
+    const BaseDelivery failed = prepareMarkedPreview(std::move(supplied), load);
+    checkInitializationFailure(failed);
+    CHECK(!supplied && !original && proxy && proxy->count() == 1 && OutlineStyle::constructionCount() == before + 1);
+    owner.checkCleared();
+    appearance.verify("discarded-during-initialization");
+}
+
+QImage makeBadge(const OutlineStyle &candidate)
+{
+    CHECK(candidate.baseStyle() && candidate.baseStyle()->proxy() == &candidate);
+    QImage image(8, 8, QImage::Format_ARGB32);
+    image.fill(Qt::cyan);
+    return image;
+}
+
+void previewWithBadge(PreviewAppearance &appearance)
+{
+    ObservedMenu owner;
+    BaseDelivery delivery = prepareMarkedPreview(owner.create({MenuBase::Density::Compact}), makeBadge);
+    checkDelivered(delivery);
+    Lifetime proxy(*delivery.m_candidate);
+    const QImage badge = delivery.m_candidate->property("previewBadge").value<QImage>();
+    CHECK(badge.size() == QSize(8, 8) && badge.pixelColor(3, 3) == Qt::cyan);
+    CHECK(owner.instance());
+    checkMenuDelegation(*delivery.m_candidate, *owner.instance(), 24);
+    appearance.verify("badge-initialized");
+    delivery.m_candidate.reset();
+    CHECK(proxy.count() == 1);
+    owner.checkCleared();
+    appearance.verify("badge-released");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1166,6 +1235,8 @@ void testBaseDelivery(PreviewAppearance &appearance)
     retryRequiresAnimation(appearance);
     stopOwnedHandoff(appearance);
     stopTemporaryHandoff(appearance);
+    initializeAfterHandoff(appearance);
+    previewWithBadge(appearance);
     retainPreview(appearance);
 }
 
