@@ -7,9 +7,14 @@
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
 #include "PreviewTheme.h"
+#include <QColor>
 #include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QIcon>
+#include <QImage>
+#include <QPainter>
+#include <QPixmap>
 #include <QUuid>
 #include <initializer_list>
 #include <x76c/style/DiagnosticArguments.h>
@@ -199,6 +204,33 @@ void retainPreview(PreviewAppearance &appearance)
     appearance.verify("separate-host-change");
 }
 
+void checkMenuOptions(const QStyle &style, bool animated, bool icons)
+{
+    QImage canvas(96, 24, QImage::Format_ARGB32_Premultiplied);
+    canvas.fill(Qt::white);
+    QPixmap icon(12, 12);
+    const QColor marker(245, 17, 161);
+    icon.fill(marker);
+    QStyleOptionMenuItem item;
+    item.state = QStyle::State_Enabled;
+    item.menuItemType = QStyleOptionMenuItem::Normal;
+    item.rect = canvas.rect();
+    item.icon = QIcon(icon);
+    QPainter painter(&canvas);
+    style.drawControl(QStyle::CE_MenuItem, &item, &painter);
+    painter.end();
+    bool painted = false;
+    for (int y = 0; y < canvas.height(); ++y)
+    {
+        for (int x = 0; x < canvas.width(); ++x)
+        {
+            painted |= canvas.pixelColor(x, y) == marker;
+        }
+    }
+    CHECK(painted == icons);
+    CHECK(style.styleHint(QStyle::SH_Widget_Animation_Duration, &item) == (animated ? 180 : 0));
+}
+
 class ObservedMenu final
 {
 public:
@@ -222,6 +254,8 @@ public:
         CHECK(m_base && m_lifetime && m_lifetime->count() == 0);
         CHECK(!m_base->settings().m_animations && m_base->settings().m_icons == icons);
         Lifetime proxyLife(*delivery.m_candidate);
+        checkMenuOptions(*m_base, false, icons);
+        checkMenuOptions(*delivery.m_candidate, false, icons);
         checkMenuDelegation(*delivery.m_candidate, *m_base, 24);
         delivery.m_candidate.reset();
         CHECK(proxyLife.count() == 1);
@@ -293,7 +327,7 @@ void checkCompactRequest(PreviewAppearance &appearance, QPointer<MenuBase> curre
     const BusinessRequirements required{MenuBase::Density::Compact, false};
     CHECK(current && menuSize(*current) == QSize(96, originalHeight));
     BaseDelivery preview = rebuildBusiness(
-        current, [&compact]() { return compact.create({MenuBase::Density::Compact, false, true}); }, required);
+        current, [&compact]() { return compact.create({MenuBase::Density::Compact, false}); }, required);
     compact.previewCompact(preview, true);
     CHECK(current && menuSize(*current) == QSize(96, originalHeight));
     appearance.verify("requested-compact");
@@ -312,6 +346,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     CHECK(OutlineStyle::constructionCount() == created);
     checkRejected(omitted, BaseDiagnostics::missingBase());
     appearance.verify("missing-base");
+    checkMenuOptions(*QApplication::style(), true, true);
     checkCompactRequest(appearance, dynamic_cast<MenuBase *>(QApplication::style()), 32);
     retainPreview(appearance);
 }
@@ -364,23 +399,29 @@ void testRequiredSettings()
 {
     using Density = MenuBase::Density;
     PreviewAppearance appearance;
-    const MenuBase::Settings saved{Density::Compact, false, false};
+    MenuBase::Settings saved;
+    saved.m_density = Density::Compact;
+    saved.m_animations = false;
+    saved.m_icons = false;
     const QPointer<MenuBase> current = appearance.establish(saved);
     CHECK(current && !current->settings().m_animations && !current->settings().m_icons);
     CHECK(menuSize(*current) == QSize(96, 24));
+    checkMenuOptions(*current, false, false);
     const BusinessRequirements required{saved.m_density, false};
     const quint64 count = OutlineStyle::constructionCount();
     ObservedMenu standard;
-    const BaseDelivery wrong =
-        rebuildBusiness(current, [&standard]() { return standard.create({Density::Standard, false, true}); }, required);
+    MenuBase::Settings standardSettings;
+    standardSettings.m_animations = false;
+    const BaseDelivery wrong = rebuildBusiness(
+        current, [&standard, standardSettings]() { return standard.create(standardSettings); }, required);
     checkRejected(wrong, BaseDiagnostics::densityMismatch());
     standard.checkCleared();
     checkArgument(wrong, QStringLiteral("required"), QStringLiteral("Compact"));
     checkArgument(wrong, QStringLiteral("actual"), QStringLiteral("Standard"));
     appearance.verify("density-refused");
     ObservedMenu animations;
-    const BaseDelivery animated = rebuildBusiness(
-        current, [&animations]() { return animations.create({Density::Compact, true, true}); }, required);
+    const BaseDelivery animated =
+        rebuildBusiness(current, [&animations]() { return animations.create({Density::Compact}); }, required);
     checkRejected(animated, BaseDiagnostics::animationMismatch());
     animations.checkCleared();
     checkArgument(animated, QStringLiteral("required"), false);
