@@ -6,6 +6,10 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 **首期基础能力已通过[八份规格联合验收](docs/validation/first-milestone.md)。** 从[三个独立示例](#运行示例)选择接入方式。只处理主题数据、保留已有样式换色，或开发共享主题的样式库，都不要求安装指定样式。验收基线不代表正式发布或长期兼容承诺。
 
+[公共契约边界](docs/engineering/public-contract.md)说明使用者可依赖的接口、行为和构建约定，以及它们与示例代码的区别。预览版在同一兼容系列内支持重新构建后向新版升级，不能假定只替换动态库即可。见[预览版兼容策略](docs/engineering/preview-compatibility.md)。
+
+首个计划公开发行的版本是 **0.1.0 — Developer Preview**，尚未发行。首发提供源码，使用者自行提供 Qt，可嵌入工程或自行构建安装。见[平台支持与首发补验](docs/engineering/platform-support.md)、[版本治理](docs/engineering/versioning.md)和[变更记录](CHANGELOG.md)。
+
 ## 按需接入
 
 | 目标 | 使用入口 |
@@ -715,5 +719,9 @@ if (id && result.hasValue())
 -   复核设计取舍：[架构复盘清单](docs/architecture-review.md) · [ADR 分类索引](docs/adr/README.md)
 -   复跑验收：[规格与测试](docs/validation/first-regression.md) · [安装包组合回归](tests/integration/FirstJoint/) · [Linux Qt 6.5 维护清单](tools/qt65-linux/)
 -   准备开发：[构建与平台](docs/engineering/build-and-platforms.md) · [代码风格](docs/coding-style.md) · [工程与发布待办](docs/roadmap/open-questions.md) · [规格与工单](docs/agents/issue-tracker.md)
+
+## 许可证
+
+除另有声明外，本仓库的代码、示例和文档采用 [MIT 许可证](LICENSE)。第三方材料保留各自的版权与许可，见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 X76C · Identity in Code.

@@ -9,10 +9,10 @@
 | 分类 | 份数 | 约束对象 |
 | --- | ---: | --- |
 | [架构与跨模块行为](#架构与跨模块行为) | 101 | 约束职责、依赖、选择权、状态一致性及扩展协议。 |
-| [首期范围与工程基线](#首期范围与工程基线) | 12 | 约束验收范围、构建与消费方式。开发工具的选择不等于消费方必须使用同一环境。 |
-| [接口与详细设计](#接口与详细设计) | 42 | 约束具体输入、类型、返回方式、生命周期或错误语义。功能规格和施工工单仍按[项目约定](../agents/issue-tracker.md)维护。 |
+| [首期范围与工程基线](#首期范围与工程基线) | 19 | 约束验收范围、构建与消费方式。开发工具的选择不等于消费方必须使用同一环境。 |
+| [接口与详细设计](#接口与详细设计) | 43 | 约束具体输入、类型、返回方式、生命周期或错误语义。功能规格和施工工单仍按[项目约定](../agents/issue-tracker.md)维护。 |
 | [首期内部实现选择](#首期内部实现选择) | 5 | 记录私有表示，不将它提升为公共契约。混合记录中的公共保证仍然有效，例如 0139 要求显式构造，不向调用者暴露存储类型。 |
-| 合计 | 160 | 仅统计现有的编号记录。 |
+| 合计 | 168 | 仅统计现有的编号记录。 |
 
 ## 架构与跨模块行为
 
@@ -169,10 +169,17 @@
 | 决策与理由 | 对应正文 |
 | --- | --- |
 | [0076 · 首期用三条接入路径验证基础能力](0076-first-milestone-three-integration-paths.md) | [首期交付范围](../roadmap/first-milestone.md#首期交付范围) |
+| [0164 · 首次公开预览以独立接入为门槛，不等待特定下游完成迁移](0164-independent-developer-preview.md) | [首期版本定位](../roadmap/first-release.md#v1--版本定位与交付目标) |
+| [0165 · 按使用者能依赖的约定划定公共契约](0165-consumer-facing-public-contract.md) | [公共契约边界](../engineering/public-contract.md) |
+| [0166 · 预览兼容系列保证重新构建后的向后兼容，不保证跨版本二进制替换](0166-preview-rebuild-compatibility.md) | [开发者预览版兼容策略](../engineering/preview-compatibility.md) |
+| [0168 · 按 0.y 划分预览兼容系列，修订版只做兼容维护](0168-preview-version-lines.md) | [预览版编号与变更治理](../engineering/versioning.md) |
+| [0170 · 预览版安装包按次版本匹配兼容系列](0170-preview-package-version-matching.md) | [安装包版本查找](../engineering/versioning.md#安装包版本查找) |
+| [0171 · 正式源码包按上传文件校验，不依赖平台按需压缩的字节](0171-release-asset-integrity.md) | [正式源码包与校验](../engineering/versioning.md#正式源码包与校验) |
 | [0078 · 首期用同一份源码支持 Qt 5.15 与 Qt 6，分别构建](0078-qt5-qt6-shared-source-separate-builds.md) | [Qt 版本支持与构建边界](../engineering/build-and-platforms.md#qt-版本支持与构建边界) |
 | [0079 · 统一以 C++17 为最低语言标准](0079-cxx17-minimum-standard.md) | [C++ 语言基线](../engineering/build-and-platforms.md#c-语言基线) |
 | [0080 · 分离 CMake 消费兼容目标与开发环境基线](0080-cmake-consumer-and-development-baselines.md) | [CMake 版本与接入方式](../engineering/build-and-platforms.md#cmake-版本与接入方式) |
 | [0084 · 首期只验收 Windows x64 和 Linux x64，其他目标按需验证](0084-first-milestone-windows-linux-x64.md) | [首期平台与按需验证范围](../engineering/build-and-platforms.md#首期平台与按需验证范围) |
+| [0169 · 首发保留最低兼容基线，另验处于常规支持期的环境](0169-platform-support-and-release-verification.md) | [平台支持与首发补验](../engineering/platform-support.md) |
 | [0085 · Qt 6 系列最低支持 Qt 6.5](0085-qt6-minimum-6-5.md) | [Qt 版本支持与构建边界](../engineering/build-and-platforms.md#qt-版本支持与构建边界) |
 | [0086 · Windows 日常开发优先使用 MSVC v143](0086-windows-msvc-v143-development.md) | [Windows x64 开发与验证环境](../engineering/build-and-platforms.md#windows-x64-开发与验证环境) |
 | [0087 · Linux 开发使用 GCC、Ninja Multi-Config 和相互隔离的 vcpkg 动态 Qt](0087-linux-gcc-isolated-dynamic-qt.md) | [Linux x64 开发与验证环境](../engineering/build-and-platforms.md#linux-x64-开发与验证环境) |
@@ -193,6 +200,7 @@
 | 决策与理由 | 对应正文 |
 | --- | --- |
 | [0094 · 公共 API 结合 Qt 领域类型与 C++17 语义](0094-qt-domain-types-and-cxx17-api-semantics.md) | [公共 API 的类型与语义](../design/operation-results.md#公共-api-的类型与语义) |
+| [0167 · 业务决策依赖的公开结果枚举默认封闭](0167-closed-operation-outcomes.md) | [结果枚举与扩展](../engineering/preview-compatibility.md#结果枚举与扩展) |
 | [0119 · 按接口约定快速失败，复用 Qt 致命消息机制](0119-explicit-fail-fast-via-qt.md) | [公共接口的快速失败边界](../design/operation-results.md#公共接口的快速失败边界) |
 
 ### Token 标识与解析

@@ -4,6 +4,27 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。不同样式�
 
 ## Language
 
+**StyleCore 开发者预览版（StyleCore Developer Preview）**:
+面向 Qt 应用和样式库开发者、可固定版本用于真实工程评估和受控接入的 StyleCore 发行版本。它不代表维护者已对后续升级作出长期稳定兼容承诺。
+
+**StyleCore 发行候选提交（StyleCore Release Candidate Commit）**:
+为一次发行选定的确切源码版本，是该次交付检查和人工批准的共同对象。选定它不表示已经发行，也不要求另发带有 `-rc` 后缀的版本。
+
+**StyleCore 正式源码包（StyleCore Release Source Archive）**:
+维护者从**StyleCore 发行候选提交**制作、核验并随发行上传的源码归档。其校验依据是实际上传的文件，区别于托管平台按需生成的下载包。
+
+**StyleCore 公共契约（StyleCore Public Contract）**:
+某一 StyleCore 发行版本明确提供给使用者的接口、可观察行为和工程接入约定。它界定该版本可以依赖的内容，不表示这些约定在后续版本中保持多久。
+
+**预览兼容系列（Preview Compatibility Line）**:
+一组对既有使用者保持**StyleCore 公共契约**向后兼容的**StyleCore 开发者预览版**。系列内的保证面向重新构建后的使用，不意味着跨版本二进制可以直接替换。
+
+**弃用过渡系列（Deprecation Transition Line）**:
+从首个发行版本起明确宣布某项公共能力弃用，并在整个系列内保留原有**StyleCore 公共契约**供使用者迁移的**预览兼容系列**。
+
+**StyleCore 平台支持等级（StyleCore Platform Support Tier）**:
+维护者对一类使用环境承担的兼容与维护责任。它与特定发行版本在某个具体环境中的验证状态分别判断。
+
 **样式引擎（Style Engine）**:
 决定控件如何绘制、如何度量尺寸的一套规则。
 
