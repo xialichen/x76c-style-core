@@ -345,16 +345,22 @@ ThemeState durationInsteadOfWidth()
     return ThemeState(prepared.snapshot().value(), EffectiveAppearance::Light);
 }
 
-void durationIsNotBelowMinimum()
+std::unique_ptr<OutlineStyle> strictOutline(ThemeContext &context, const QUuid &source)
 {
-    ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
-    const QUuid source = QUuid::createUuid();
     std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
     CHECK(style);
     const Result<Dimension> minimum = Dimension::fromPixels(2);
     style->setMinimumWidth(minimum.value());
     style->bind(context, source);
     CHECK(style->ready() && style->adoption());
+    return style;
+}
+
+void durationIsNotBelowMinimum()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = strictOutline(context, source);
     const QUuid instance = style->adoption()->m_instance;
     CHECK(context.submit(durationInsteadOfWidth()).confirmedRevision() == 1);
     CHECK(style->adoption());
@@ -431,12 +437,7 @@ QStringList rejectionLabels()
 {
     ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
     const QUuid source = QUuid::createUuid();
-    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
-    CHECK(style);
-    const Result<Dimension> minimum = Dimension::fromPixels(2);
-    style->setMinimumWidth(minimum.value());
-    style->bind(context, source);
-    CHECK(style->ready() && style->adoption());
+    std::unique_ptr<OutlineStyle> style = strictOutline(context, source);
     const QUuid instance = style->adoption()->m_instance;
 
     struct Sample
