@@ -55,6 +55,11 @@ FillStyle::FillStyle(ThemeContext &context, const QUuid &source, const ButtonTok
 {
 }
 
+void FillStyle::unbind() noexcept
+{
+    m_subscription.cancel();
+}
+
 void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision, const ThemeStateChange *change)
 {
     static const DesignType COLOR = colorType();
