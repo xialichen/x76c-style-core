@@ -152,11 +152,37 @@ void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, st
         result.m_status = ready() ? Adoption::Status::Retained : Adoption::Status::Unavailable;
         return;
     }
+    refresh(state, result);
     m_state = state;
-    m_width = logicalWidth(state.snapshot());
-    m_highlight = state.appearance() == EffectiveAppearance::Dark;
     result.m_active = result.m_attempt;
     result.m_status = Adoption::Status::Adopted;
+}
+
+void OutlineStyle::refresh(const ThemeState &state, const Adoption &report)
+{
+    m_recoveryDifference.reset();
+    if (m_recovery == Recovery::CompareEndpoints && m_state && report.m_active && report.m_previousRevision &&
+        report.m_active->m_source == report.m_attempt.m_source &&
+        report.m_active->m_revision < *report.m_previousRevision)
+    {
+        try
+        {
+            m_recoveryDifference = ThemeStateReconciliation::compare(*m_state, state);
+        }
+        catch (...)
+        {
+            // 第三方值的比较器可能抛出异常。新状态已通过局部检查，可直接完整刷新。
+            m_recoveryDifference.reset();
+        }
+    }
+    if (!m_recoveryDifference || m_recoveryDifference->m_changes.kind(WIDTH))
+    {
+        m_width = logicalWidth(state.snapshot());
+    }
+    if (!m_recoveryDifference || m_recoveryDifference->m_appearanceChanged)
+    {
+        m_highlight = state.appearance() == EffectiveAppearance::Dark;
+    }
 }
 
 void OutlineStyle::drawControl(ControlElement element,
