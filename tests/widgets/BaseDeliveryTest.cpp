@@ -1,5 +1,6 @@
 #include "BaseDeliveryTest.h"
 #include "BaseDelivery.h"
+#include "BaseSelection.h"
 #include "BusinessSupply.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
@@ -16,9 +17,11 @@
 #include <QImage>
 #include <QPainter>
 #include <QPixmap>
+#include <QStyleFactory>
 #include <QUuid>
 #include <QVariant>
 #include <QVariantAnimation>
+#include <functional>
 #include <initializer_list>
 #include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/ThemeChangeSet.h>
@@ -403,6 +406,109 @@ private:
     QPointer<QWidget> m_widgetPreview;
 };
 
+class SelectedCreation final
+{
+public:
+    std::unique_ptr<QStyle> operator()(PreviewImplementation implementation, std::optional<MenuBase::Density> density)
+    {
+        CHECK(!m_life);
+        std::unique_ptr<QStyle> style;
+        if (implementation == PreviewImplementation::Fusion)
+        {
+            ++m_fusion;
+            CHECK(!density);
+            style.reset(QStyleFactory::create(QStringLiteral("Fusion")));
+        }
+        else
+        {
+            ++m_business;
+            style = std::make_unique<MenuBase>(density.value_or(MenuBase::Density::Standard));
+        }
+        CHECK(style);
+        m_instance = style.get();
+        m_life.emplace(*style);
+        return style;
+    }
+
+    void release(BaseDelivery &delivery) const
+    {
+        CHECK(m_instance && m_life && m_life->count() == 0);
+        CHECK(delivery.m_candidate && delivery.m_candidate->baseStyle() == m_instance);
+        Lifetime proxy(*delivery.m_candidate);
+        delivery.m_candidate.reset();
+        CHECK(!m_instance && proxy.count() == 1 && m_life->count() == 1);
+    }
+
+    int m_fusion = 0;
+    int m_business = 0;
+    QPointer<QStyle> m_instance;
+
+private:
+    std::optional<Lifetime> m_life;
+};
+
+void requiredFusion(PreviewAppearance &appearance)
+{
+    SelectedCreation creator;
+    PreviewRequest request;
+    request.m_proxy.m_implementation = PreviewImplementation::Fusion;
+    BaseDelivery delivery = supplySelected(request, std::ref(creator));
+    checkDelivered(delivery);
+    CHECK(creator.m_fusion == 1 && creator.m_business == 0);
+    CHECK(creator.m_instance && creator.m_instance != QApplication::style());
+    CHECK(delivery.m_candidate->baseStyle() == creator.m_instance);
+    CHECK(menuSize(*delivery.m_candidate) == menuSize(*creator.m_instance));
+    appearance.verify("required-fusion");
+    creator.release(delivery);
+    appearance.verify("released-fusion");
+}
+
+void conflictingSelection(PreviewAppearance &appearance)
+{
+    using Implementation = PreviewImplementation;
+    const quint64 created = OutlineStyle::constructionCount();
+    SelectedCreation creator;
+    PreviewRequest request;
+    request.m_proxy.m_implementation = Implementation::Fusion;
+    request.m_application.m_implementation = Implementation::Business;
+    const BaseDelivery conflict = supplySelected(request, std::ref(creator));
+    checkRejected(conflict, BaseDiagnostics::implementationConflict());
+    checkArgument(conflict, QStringLiteral("proxy"), QStringLiteral("Fusion"));
+    checkArgument(conflict, QStringLiteral("application"), QStringLiteral("BusinessStyle"));
+    CHECK(creator.m_fusion == 0 && creator.m_business == 0 && OutlineStyle::constructionCount() == created);
+    appearance.verify("implementation-conflict");
+    request.m_proxy = {Implementation::Business, MenuBase::Density::Compact};
+    request.m_application.m_density = MenuBase::Density::Standard;
+    const BaseDelivery density = supplySelected(request, std::ref(creator));
+    checkRejected(density, BaseDiagnostics::densityConflict());
+    checkArgument(density, QStringLiteral("proxy"), QStringLiteral("Compact"));
+    checkArgument(density, QStringLiteral("application"), QStringLiteral("Standard"));
+    CHECK(creator.m_fusion == 0 && creator.m_business == 0 && OutlineStyle::constructionCount() == created);
+    appearance.verify("density-conflict");
+}
+
+void recommendedFusion(PreviewAppearance &appearance)
+{
+    SelectedCreation creator;
+    PreviewRequest request;
+    request.m_recommendation = PreviewImplementation::Fusion;
+    const quint64 before = OutlineStyle::constructionCount();
+    const BaseDelivery omitted = supplySelected(request, std::ref(creator));
+    checkRejected(omitted, BaseDiagnostics::missingBase());
+    CHECK(creator.m_business == 0 && creator.m_fusion == 0 && OutlineStyle::constructionCount() == before);
+    appearance.verify("no-implicit-recommendation");
+    request.m_application = {PreviewImplementation::Business, MenuBase::Density::Compact};
+    BaseDelivery delivery = supplySelected(request, std::ref(creator));
+    checkDelivered(delivery);
+    CHECK(creator.m_business == 1 && creator.m_fusion == 0);
+    MenuBase *base = dynamic_cast<MenuBase *>(creator.m_instance.data());
+    CHECK(base && delivery.m_candidate->baseStyle() == base);
+    checkMenuDelegation(*delivery.m_candidate, *base, 24);
+    appearance.verify("business-over-recommendation");
+    creator.release(delivery);
+    appearance.verify("released-business");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -418,6 +524,9 @@ void testBaseDelivery(PreviewAppearance &appearance)
     appearance.verify("missing-base");
     checkMenuOptions(*QApplication::style(), {});
     checkCompactRequest(appearance, dynamic_cast<MenuBase *>(QApplication::style()), 32);
+    requiredFusion(appearance);
+    conflictingSelection(appearance);
+    recommendedFusion(appearance);
     retainPreview(appearance);
 }
 
