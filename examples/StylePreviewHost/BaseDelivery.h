@@ -19,9 +19,10 @@ class DeliveryReport final
 public:
     enum class Stage
     {
-        Rejected,  ///< 未取得合格实例；原有实例不改变归属。
-        Cancelled, ///< 合格实例尚未被接管；仍由原持有者处置。
-        Delivered  ///< 已取得合格实例，代理已接管，调用者已取得候选。
+        Rejected,             ///< 未取得合格实例；原有实例不改变归属。
+        Cancelled,            ///< 合格实例尚未被接管；仍由原持有者处置。
+        InitializationFailed, ///< 代理已接管合格实例，初始化失败，未向外部交付候选。
+        Delivered             ///< 已取得合格实例，代理已接管，调用者已取得候选。
     };
 
     explicit DeliveryReport(Stage stage, std::optional<Diagnostic> diagnostic = {})
@@ -36,7 +37,7 @@ public:
 
     [[nodiscard]] bool accepted() const noexcept
     {
-        return delivered();
+        return m_stage == Stage::InitializationFailed || delivered();
     }
 
     [[nodiscard]] bool delivered() const noexcept
@@ -96,6 +97,16 @@ inline DiagnosticId borrowOnly()
 inline DiagnosticId handoffCancelled()
 {
     return identifier(QStringLiteral("HandoffCancelled"));
+}
+
+inline DiagnosticId initializationFailed()
+{
+    return identifier(QStringLiteral("InitializationFailed"));
+}
+
+inline DiagnosticId missingBadgeSource()
+{
+    return identifier(QStringLiteral("MissingBadgeSource"));
 }
 
 } // namespace BaseDiagnostics
