@@ -105,6 +105,12 @@ void OutlineStyle::unbind()
 {
     m_subscription.reset();
     m_context.clear();
+    m_deferNext = false;
+    if (m_pending)
+    {
+        // 即使重订同一来源、同一版本，也不是原来的接收关系。
+        m_pending->m_current = false;
+    }
 }
 
 ThemeStateReconciliation::Continuity OutlineStyle::assessCurrent(const ThemeStateChange &change) const noexcept
@@ -129,36 +135,71 @@ void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, st
     {
         return;
     }
-    if (!m_adoption)
+    if (m_pending)
     {
-        m_adoption.emplace();
+        m_pending->m_current = false;
     }
-    m_adoption->recordDelivery(previous);
+    m_lastDelivery = state;
+    m_deliveryLog.recordDelivery(previous);
+    m_deliveryLog.m_attempt = attempt;
     static const DesignType COLOR = builtIn(QStringLiteral("Color"));
     static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
     const ConsumerCheck check =
         ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
-    m_lastDelivery = state;
-    Adoption &result = *m_adoption;
-    result.m_attempt = attempt;
-    result.m_diagnostics = check.diagnostics();
-    if (check.satisfied() && m_minimumWidth)
+    Preparation work{state, m_deliveryLog, m_minimumWidth};
+    work.m_report.m_diagnostics = check.diagnostics();
+    if (std::exchange(m_deferNext, false))
     {
-        const Dimension width = state.snapshot().designValue(WIDTH).value().asDimension().value();
-        if (width.pixels() < m_minimumWidth->pixels())
-        {
-            result.m_diagnostics.append(insufficientWidth(width.pixels(), m_minimumWidth->pixels()));
-        }
-    }
-    if (!result.m_diagnostics.isEmpty())
-    {
-        result.m_status = ready() ? Adoption::Status::Retained : Adoption::Status::Unavailable;
+        m_pending = std::move(work);
         return;
     }
-    refresh(state, result);
-    m_state = state;
-    result.m_active = result.m_attempt;
-    result.m_status = Adoption::Status::Adopted;
+    complete(std::move(work));
+}
+
+std::optional<OutlineStyle::Completion> OutlineStyle::finishPendingAdoption()
+{
+    if (!m_pending)
+    {
+        return std::nullopt;
+    }
+    Preparation work = std::move(*m_pending);
+    m_pending.reset();
+    return complete(std::move(work));
+}
+
+OutlineStyle::Completion OutlineStyle::complete(Preparation work)
+{
+    Adoption &result = work.m_report;
+    if (result.m_diagnostics.isEmpty() && work.m_minimum)
+    {
+        const Dimension width = work.m_state.snapshot().designValue(WIDTH).value().asDimension().value();
+        if (width.pixels() < work.m_minimum->pixels())
+        {
+            result.m_diagnostics.append(insufficientWidth(width.pixels(), work.m_minimum->pixels()));
+        }
+    }
+    const Completion completion{result.m_diagnostics.isEmpty(), work.m_current && bound()};
+    if (!completion.m_current)
+    {
+        return completion;
+    }
+    if (m_adoption)
+    {
+        result.m_active = m_adoption->m_active;
+    }
+    if (completion.m_compatible)
+    {
+        refresh(work.m_state, result);
+        m_state = std::move(work.m_state);
+        result.m_active = result.m_attempt;
+        result.m_status = Adoption::Status::Adopted;
+    }
+    else
+    {
+        result.m_status = ready() ? Adoption::Status::Retained : Adoption::Status::Unavailable;
+    }
+    m_adoption = std::move(result);
+    return completion;
 }
 
 void OutlineStyle::refresh(const ThemeState &state, const Adoption &report)
