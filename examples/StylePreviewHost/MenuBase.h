@@ -2,6 +2,9 @@
 #define X76C_STYLE_EXAMPLES_MENUBASE_H
 
 #include <QCommonStyle>
+#include <QIcon>
+#include <QPainter>
+#include <QRect>
 #include <QSize>
 #include <QString>
 #include <QStyleOptionMenuItem>
@@ -61,6 +64,47 @@ public:
     [[nodiscard]] Settings settings() const noexcept
     {
         return m_settings;
+    }
+
+    int styleHint(StyleHint hint,
+                  const QStyleOption *option = nullptr,
+                  const QWidget *widget = nullptr,
+                  QStyleHintReturn *result = nullptr) const override
+    {
+        if (hint == SH_Widget_Animation_Duration)
+        {
+            return m_settings.m_animations ? 180 : 0;
+        }
+        return QCommonStyle::styleHint(hint, option, widget, result);
+    }
+
+    void drawControl(ControlElement element,
+                     const QStyleOption *option,
+                     QPainter *painter,
+                     const QWidget *widget = nullptr) const override
+    {
+        const QStyleOptionMenuItem *item = qstyleoption_cast<const QStyleOptionMenuItem *>(option);
+        if (element != CE_MenuItem || !item || item->menuItemType != QStyleOptionMenuItem::Normal ||
+            item->icon.isNull())
+        {
+            QCommonStyle::drawControl(element, option, painter, widget);
+            return;
+        }
+        QStyleOptionMenuItem text(*item);
+        text.icon = QIcon();
+        if (!m_settings.m_icons)
+        {
+            QCommonStyle::drawControl(element, &text, painter, widget);
+            return;
+        }
+        const int extent = std::min({16, item->rect.height(), item->rect.width()});
+        const QRect slot(item->rect.topLeft(), QSize(extent, item->rect.height()));
+        text.rect = visualRect(item->direction, item->rect, item->rect.adjusted(extent, 0, 0, 0));
+        QCommonStyle::drawControl(element, &text, painter, widget);
+        item->icon.paint(painter,
+                         visualRect(item->direction, item->rect, slot),
+                         Qt::AlignCenter,
+                         item->state & State_Enabled ? QIcon::Normal : QIcon::Disabled);
     }
 
     [[nodiscard]] Call lastMenuCall() const

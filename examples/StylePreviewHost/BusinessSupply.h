@@ -82,6 +82,17 @@ enum class DensityEvidence
     Unavailable
 };
 
+template <typename T>
+inline BaseDelivery rejectMismatch(const DiagnosticId &reason,
+                                   const QString &message,
+                                   const T &required,
+                                   const T &actual)
+{
+    const DiagnosticArgumentsCreationResult details =
+        DiagnosticArguments::create({{QStringLiteral("required"), required}, {QStringLiteral("actual"), actual}});
+    return rejectBase(reason, message, *details.valueOrNull());
+}
+
 inline BaseDelivery rejectDensity(const DiagnosticId &reason, const QString &message, MenuBase::Density required)
 {
     const DiagnosticArgumentsCreationResult details =
@@ -135,20 +146,17 @@ using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
     const MenuBase::Settings actual = business->settings();
     if (required.m_density && actual.m_density != *required.m_density)
     {
-        const DiagnosticArgumentsCreationResult details =
-            DiagnosticArguments::create({{QStringLiteral("required"), densityName(*required.m_density)},
-                                         {QStringLiteral("actual"), densityName(actual.m_density)}});
-        return rejectBase(BaseDiagnostics::densityMismatch(),
-                          QStringLiteral("The supplied menu density does not match."),
-                          *details.valueOrNull());
+        return rejectMismatch(BaseDiagnostics::densityMismatch(),
+                              QStringLiteral("The supplied menu density does not match."),
+                              densityName(*required.m_density),
+                              densityName(actual.m_density));
     }
     if (required.m_animations && actual.m_animations != *required.m_animations)
     {
-        const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
-            {{QStringLiteral("required"), *required.m_animations}, {QStringLiteral("actual"), actual.m_animations}});
-        return rejectBase(BaseDiagnostics::animationMismatch(),
-                          QStringLiteral("The supplied animation setting does not match."),
-                          *details.valueOrNull());
+        return rejectMismatch(BaseDiagnostics::animationMismatch(),
+                              QStringLiteral("The supplied animation setting does not match."),
+                              *required.m_animations,
+                              actual.m_animations);
     }
     return deliverBase(std::move(supplied));
 }
