@@ -4,6 +4,8 @@
 #include "ButtonPreview.h"
 
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
@@ -57,5 +59,14 @@ inline ThemeState previewTheme(const QString &accent,
     CHECK(result.succeeded() && result.snapshot());
     return ThemeState(result.snapshot().value(), EffectiveAppearance::Light);
 }
+
+/** @brief 以完整状态核对预览上下文，不把提交结果、候选状态或独立快照当作当前状态。 */
+inline void checkPreviewTheme(const ThemeContext &context, const ThemeState &expected)
+{
+    const ThemeState actual = context.state();
+    CHECK(actual.appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(actual.snapshot(), expected.snapshot()).isEmpty());
+}
+
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_PREVIEWTHEME_H

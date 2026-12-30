@@ -11,7 +11,6 @@
 #include "PreviewTheme.h"
 #include "ThemeChanges.h"
 
-#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
 #include <x76c/style/ThemeSubmissionResult.h>
@@ -31,36 +30,50 @@
 
 namespace x76c::style::examples
 {
-/** @brief 对相同菜单输入分别记录 P 的返回值、B 的调用与 A 的零新增调用。 */
+/** @brief 每次度量都要求 P 仅调用当前独立的 B 一次，并原样返回结果。 */
+inline QSize measureCompactMenu(QPointer<MenuBase> installed,
+                                OutlineStyle &proxy,
+                                QPointer<MenuBase> compact,
+                                const QStyleOptionMenuItem &menu,
+                                const QSize &input)
+{
+    CHECK(installed && QApplication::style() == installed && compact && compact != installed &&
+          proxy.baseStyle() == compact);
+    const quint64 previous = compact->lastMenuCall().m_count;
+    const quint64 standardCalls = installed->lastMenuCall().m_count;
+    const QSize measured = proxy.sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr);
+    CHECK(installed && installed->lastMenuCall().m_count == standardCalls && QApplication::style() == installed);
+    CHECK(compact && proxy.baseStyle() == compact);
+    const MenuBase::Call record = compact->lastMenuCall();
+    CHECK(record.m_count == previous + 1 && record.m_label == menu.text && record.m_input == input);
+    CHECK(record.m_output == measured);
+    return measured;
+}
+
+/** @brief 常规和高内容对照在主题切换前后都执行，排除仅转发调用却写死返回值。 */
 inline void checkCompactMenu(QPointer<MenuBase> installed,
                              OutlineStyle &proxy,
                              QPointer<MenuBase> compact,
                              const QStyleOptionMenuItem &menu,
                              const QSize &input)
 {
-    CHECK(installed && compact && proxy.baseStyle() == compact);
+    CHECK(installed && compact);
     const quint64 previous = compact->lastMenuCall().m_count;
-    const quint64 standardCalls = installed->lastMenuCall().m_count;
-    const QSize measured = proxy.sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr);
+    const QSize measured = measureCompactMenu(installed, proxy, compact, menu, input);
     const MenuBase::Call record = compact->lastMenuCall();
-    CHECK(record.m_count == previous + 1 && record.m_label == menu.text && record.m_input == input);
-    CHECK(record.m_output == QSize(96, 24) && measured == record.m_output);
-    CHECK(installed && installed->lastMenuCall().m_count == standardCalls);
-    CHECK(QApplication::style() == installed);
-    CHECK(QApplication::style()->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 32));
+    CHECK(measured == QSize(96, 24));
+    const QSize standard = installed->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr);
+    CHECK(standard == QSize(96, 32));
+    const QSize tall(96, 37);
+    CHECK(measureCompactMenu(installed, proxy, compact, menu, tall) == tall);
+    CHECK(record.m_input == input && record.m_output == measured);
     qInfo("ADOPT-94 CT_MenuItem input=%dx%d A=%d P=%d B=%d B-calls=%llu",
           input.width(),
           input.height(),
-          installed->lastMenuCall().m_output.height(),
+          standard.height(),
           measured.height(),
           record.m_output.height(),
           static_cast<unsigned long long>(record.m_count - previous));
-    // 同一 B 遇到更高的内容时不再返回 24，排除代理只转发调用却写死返回值。
-    const QSize tall(96, 37);
-    CHECK(proxy.sizeFromContents(QStyle::CT_MenuItem, &menu, tall, nullptr) == tall);
-    CHECK(compact->lastMenuCall().m_input == tall && compact->lastMenuCall().m_output == tall);
-    CHECK(record.m_input == input && record.m_output == measured);
-    CHECK(compact->lastMenuCall().m_count == record.m_count + 1);
 }
 
 /** @brief 此预览从版本 0 起持续观察，每次真实发布应恰好收到一次通知。 */
@@ -69,8 +82,8 @@ inline void checkPreviewState(const ThemeContext &context,
                               const ThemeState &expected,
                               quint64 revision)
 {
-    CHECK(context.revision() == revision && context.state().appearance() == expected.appearance());
-    CHECK(ThemeChangeSet::compare(context.state().snapshot(), expected.snapshot()).isEmpty());
+    CHECK(context.revision() == revision);
+    checkPreviewTheme(context, expected);
     CHECK(static_cast<quint64>(changes.count()) == revision);
 }
 
@@ -112,7 +125,7 @@ inline void previewProxy(QPointer<MenuBase> installed)
         CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
         checkOutline(button, Qt::green, 4, Qt::white);
         CHECK(button.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &button) == 10);
-        CHECK(proxy->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 24));
+        checkCompactMenu(installed, *proxy, compact, menu, input);
         CHECK(installed && QApplication::style() == installed && compact && proxy->baseStyle() == compact);
     }
     checkPreviewState(context, changes, green, 1);
