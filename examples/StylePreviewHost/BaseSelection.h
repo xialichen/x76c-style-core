@@ -97,9 +97,13 @@ using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementat
     if (*selected == PreviewImplementation::Fusion && density)
     {
         // 密度是 MenuBase 的业务约定，不能让 Qt 的 Fusion 创建途径悄悄忽略。
-        const DiagnosticArgumentsCreationResult details =
-            DiagnosticArguments::create({{QStringLiteral("implementation"), implementationName(*selected)},
-                                         {QStringLiteral("density"), densityName(*density)}});
+        const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+            {{QStringLiteral("implementation"), implementationName(*selected)},
+             {QStringLiteral("density"), densityName(*density)},
+             {QStringLiteral("proxyRequiresImplementation"), proxy.m_implementation.has_value()},
+             {QStringLiteral("proxyRequiresDensity"), proxy.m_density.has_value()},
+             {QStringLiteral("applicationRequiresImplementation"), application.m_implementation.has_value()},
+             {QStringLiteral("applicationRequiresDensity"), application.m_density.has_value()}});
         return rejectBase(BaseDiagnostics::incompatibleDensity(),
                           QStringLiteral("The selected implementation does not support business menu density."),
                           *details.valueOrNull());

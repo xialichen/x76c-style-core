@@ -498,6 +498,10 @@ void conflictingSelection(PreviewAppearance &appearance)
         checkRejected(unsupported, BaseDiagnostics::incompatibleDensity());
         checkArgument(unsupported, QStringLiteral("implementation"), QStringLiteral("Fusion"));
         checkArgument(unsupported, QStringLiteral("density"), QStringLiteral("Compact"));
+        checkArgument(unsupported, QStringLiteral("proxyRequiresImplementation"), direction == 0);
+        checkArgument(unsupported, QStringLiteral("proxyRequiresDensity"), direction == 1);
+        checkArgument(unsupported, QStringLiteral("applicationRequiresImplementation"), direction == 1);
+        checkArgument(unsupported, QStringLiteral("applicationRequiresDensity"), direction == 0);
         creator.checkUnused(created);
         appearance.verify("unsupported-density");
         std::swap(request.m_proxy, request.m_application);
