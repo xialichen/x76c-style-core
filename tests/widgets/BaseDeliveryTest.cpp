@@ -890,6 +890,79 @@ void applicationReselects(PreviewAppearance &appearance)
     }
 }
 
+void checkConflict(QStyle &style, const QString &expected, const QStyle *retained = nullptr)
+{
+    const quint64 before = OutlineStyle::constructionCount();
+    const QPointer<QStyle> observed = &style;
+    QObject *parent = style.parent();
+    const QStyle *proxy = style.proxy();
+    for (TransferClaim claim : {TransferClaim::Unspecified, TransferClaim::Transferable})
+    {
+        const BaseDelivery rejected = offerReference(style, claim, retained);
+        checkRejected(rejected, BaseDiagnostics::ownershipConflict());
+        checkArgument(rejected, QStringLiteral("owner"), expected);
+        checkArgument(rejected, QStringLiteral("claimed"), claim == TransferClaim::Transferable);
+        CHECK(observed && observed->parent() == parent && observed->proxy() == proxy);
+        CHECK(OutlineStyle::constructionCount() == before);
+    }
+}
+
+void currentOwnership(PreviewAppearance &appearance)
+{
+    const QPointer<MenuBase> current = dynamic_cast<MenuBase *>(QApplication::style());
+    CHECK(current && menuSize(*current) == QSize(96, 32));
+    Lifetime applicationBase(*current);
+    checkConflict(*current, QStringLiteral("application"));
+    CHECK(current && current == QApplication::style() && applicationBase.count() == 0);
+    CHECK(menuSize(*current) == QSize(96, 32));
+    appearance.verify("application-retains-style");
+}
+
+void proxyOwnership(PreviewAppearance &appearance)
+{
+    ObservedMenu owned;
+    BaseDelivery first = deliverBase(owned.create({MenuBase::Density::Compact}));
+    checkDelivered(first);
+    Lifetime firstLife(*first.m_candidate);
+    const QPointer<MenuBase> base = owned.instance();
+    CHECK(base && base->proxy() == first.m_candidate.get());
+    checkMenuDelegation(*first.m_candidate, *base, 24);
+    checkConflict(*base, QStringLiteral("proxy"));
+    CHECK(base && firstLife.count() == 0 && base->proxy() == first.m_candidate.get());
+    checkMenuDelegation(*first.m_candidate, *base, 24);
+    appearance.verify("first-proxy-retains-base");
+    first.m_candidate.reset();
+    owned.checkCleared();
+    CHECK(firstLife.count() == 1);
+    appearance.verify("first-proxy-released");
+}
+
+void externalOwnership(PreviewAppearance &appearance)
+{
+    auto parent = std::make_unique<QObject>();
+    const QPointer<MenuBase> child = new MenuBase(MenuBase::Density::Compact);
+    child->setParent(parent.get());
+    Lifetime childLife(*child);
+    checkConflict(*child, QStringLiteral("parent"));
+    CHECK(child && child->parent() == parent.get() && childLife.count() == 0);
+    CHECK(menuSize(*child) == QSize(96, 24));
+    appearance.verify("object-retains-base");
+    parent.reset();
+    CHECK(!child && childLife.count() == 1);
+    appearance.verify("object-cleared");
+
+    ObservedMenu owned;
+    std::unique_ptr<MenuBase> managed = owned.create({MenuBase::Density::Compact});
+    CHECK(!managed->parent());
+    checkConflict(*managed, QStringLiteral("resource"), managed.get());
+    CHECK(owned.instance() && managed.get() == owned.instance() && !managed->parent());
+    CHECK(menuSize(*managed) == QSize(96, 24));
+    appearance.verify("resource-retains-base");
+    managed.reset();
+    owned.checkCleared();
+    appearance.verify("resource-cleared");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -916,6 +989,9 @@ void testBaseDelivery(PreviewAppearance &appearance)
     unconfirmedImplementation(appearance);
     receivedDensity(appearance);
     applicationReselects(appearance);
+    currentOwnership(appearance);
+    proxyOwnership(appearance);
+    externalOwnership(appearance);
     retainPreview(appearance);
 }
 

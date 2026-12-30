@@ -2,6 +2,7 @@
 #define X76C_STYLE_EXAMPLES_BASEDELIVERY_H
 
 #include "OutlineStyle.h"
+#include <QStyle>
 #include <x76c/style/DiagnosticArguments.h>
 
 #include <QString>
@@ -75,6 +76,12 @@ inline DiagnosticId transferRejected()
 {
     return identifier(QStringLiteral("TransferRejected"));
 }
+
+inline DiagnosticId ownershipConflict()
+{
+    return identifier(QStringLiteral("OwnershipConflict"));
+}
+
 } // namespace BaseDiagnostics
 
 inline BaseDelivery rejectBase(const DiagnosticId &id,
@@ -101,5 +108,34 @@ template <typename Base> [[nodiscard]] BaseDelivery deliverBase(std::unique_ptr<
     }
     return {DeliveryReport(DeliveryReport::Stage::Delivered), std::move(candidate)};
 }
+enum class TransferClaim
+{
+    Unspecified,
+    Transferable
+};
+
+/** @brief 仅 GUI 线程。只有引用时可核对归属，但无论如何声明都不能凭引用接管。
+ *  retained 是宿主确认仍由资源持有者处置的对象；不从借用指针构造所有权。
+ */
+[[nodiscard]] inline BaseDelivery offerReference(const QStyle &instance,
+                                                 TransferClaim claim,
+                                                 const QStyle *retained = nullptr)
+{
+    QString owner = OutlineStyle::knownOwner(instance);
+    if (owner.isEmpty() && retained == &instance)
+    {
+        owner = QStringLiteral("resource");
+    }
+    if (!owner.isEmpty())
+    {
+        const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+            {{QStringLiteral("owner"), owner}, {QStringLiteral("claimed"), claim == TransferClaim::Transferable}});
+        return rejectBase(BaseDiagnostics::ownershipConflict(),
+                          QStringLiteral("The style already has an owner."),
+                          *details.valueOrNull());
+    }
+    return rejectBase(BaseDiagnostics::transferRejected(), QStringLiteral("A reference cannot transfer ownership."));
+}
+
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BASEDELIVERY_H

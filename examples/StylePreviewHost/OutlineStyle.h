@@ -4,6 +4,7 @@
 #include "Adoption.h"
 #include "ButtonShadow.h"
 #include "ButtonTokens.h"
+#include <QString>
 #include <QUuid>
 #include <QtGlobal>
 #include <x76c/style/Diagnostic.h>
@@ -35,6 +36,9 @@ public:
     {
         return m_constructions;
     }
+
+    /** @brief 仅在 GUI 线程检查已知归属；空值仅表示未发现，不能证明转交资格。 */
+    [[nodiscard]] static QString knownOwner(const QStyle &base);
 
     /** @brief 仅 GUI 线程。调用者须独占且有权转交，不能包装借用指针。
      *  先检查再移动，拒绝时不改变原句柄；成功后由代理清理，不自动返还。
