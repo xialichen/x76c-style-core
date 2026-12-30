@@ -1,4 +1,6 @@
+#include "ButtonPreview.h"
 #include "FillPreview.h"
+#include "FillStyle.h"
 #include "MenuPreview.h"
 #include "PreviewAppearance.h"
 #include "PreviewSequence.h"
@@ -6,6 +8,7 @@
 #include <x76c/style/ThemeContext.h>
 
 #include <QApplication>
+#include <QString>
 #include <QSysInfo>
 #include <QUuid>
 #include <QtGlobal>

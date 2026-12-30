@@ -1,16 +1,25 @@
 #include "PreviewSequence.h"
+#include "Adoption.h"
 #include "ButtonPixels.h"
+#include "ButtonPreview.h"
+#include "FillStyle.h"
 #include "MenuBase.h"
+#include "OutlineStyle.h"
+#include "PreviewAppearance.h"
+#include "PreviewTheme.h"
 
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
 #include <x76c/style/Dimension.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
 #include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeSubmissionResult.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
@@ -21,6 +30,7 @@
 #include <QPalette>
 #include <QString>
 #include <QStyle>
+#include <QUuid>
 #include <QtGlobal>
 #include <memory>
 #include <optional>
@@ -73,6 +83,20 @@ void checkEquivalent(const ButtonPreview &filled, const ButtonPreview &outlined)
     CHECK(filled.text() == outlined.text() && filled.font() == outlined.font());
 }
 
+QString outlineDiagnostic(const Adoption &stroke)
+{
+    if (stroke.m_status == Adoption::Status::Adopted)
+    {
+        CHECK(stroke.m_diagnostics.isEmpty());
+        return QStringLiteral("none");
+    }
+    CHECK(stroke.m_status == Adoption::Status::Retained && stroke.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+        ConsumerDiagnostics::missingValueDetails(stroke.m_diagnostics.front());
+    CHECK(missing && missing->m_token == WIDTH && missing->m_expected == previewType(QStringLiteral("Dimension")));
+    return QStringLiteral("missing:") + missing->m_token.toString();
+}
+
 // 主序列持续使用同一对按钮。样式由宿主拥有，存活期覆盖两个预览控件。
 class SharedButtons final
 {
@@ -81,6 +105,17 @@ public:
         : m_context(context), m_fill(fill), m_outline(outline), m_buttonPreviewFill(fill),
           m_buttonPreviewOutline(outline)
     {
+    }
+
+    /** @brief 两个独立对照各自从一对绿色白字按钮开始，不复用主序列的上下文。 */
+    explicit SharedButtons(GreenPair &pair) : SharedButtons(pair.m_context, pair.m_fill, *pair.m_outline)
+    {
+        checkGreen();
+    }
+
+    void checkGreen(const QColor &text = Qt::white)
+    {
+        checkPair(m_buttonPreviewFill, m_buttonPreviewOutline, Qt::green, text);
     }
 
     /** @brief 核对实际按钮画面并输出采用记录；留白来自样式度量调用而非宽度换算。 */
@@ -103,15 +138,7 @@ void SharedButtons::present(const Step &expected)
     CHECK(m_outline.adoption());
     const Adoption stroke = *m_outline.adoption();
     CHECK(solid.m_active && stroke.m_active && solid.m_diagnostics.isEmpty());
-    QString reason = QStringLiteral("none");
-    if (!stroke.m_diagnostics.isEmpty())
-    {
-        CHECK(stroke.m_diagnostics.size() == 1);
-        const std::optional<ConsumerDiagnostics::MissingValueDetails> details =
-            ConsumerDiagnostics::missingValueDetails(stroke.m_diagnostics.front());
-        CHECK(details && details->m_token == WIDTH);
-        reason = QStringLiteral("missing:") + details->m_token.toString();
-    }
+    const QString reason = outlineDiagnostic(stroke);
     const QColor body = checkFill(m_buttonPreviewFill, expected.m_fill, Qt::white);
     const QColor edge = checkOutline(m_buttonPreviewOutline, expected.m_outline, expected.m_width, Qt::white);
     const int margin =
@@ -219,10 +246,6 @@ void sharedPreview(PreviewAppearance &probe)
     CHECK(retained.m_attempt.m_source == source && retained.m_attempt.m_revision == 2);
     CHECK(retained.m_status == Adoption::Status::Retained && retained.m_active);
     CHECK(retained.m_active->m_source == source && retained.m_active->m_revision == 1);
-    CHECK(retained.m_diagnostics.size() == 1);
-    const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
-        ConsumerDiagnostics::missingValueDetails(retained.m_diagnostics.front());
-    CHECK(missing && missing->m_token == WIDTH && missing->m_expected == previewType(QStringLiteral("Dimension")));
     buttons.present({PURPLE, Qt::green, 2, 8});
     CHECK(context.revision() == 2 && QApplication::palette() == palette);
     probe.verify("reject");
@@ -259,13 +282,11 @@ void highlightOnly()
     const QPalette original = QApplication::palette();
     CHECK(original.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
     GreenPair pair;
-    ButtonPreview filled(pair.m_fill);
-    ButtonPreview outlined(*pair.m_outline);
-    checkPair(filled, outlined, Qt::green);
+    SharedButtons buttons(pair);
     QPalette red = original;
     red.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
     setHostControlPalette(red);
-    checkPair(filled, outlined, Qt::green);
+    buttons.checkGreen();
     CHECK(QApplication::palette() == red);
     CHECK(QApplication::palette().color(QPalette::Active, QPalette::Highlight) == Qt::red);
     CHECK(pair.m_context.revision() == 1);
@@ -281,14 +302,12 @@ void textOnly()
     const QPalette original = QApplication::palette();
     CHECK(original.color(QPalette::Active, QPalette::ButtonText) == Qt::black);
     GreenPair pair;
-    ButtonPreview filled(pair.m_fill);
-    ButtonPreview outlined(*pair.m_outline);
-    checkPair(filled, outlined, Qt::green);
+    SharedButtons buttons(pair);
     const ThemeState cyanText = previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#00ffff"));
     CHECK(pair.m_context.submit(cyanText).confirmedRevision() == 2);
     checkAdopted(pair.m_fill.adoption(), pair.m_source, 2, 2);
     checkAdopted(*pair.m_outline->adoption(), pair.m_source, 2, 2);
-    checkPair(filled, outlined, Qt::green, Qt::cyan);
+    buttons.checkGreen(Qt::cyan);
     qInfo("control text: white -> cyan, context=2 body=edge=green");
     CHECK(QApplication::palette() == original);
 }

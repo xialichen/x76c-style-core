@@ -6,6 +6,7 @@
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>

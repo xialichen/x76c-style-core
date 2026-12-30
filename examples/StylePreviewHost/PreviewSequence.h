@@ -10,11 +10,14 @@
 
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeState.h>
 #include <x76c/style/ThemeSubmissionResult.h>
 
 #include <QColor>
 #include <QCommonStyle>
+#include <QString>
 #include <QUuid>
+#include <QtGlobal>
 #include <memory>
 #include <optional>
 
