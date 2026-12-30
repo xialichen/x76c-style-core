@@ -92,7 +92,7 @@ private:
     static bool canAccept(const QStyle *base);
     explicit OutlineStyle(std::unique_ptr<QStyle> base);
     void deliver(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous, Delivery delivery);
-    void consider(const ThemeState &state, const QUuid &source, quint64 revision);
+    void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
     int m_width = 0;
     std::optional<Adoption> m_adoption;

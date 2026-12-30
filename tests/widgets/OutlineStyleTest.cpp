@@ -164,6 +164,14 @@ void checkMissingWidth(const Adoption &received)
           cause->m_expected == previewType(QStringLiteral("Dimension")));
 }
 
+void checkUnavailable(const OutlineStyle &candidate, const Adoption &result)
+{
+    CHECK(result.m_status == Adoption::Status::Unavailable && !result.m_active);
+    CHECK(!candidate.ready() && !candidate.state());
+    CHECK(candidate.pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    checkMissingWidth(result);
+}
+
 void advanceToMissingWidth(ThemeContext &context)
 {
     CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
@@ -192,10 +200,7 @@ void delayedFirstDelivery()
     const Adoption received = candidate->adoption().value();
     CHECK(received.m_initialCount == 1 && received.m_changeCount == 0 && !received.m_previousRevision);
     CHECK(received.m_attempt.m_source == source && received.m_attempt.m_revision == 2);
-    CHECK(received.m_status == Adoption::Status::Unavailable && !received.m_active);
-    CHECK(!candidate->state() && !candidate->ready());
-    checkMissingWidth(received);
-    CHECK(candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    checkUnavailable(*candidate, received);
     CHECK(installed && QApplication::style() == installed);
     CHECK(context.submit(previewTheme(QStringLiteral("#ff0000"), std::nullopt)).confirmedRevision() == 3);
     CHECK(candidate->adoption() && candidate->adoption()->m_changeCount == 0);
@@ -208,9 +213,7 @@ void delayedFirstDelivery()
     CHECK(repeated.m_instance == received.m_instance && repeated.m_initialCount == 1 && repeated.m_changeCount == 1);
     CHECK(repeated.m_previousRevision == 2 && repeated.m_attempt.m_revision == 3 &&
           repeated.m_attempt.m_source == source);
-    CHECK(repeated.m_status == Adoption::Status::Unavailable && !repeated.m_active);
-    checkMissingWidth(repeated);
-    CHECK(!candidate->ready() && !candidate->state() && candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    checkUnavailable(*candidate, repeated);
     CHECK(installed && QApplication::style() == installed);
 }
 
@@ -241,9 +244,7 @@ void firstDeliveryAtSix()
     CHECK(older.m_active && older.m_active->m_revision == 5 && older.m_status == Adoption::Status::Retained);
     CHECK(first.m_instance != older.m_instance && first.m_initialCount == 1 && first.m_changeCount == 0);
     CHECK(first.m_attempt.m_source == source && first.m_attempt.m_revision == 6 && !first.m_previousRevision);
-    CHECK(first.m_status == Adoption::Status::Unavailable && !first.m_active);
-    checkMissingWidth(first);
-    CHECK(!candidate->state() && !candidate->ready() && candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
+    checkUnavailable(*candidate, first);
 }
 
 void destroyBeforeFirstAdoption()
@@ -270,8 +271,7 @@ void destroyBeforeFirstAdoption()
     const Adoption last = candidate->adoption().value();
     CHECK(last.m_initialCount == 1 && last.m_changeCount == 0 && !last.m_active);
     CHECK(last.m_attempt.m_source == source && last.m_attempt.m_revision == 2);
-    CHECK(last.m_status == Adoption::Status::Unavailable);
-    checkMissingWidth(last);
+    checkUnavailable(*candidate, last);
     CHECK(installed && QApplication::style() == installed);
 }
 } // namespace
