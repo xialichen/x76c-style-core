@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
 
 namespace x76c::style::examples
@@ -44,6 +45,11 @@ inline DiagnosticId implementationConflict()
 inline DiagnosticId densityConflict()
 {
     return identifier(QStringLiteral("DensityConflict"));
+}
+
+inline DiagnosticId incompatibleDensity()
+{
+    return identifier(QStringLiteral("IncompatibleDensity"));
 }
 
 } // namespace BaseDiagnostics
@@ -87,7 +93,18 @@ using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementat
         return rejectBase(BaseDiagnostics::missingBase(),
                           QStringLiteral("An explicit implementation and creator are required."));
     }
-    return deliverBase(create(*selected, proxy.m_density ? proxy.m_density : application.m_density));
+    const std::optional<MenuBase::Density> density = proxy.m_density ? proxy.m_density : application.m_density;
+    if (*selected == PreviewImplementation::Fusion && density)
+    {
+        // 密度是 MenuBase 的业务约定，不能让 Qt 的 Fusion 创建途径悄悄忽略。
+        const DiagnosticArgumentsCreationResult details =
+            DiagnosticArguments::create({{QStringLiteral("implementation"), implementationName(*selected)},
+                                         {QStringLiteral("density"), densityName(*density)}});
+        return rejectBase(BaseDiagnostics::incompatibleDensity(),
+                          QStringLiteral("The selected implementation does not support business menu density."),
+                          *details.valueOrNull());
+    }
+    return deliverBase(create(*selected, density));
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BASESELECTION_H

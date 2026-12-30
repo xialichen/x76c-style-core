@@ -430,6 +430,11 @@ public:
         return style;
     }
 
+    void checkUnused(quint64 previous) const
+    {
+        CHECK(m_fusion == 0 && m_business == 0 && !m_life && OutlineStyle::constructionCount() == previous);
+    }
+
     void release(BaseDelivery &delivery) const
     {
         CHECK(m_instance && m_life && m_life->count() == 0);
@@ -475,7 +480,7 @@ void conflictingSelection(PreviewAppearance &appearance)
     checkRejected(conflict, BaseDiagnostics::implementationConflict());
     checkArgument(conflict, QStringLiteral("proxy"), QStringLiteral("Fusion"));
     checkArgument(conflict, QStringLiteral("application"), QStringLiteral("BusinessStyle"));
-    CHECK(creator.m_fusion == 0 && creator.m_business == 0 && OutlineStyle::constructionCount() == created);
+    creator.checkUnused(created);
     appearance.verify("implementation-conflict");
     request.m_proxy = {Implementation::Business, MenuBase::Density::Compact};
     request.m_application.m_density = MenuBase::Density::Standard;
@@ -483,8 +488,20 @@ void conflictingSelection(PreviewAppearance &appearance)
     checkRejected(density, BaseDiagnostics::densityConflict());
     checkArgument(density, QStringLiteral("proxy"), QStringLiteral("Compact"));
     checkArgument(density, QStringLiteral("application"), QStringLiteral("Standard"));
-    CHECK(creator.m_fusion == 0 && creator.m_business == 0 && OutlineStyle::constructionCount() == created);
+    creator.checkUnused(created);
     appearance.verify("density-conflict");
+    request.m_proxy = {Implementation::Fusion, {}};
+    request.m_application = {{}, MenuBase::Density::Compact};
+    for (int direction = 0; direction < 2; ++direction)
+    {
+        const BaseDelivery unsupported = supplySelected(request, std::ref(creator));
+        checkRejected(unsupported, BaseDiagnostics::incompatibleDensity());
+        checkArgument(unsupported, QStringLiteral("implementation"), QStringLiteral("Fusion"));
+        checkArgument(unsupported, QStringLiteral("density"), QStringLiteral("Compact"));
+        creator.checkUnused(created);
+        appearance.verify("unsupported-density");
+        std::swap(request.m_proxy, request.m_application);
+    }
 }
 
 void recommendedFusion(PreviewAppearance &appearance)
@@ -495,7 +512,7 @@ void recommendedFusion(PreviewAppearance &appearance)
     const quint64 before = OutlineStyle::constructionCount();
     const BaseDelivery omitted = supplySelected(request, std::ref(creator));
     checkRejected(omitted, BaseDiagnostics::missingBase());
-    CHECK(creator.m_business == 0 && creator.m_fusion == 0 && OutlineStyle::constructionCount() == before);
+    creator.checkUnused(before);
     appearance.verify("no-implicit-recommendation");
     request.m_application = {PreviewImplementation::Business, MenuBase::Density::Compact};
     BaseDelivery delivery = supplySelected(request, std::ref(creator));
