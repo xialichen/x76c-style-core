@@ -2,20 +2,24 @@
 #define X76C_STYLE_EXAMPLES_MENUPREVIEW_H
 
 #include "ButtonPixels.h"
+#include "ButtonPreview.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewTheme.h"
 
 #include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeState.h>
 #include <x76c/style/ThemeSubmissionResult.h>
 
 #include <QApplication>
+#include <QColor>
 #include <QPointer>
 #include <QSize>
 #include <QString>
 #include <QStyle>
 #include <QStyleOptionMenuItem>
 #include <QUuid>
+#include <QtGlobal>
 #include <memory>
 #include <utility>
 

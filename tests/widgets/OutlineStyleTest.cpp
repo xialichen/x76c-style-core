@@ -1,6 +1,8 @@
 #include "OutlineStyle.h"
+#include "Adoption.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
+#include "ButtonShadow.h"
 #include "MenuBase.h"
 #include "MenuPreview.h"
 #include "PreviewTheme.h"
@@ -29,6 +31,7 @@
 #include <QVector>
 #include <QtGlobal>
 #include <variant>
+#include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/DiagnosticArguments.h>
@@ -38,6 +41,10 @@
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeStateReconciliation.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 

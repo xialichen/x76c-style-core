@@ -1,4 +1,5 @@
 #include "FillStyle.h"
+#include "Adoption.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "FillPreview.h"
