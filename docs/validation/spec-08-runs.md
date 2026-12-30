@@ -125,3 +125,35 @@ A 为已安装的业务样式 `MenuBase`，B 为独立基础实例，P 为安装
 - `retryPublishedPreview` 复用 BASE-74：填充样式从 5 持续订阅，发布绿色 Dark/6 后首个候选在接管后缺少标记图，P、B 均已清理。提供有效图像与独立紧凑 B2；P2 先未绑定、未就绪、零回调，绑定后仅一次初始交付，采用来源正确、版本 6、无前序版本、零真实变更。旧填充样式仍仅收到一次 5 → 6。
 - 真实等价按钮的主体与四边均为绿色，白字、逻辑边宽 2、留白 8；P2 委托 B2 返回 24、37，A 无新增委托。准备、呈现、清理均保留原提交 `Changed/6` 和旧失败报告，无新增提交、版本或发布，外观操作保持隔离。
 - 恢复结束后宿主另行提交紫色 Light，真实变更 6 → 7。原填充样式累计一次初始、两次变更，采用版本 7 且实际绘制紫色。重复初始化 P2 和中途断开旧填充订阅的反例分别被拦住。对照 SUB-03/04、ADOPT-92～94，不以补回缺失宽度替代初始同步。
+
+### #154 · 四环境的路径 C 与配套验证（BASE-78）
+
+**复跑步骤**
+
+按[示例 ABC](https://github.com/xialichen/x76c-style-core/blob/main/docs/validation/build.md#示例-abc)分别选择套件，使用独立的 `development` 构建目录、Ninja Multi-Config 和 C++17。以下在每套目录各跑两次配置；保留窗口，使用 Windows 原生会话或 WSLg，不使用无头平台。
+
+```sh
+for config in Debug Release; do
+    cmake --build "$build_dir" --config "$config"
+    ctest --test-dir "$build_dir" -C "$config" -V --no-tests=error \
+        -R '^(Examples\.X76CPathC|Widgets\.(SharedPreview|PreviewCalls|OutlineStyle))$'
+    ctest --test-dir "$build_dir" -C "$config" --output-on-failure --no-tests=error
+done
+```
+
+另按[独立样式预览宿主](https://github.com/xialichen/x76c-style-core/blob/main/docs/validation/build.md#独立样式预览宿主)分别关闭测试、从源码接入、仅用迁移后的动态核心包接入。每个配置直接运行开发预设的 `X76CPathC` 和 `X76CSharedPreviewTest`、关闭测试的 `X76CPathC`、两种独立接入的 `StylePreviewHost`。运行时打开 `QT_FORCE_STDERR_LOGGING=1`、`QT_DEBUG_PLUGINS=1`；若 CTest 未保留 Qt 输出，直接运行可执行文件。Windows 动态构建的前两个程序在 `src/core/<配置>`，Linux 分别在 `examples/<配置>`、`tests/widgets/<配置>`。核对进程模块（Windows）或 `LD_DEBUG=libs` 中实际初始化的库（Linux），不只查看候选插件列表。
+
+**实测结果**
+
+| 环境（x64） | 运行 Qt | 实载平台插件（Debug / Release） | Debug 进程 | Release 进程 |
+| --- | --- | --- | ---: | ---: |
+| Windows 11，MSVC 19.44 | 5.15.2 | `qwindowsd.dll` / `qwindows.dll` | 5/5 | 5/5 |
+| Windows 11，MSVC 19.44 | 6.5.3 | `qwindowsd.dll` / `qwindows.dll` | 5/5 | 5/5 |
+| Ubuntu 24.04 WSL2，GCC 13.3 | 5.15.16 | `libqxcb.so`（两配置） | 5/5 | 5/5 |
+| Ubuntu 24.04 WSL2，GCC 13.3 | 6.5.3 | `libqxcb.so`（两配置） | 5/5 | 5/5 |
+
+- 40 个直接运行的进程与完整预设 CTest 分开计数。Qt Core、Gui、Widgets 和平台插件均来自对应套件：Windows `msvc2019_64`，Linux Qt 5 `x64-linux-dynamic`（Debug 用 `debug/`），Qt 6 `gcc_64`。各自只加载对应构建目录或迁移前缀下的 `X76CStyleCore`，均未加载 `X76CStyleWidgets`。迁移消费的四份示例和工程文件与仓库逐文件一致，不复制库源码和配套失败测试。
+- 32 次路径 C：C1 同一菜单输入 `96×16` 得到 `A=32 P=24 B=24 B-calls=1`，输入高 37 时 B 返回 37。蓝边 2 → 绿边 4、留白 8 → 10。按钮退出后 A、P、B 均存活，明确放弃才得到 `C1 released A=0 P=1 B=1 revision=1 changes=1`；应用仍用原 A，唯一变更是该预览中宿主自己的提交。缺少明确放弃的反例无法通过。
+- 另建共享上下文，C2～C5 仍为版本 0～3：蓝/蓝、绿/绿、紫/绿、紫/紫；C4 缺宽度，描边收到 2 仍采用 1，C5 采用 3。逐次核对按钮真实像素、白字、逻辑边宽 2/2/2/4 和留白 8/8/8/10。每次 10 个隔离点没有全局写入或卸载。
+- 8 次配套宿主：明确要求 Fusion、推荐 Fusion 时由应用另选 BusinessStyle 均实际成功。指定来源不可用或已尝试但返回空时，分别核对结构化事实及零替代，应用仍持有 A。已安装 A 在接管前被拒绝。自有 B 密度不符时应用可用原句柄并自行释放，标记图初始化失败则由已接管的 P 清理，两者各销毁一次。逐次核对主动改写再恢复的对照（字体、调色板、`polish` 各 2 次），其余隔离点均无写入或卸载。断言在程序内执行，日志只用于复核。
+- 版本 5 → 6、仅恢复候选及共享服务的专项见 #152、#153、#151，未把这些操作接到 C2～C5 序列上。此次交付只验证 BASE-78，不代替父规格联合验收。

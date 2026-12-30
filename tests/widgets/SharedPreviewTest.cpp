@@ -6,6 +6,7 @@
 #include "ButtonPreview.h"
 #include "ButtonTokens.h"
 #include "FillStyle.h"
+#include "Lifetime.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
