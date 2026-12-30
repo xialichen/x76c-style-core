@@ -2,6 +2,7 @@
 #define X76C_STYLE_EXAMPLES_OUTLINESTYLE_H
 
 #include "Adoption.h"
+#include "ButtonShadow.h"
 #include <QUuid>
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/Dimension.h>
@@ -128,6 +129,19 @@ public:
         return m_state;
     }
 
+    /** @brief 设置当前目标和许可。无明确授权、缺少提供方或必要输入时按无阴影绘制。 */
+    void setShadowTarget(const ShadowTarget &target)
+    {
+        m_shadowTarget = target;
+    }
+
+    /** @brief 用已采用的 shadow.color 和 shadow.radius 生成遮罩，必要条件不全则不开始。 */
+    [[nodiscard]] std::optional<ButtonShadow> startShadow() const;
+    /** @brief 仅采用已完成且仍适用的独立资源。失败不覆盖现有缓存，不写主题状态。 */
+    [[nodiscard]] bool acceptShadow(const ButtonShadow &shadow);
+    /** @brief 返回当前可用的缓存图像；未生成或不再适用时返回空图像。 */
+    [[nodiscard]] QImage cachedShadow() const;
+
     /** @brief 普通按钮只用强调色画四边，内部沿用 Button 画刷，Dark 时增加白色辅助高光。文字按主题色居中。 */
     void drawControl(ControlElement element,
                      const QStyleOption *option,
@@ -147,6 +161,10 @@ private:
 
     void refresh(const ThemeState &state, const Adoption &report);
 
+    std::optional<ButtonShadow::Inputs> shadowInputs() const;
+
+    ShadowTarget m_shadowTarget;
+    std::optional<ButtonShadow> m_shadow;
     Recovery m_recovery = Recovery::Refresh;
     std::optional<ThemeStateReconciliation::Difference> m_recoveryDifference;
     quint64 m_subscriptionCallbackCount = 0;

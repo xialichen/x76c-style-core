@@ -752,6 +752,173 @@ void cancelQueuedBeforeRenewal()
           active.m_attempt.m_revision == 10);
     checkBlue(style, sample.m_source, 10);
 }
+
+ThemeState shadowTheme(int radius,
+                       const QString &text = QStringLiteral("#000000"),
+                       const QString &color = QStringLiteral("#000000"))
+{
+    const TokenId shadowColor = X76C_TOKEN_ID("shadow.color");
+    const TokenId shadowRadius = X76C_TOKEN_ID("shadow.radius");
+    ThemePreparationOptions options = previewOptions();
+    options.m_contract->m_items[shadowColor] = {previewType(QStringLiteral("Color")), true};
+    options.m_contract->m_items[shadowRadius] = {previewType(QStringLiteral("Dimension")), true};
+    const ThemePreparationResult prepared = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#0000ff"))},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(text)},
+         {X76C_TOKEN_ID("border.width"), TokenDefinition::literal(2)},
+         {shadowColor, TokenDefinition::literal(color)},
+         {shadowRadius, TokenDefinition::literal(radius)}},
+        {},
+        {},
+        options);
+    CHECK(prepared.snapshot());
+    return ThemeState(prepared.snapshot().value(), EffectiveAppearance::Light);
+}
+
+struct ShadowPreview final
+{
+    ShadowPreview()
+    {
+        CHECK(m_style);
+        m_style->bind(m_context, m_source);
+        m_style->setShadowTarget(m_target);
+    }
+
+    void checkRevision(quint64 revision) const
+    {
+        const std::optional<Adoption> report = m_style->adoption();
+        CHECK(report && report->m_active && report->m_active->m_source == m_source &&
+              report->m_active->m_revision == revision);
+        CHECK(m_context.revision() == revision);
+    }
+
+    ThemeContext m_context{shadowTheme(4)};
+    const QUuid m_source = QUuid::createUuid();
+    QObject m_provider;
+    ShadowTarget m_target{QSize(200, 80), 1, &m_provider, true, false};
+    std::unique_ptr<OutlineStyle> m_style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+};
+
+// 通过真实按钮的样式入口在指定 DPR 的绘制设备上取样，不改变全局缩放或复用截图。
+QImage shadowPixels(OutlineStyle &style, const ShadowTarget &target)
+{
+    ButtonPreview button(style);
+    button.resize(target.m_size);
+    QStyleOptionButton option;
+    option.initFrom(&button);
+    option.rect = button.rect();
+    option.text = button.text();
+    QImage pixels(target.m_size * target.m_devicePixelRatio, QImage::Format_ARGB32_Premultiplied);
+    pixels.setDevicePixelRatio(target.m_devicePixelRatio);
+    pixels.fill(Qt::transparent);
+    QPainter painter(&pixels);
+    painter.setFont(button.font());
+    style.drawControl(QStyle::CE_PushButton, &option, &painter, &button);
+    painter.end();
+    return pixels;
+}
+
+QColor shadowSample(const QImage &image, int height)
+{
+    return image.pixelColor(image.width() / 4, image.height() - qRound(height * image.devicePixelRatio()));
+}
+
+void lateRadius()
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::optional<ButtonShadow> old = style.startShadow();
+    CHECK(old);
+    CHECK(preview.m_context.submit(shadowTheme(16)).confirmedRevision() == 1);
+    std::optional<ButtonShadow> current = style.startShadow();
+    CHECK(current);
+    current->finish();
+    CHECK(style.acceptShadow(*current));
+    const QImage cached = style.cachedShadow();
+    CHECK(!cached.isNull());
+    const QImage active = shadowPixels(style, preview.m_target);
+    CHECK(shadowSample(active, 10).red() < 100 && shadowSample(active, 18) == QColor(128, 128, 128));
+    old->finish();
+    CHECK(!style.acceptShadow(*old));
+    CHECK(style.cachedShadow().cacheKey() == cached.cacheKey());
+    CHECK(active == shadowPixels(style, preview.m_target));
+    preview.checkRevision(1);
+}
+
+void reuseAfterTextChange()
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::optional<ButtonShadow> work = style.startShadow();
+    CHECK(work && !style.acceptShadow(*work));
+    CHECK(preview.m_context.submit(shadowTheme(4, QStringLiteral("#ffffff"))).confirmedRevision() == 1);
+    work->finish();
+    CHECK(style.acceptShadow(*work));
+    const QImage pixels = shadowPixels(style, preview.m_target);
+    CHECK(shadowSample(pixels, 3).red() < 100);
+    ButtonPreview button(style);
+    checkOutline(button, Qt::blue, 2, Qt::white);
+    CHECK(style.state() &&
+          ThemeChangeSet::compare(preview.m_context.state().snapshot(), style.state()->snapshot()).isEmpty());
+    preview.checkRevision(1);
+}
+
+void deviceChangeWithoutSubmission()
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::optional<ButtonShadow> old = style.startShadow();
+    std::optional<ButtonShadow> initial = style.startShadow();
+    CHECK(old && initial);
+    initial->finish();
+    CHECK(style.acceptShadow(*initial));
+    CHECK(shadowSample(shadowPixels(style, preview.m_target), 3).red() < 100);
+
+    ShadowTarget doubled = preview.m_target;
+    doubled.m_devicePixelRatio = 2;
+    const QColor background(128, 128, 128);
+    // 即使宿主还没来得及更新目标，实际绘制设备也不能消费旧图。
+    CHECK(shadowSample(shadowPixels(style, doubled), 3) == background);
+    style.setShadowTarget(doubled);
+    CHECK(style.cachedShadow().isNull() && shadowSample(shadowPixels(style, doubled), 3) == background);
+    std::optional<ButtonShadow> current = style.startShadow();
+    CHECK(current);
+    current->finish();
+    CHECK(style.acceptShadow(*current));
+    const QImage cached = style.cachedShadow();
+    CHECK(cached.devicePixelRatio() == 2 && cached.size() == QSize(400, 160));
+    const QImage active = shadowPixels(style, doubled);
+    CHECK(shadowSample(active, 3).red() < 110 && shadowSample(active, 5) == background);
+    old->finish();
+    CHECK(!style.acceptShadow(*old));
+    CHECK(style.cachedShadow().cacheKey() == cached.cacheKey());
+    CHECK(active == shadowPixels(style, doubled));
+    preview.checkRevision(0);
+}
+
+void shadowColorAndSize()
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::optional<ButtonShadow> original = style.startShadow();
+    CHECK(original);
+    original->finish();
+    CHECK(style.acceptShadow(*original));
+    CHECK(preview.m_context.submit(shadowTheme(4, QStringLiteral("#000000"), QStringLiteral("#ff0000")))
+              .confirmedRevision() == 1);
+    CHECK(!style.acceptShadow(*original) && style.cachedShadow().isNull());
+    std::optional<ButtonShadow> red = style.startShadow();
+    CHECK(red);
+    red->finish();
+    CHECK(style.acceptShadow(*red));
+    const QColor sample = shadowSample(shadowPixels(style, preview.m_target), 3);
+    CHECK(sample.red() > 128 && sample.green() < 128 && sample.blue() < 128);
+    preview.m_target.m_size.setWidth(220);
+    CHECK(shadowSample(shadowPixels(style, preview.m_target), 3) == QColor(128, 128, 128));
+    style.setShadowTarget(preview.m_target);
+    CHECK(!style.acceptShadow(*red) && style.cachedShadow().isNull());
+    preview.checkRevision(1);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -774,5 +941,9 @@ int main(int argc, char **argv)
     renewAtEight();
     renewAfterSeveralChanges();
     cancelQueuedBeforeRenewal();
+    lateRadius();
+    reuseAfterTextChange();
+    deviceChangeWithoutSubmission();
+    shadowColorAndSize();
     return 0;
 }
