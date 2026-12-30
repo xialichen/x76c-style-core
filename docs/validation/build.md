@@ -196,6 +196,16 @@ Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加
 -   同样四组套件用 CMake 3.16.8 的 Release 单配置构建和消费动态、静态包。Windows 用 NMake Makefiles，Linux 用 Unix Makefiles，均通过，未用预设、Ninja 或 vcpkg 工具链文件。Linux Qt 5 的独立目录取自已有 vcpkg SDK；本次结论仅适用于所列工具链和套件，不代表所有 Qt 版本均支持该 CMake 版本。
 -   审查后另在 Linux 将 6.5.3 放在候选搜索前缀，显式指定 `Qt6_DIR` 为 6.4.2。两个入口均拒绝，而非改用 6.5.3。Qt 5 安装包遇到显式 Qt 6 目录、宿主已有 Qt 6 目标却指定 Qt 5 时也在配置阶段拒绝。
 
+### 预览兼容系列选包回归
+
+从仓库根目录记录 `CHECK="$PWD/tests/integration/PackageSelection/Check.cmake"`，在临时工作目录执行以下命令。`PACKAGE_DIR` 指向迁移后的 `X76CStyleCoreConfig.cmake` **所在目录**，`QT_PREFIX` 提供相匹配的 Qt。检查使用本次 CMake 的默认生成器，在工作目录保留相互独立的配置记录。
+
+```sh
+cmake -DPACKAGE_DIR="$PACKAGE_DIR" -DCMAKE_PREFIX_PATH="$QT_PREFIX" -P "$CHECK"
+```
+
+`installed` 为真实 0.1.0 包，`simulated` 仅用建库时的版本规则生成 0.1.2 和 0.2.0 对照，不提供库。每案仅搜索指定位置，同时核对候选路径、版本和配置加载结果。先验成功请求，缺包、缺 Qt 或组件错误不算版本拒绝。可在临时源码副本中把生成规则改为 `SameMajorVersion`，对未改动的真实包重跑，模拟 0.2.0 接受 0.1.0 时必须报错。
+
 ## Qt 5.15 队列交付
 
 [施工工单 #11](https://github.com/xialichen/x76c-style-core/issues/11) 使用[独立事件进程](../../tests/core/TokenIdQueueTest.cpp)。启用核心测试后，运行 `ctest -R TokenId.Qt5QueuedDelivery -C Debug --output-on-failure`（Release 替换配置名）。只有这个用例注册自己的载体并使用 `QCoreApplication`；独立源码宿主仍无需应用对象。Qt 6 不生成该测试目标。
