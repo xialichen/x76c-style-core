@@ -1360,6 +1360,8 @@ int main(int argc, char **argv)
     }
     x76c::style::examples::testCurrentImplementation();
     x76c::style::examples::testRequiredSettings();
+    x76c::style::examples::testIndependentDensity();
+    x76c::style::examples::testActiveMenu();
     highlightOnly();
     textOnly();
     lowerWidthRemains();
