@@ -185,6 +185,8 @@ cmake --build build/use
 (cd build/use && ctest --output-on-failure)
 ```
 
+验证 [0.1.0 包版本](../engineering/versioning.md#安装包版本查找)时，在上述消费配置命令中加入 `-DHOST_EXPECT_VERSION=0.1.0`。分三次用新构建目录，分别不传版本、增加 `-DHOST_VERSION_REQUEST=0.1.0`、增加 `"-DHOST_VERSION_REQUEST=0.1.0;EXACT"`，逐次检查 `Selected` 行指向迁移后的包，构建并运行同一测试。源码接入时也可传入 `-DHOST_EXPECT_VERSION=0.1.0` 核对子工程版本。两种方式都要求宿主自己的版本仍为 `7.8.9`。
+
 Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加入当前进程的 `PATH`。Linux 使用未部署到系统目录的动态库时，将迁移前缀的库目录和对应配置的 Qt 库目录加入本次测试的 `LD_LIBRARY_PATH`。例如 `LD_LIBRARY_PATH="$STYLE_PREFIX/lib:$QT_LIB_DIR" ctest -C Release`，其中 `QT_LIB_DIR` 应含匹配的 Qt Core 和 Gui，不能依赖可执行文件的 `RUNPATH` 查找间接依赖。
 
 换用静态库时只在构建库的命令增加 `-DX76C_STYLECORE_BUILD_SHARED=OFF`，使用另一套目录。检查导出的目标、宿主编译命令和实际装载的库；仅静态目标传递 `X76C_STYLECORE_STATIC`。宿主无需配置它，也不应从旧目录加载库。

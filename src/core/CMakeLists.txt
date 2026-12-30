@@ -58,7 +58,13 @@ configure_package_config_file(
     "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfig.cmake"
     INSTALL_DESTINATION "${packageDir}"
 )
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMinorVersion
+)
 install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfigVersion.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfig.cmake"
     "${PROJECT_SOURCE_DIR}/cmake/X76CStyleCoreQt.cmake"
     DESTINATION "${packageDir}"

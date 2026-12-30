@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(X76CStyleCore LANGUAGES CXX)
+project(X76CStyleCore VERSION 0.1.0 LANGUAGES CXX)
 
 option(X76C_STYLECORE_BUILD_SHARED "Build StyleCore as a shared library" ON)
 option(X76C_STYLECORE_BUILD_WIDGETS "Build the Widgets adapter" OFF)
