@@ -1,6 +1,7 @@
 #ifndef X76C_STYLE_EXAMPLES_MENUPREVIEW_H
 #define X76C_STYLE_EXAMPLES_MENUPREVIEW_H
 
+#include "BaseDelivery.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "MenuBase.h"
@@ -35,7 +36,9 @@ inline void previewProxy(QPointer<MenuBase> installed)
     CHECK(QApplication::style()->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 32));
     std::unique_ptr<MenuBase> base = std::make_unique<MenuBase>(MenuBase::Density::Compact);
     QPointer<MenuBase> compact = base.get();
-    std::unique_ptr<OutlineStyle> proxy = OutlineStyle::create(std::move(base));
+    BaseDelivery delivery = deliverBase(std::move(base));
+    CHECK(delivery.m_report.delivered());
+    std::unique_ptr<OutlineStyle> proxy = std::move(delivery.m_candidate);
     CHECK(proxy && compact && compact != installed && proxy->baseStyle() == compact);
     ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
     proxy->bind(context, QUuid::createUuid());
