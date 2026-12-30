@@ -84,31 +84,28 @@ void OutlineStyle::deliver(const ThemeState &state,
 {
     QMetaObject::invokeMethod(
         m_inbox.get(),
-        [this, state, attempt, previous]()
-        {
-            if (!bound())
-            {
-                return;
-            }
-            if (!m_adoption)
-            {
-                m_adoption.emplace();
-            }
-            m_adoption->recordDelivery(previous);
-            consider(state, attempt.m_source, attempt.m_revision);
-        },
+        [this, state, attempt, previous]() { consider(state, attempt, previous); },
         delivery == Delivery::Queued ? Qt::QueuedConnection : Qt::DirectConnection);
 }
 
-void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
+void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous)
 {
+    if (!bound())
+    {
+        return;
+    }
+    if (!m_adoption)
+    {
+        m_adoption.emplace();
+    }
+    m_adoption->recordDelivery(previous);
     static const DesignType COLOR = builtIn(QStringLiteral("Color"));
     static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
     const ConsumerCheck check =
         ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
     m_lastDelivery = state;
     Adoption &result = *m_adoption;
-    result.m_attempt = {source, revision};
+    result.m_attempt = attempt;
     result.m_diagnostics = check.diagnostics();
     if (!check.satisfied())
     {
