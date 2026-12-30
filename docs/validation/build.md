@@ -132,7 +132,7 @@ cmake --build "$WORK/package" --config Release
 LD_LIBRARY_PATH="$WORK/moved/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ctest --test-dir "$WORK/package" -C Release -V
 ```
 
-C1 用相同菜单输入检查标准实例 A 返回 32，代理 P 委托给独立紧凑实例 B 返回 24。先看描边、填充各自工作，再看共享上下文的 `C2`～`C5`。日志中 `fill`、`outline` 均按 `收到版本/采用版本` 输出。`isolation` 的样式、字体、配色、`polish` 和卸载计数应为零；不把无外观变化的刷新当成写入。主序列结束后，各用新上下文执行选区、文字和下层宽度对照，最后输出 `PATH-C complete`。新候选、跨版本恢复及切换来源见[专项验证](spec-07-runs.md)，不混入主序列。C1 仅验证成功交接与实际委托，供应失败、所有权冲突、接管及清理的完整验收由 [SPEC-08](https://github.com/xialichen/x76c-style-core/issues/8) 负责。
+C1 用相同菜单输入检查标准实例 A 返回 32，代理 P 委托给独立紧凑实例 B 返回 24。先看描边、填充各自工作，再看共享上下文的 `C2`～`C5`。日志中 `fill`、`outline` 均按 `收到版本/采用版本` 输出。`isolation` 的样式、字体、配色、`polish` 和卸载计数应为零；不把无外观变化的刷新当成写入。主序列结束后，各用新上下文执行选区、文字和下层宽度对照，最后输出 `PATH-C complete`。新候选、跨版本恢复及切换来源见[专项验证](spec-07-runs.md)，不混入主序列。C1 还验证关闭局部窗口后继续持有代理，明确放弃时 P、B 各销毁一次，A 仍可用。指定供应、失败、归属冲突与清理责任分别在 [SPEC-08 配套验证](spec-08-runs.md)中核对；正式示例不依赖测试工程。
 
 ## 链接形式验收
 
