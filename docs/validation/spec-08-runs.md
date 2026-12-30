@@ -51,3 +51,9 @@ A 为已安装的业务样式 `MenuBase`，B 为独立基础实例，P 为安装
 - 未交必需 B、缺图标服务、指定业务实现没有创建途径、实际调用一次却未得到实例，分别给出 `MissingBase`、`MissingIconService`、`ImplementationUnavailable` 和 `CreationEmpty`。后两者保留指定实现和是否尝试的事实，均不推断密度，不构造 P。
 - 宿主按来源显式提供途径。指定来源不可用时，Fusion、Windows 平台样式和另一个同名 BusinessStyle 调用数分别为 0，A 的委托关系和度量调用计数未变，仍返回 32。失败操作结束后宿主分别独立调用三条途径，均可取得实例，先前结果不变。
 - 显式来源查询一次，仅查询 BusinessStyle。`Widgets.PreviewCalls` 以宿主实际调用为正对照，排除其他预览对象直接引用 Qt 工厂的情况；临时加入一次丢弃结果的 Fusion 创建，检查失败，移除后通过。
+
+### #142 · 实收与要求相符才交接（BASE-22～24、63、65）
+
+- 创建前双方要求冲突仍保留 `proxy`、`application` 两项并且零查询。要求一致但实收独立 Fusion 时，报告 `ImplementationMismatch`，`required=BusinessStyle`、`actual=Fusion`；同名但无法确认实现时为 `ImplementationUnconfirmed`，不虚构实际实现。
+- 双方均要求紧凑。实收同一业务实现的标准实例时，有依据报告 `DensityMismatch`（Compact/Standard）；没有可靠依据则 `DensityUnconfirmed`，没有 `actual` 字段。按当前实现重建与指定供应共用配置核对。
+- 各实收拒绝分支均只取一次实例，未构造 P；准备方清理其临时持有的 B 一次。合格紧凑实例由 P 真正委托取得 24，放弃后 P/B 各释放一次。逐分支核对原 A 与全局操作；未使用主题。

@@ -62,6 +62,16 @@ inline DiagnosticId implementationUnavailable()
     return identifier(QStringLiteral("ImplementationUnavailable"));
 }
 
+inline DiagnosticId implementationMismatch()
+{
+    return identifier(QStringLiteral("ImplementationMismatch"));
+}
+
+inline DiagnosticId implementationUnconfirmed()
+{
+    return identifier(QStringLiteral("ImplementationUnconfirmed"));
+}
+
 } // namespace BaseDiagnostics
 
 inline QString implementationName(PreviewImplementation value)
@@ -94,7 +104,21 @@ inline BaseDelivery rejectCreation(PreviewImplementation selected, CreationFailu
                       *details.valueOrNull());
 }
 
-using SelectedCreator = std::function<std::unique_ptr<QStyle>(std::optional<MenuBase::Density>)>;
+/** @brief Fusion 只能由实际执行 Qt Fusion 创建的宿主据实确认，不能照抄所请求的实现。 */
+enum class CreationOrigin
+{
+    Unspecified,
+    QtFusion
+};
+
+struct SuppliedBase final
+{
+    std::unique_ptr<QStyle> m_instance;
+    CreationOrigin m_origin = CreationOrigin::Unspecified;
+    DensityEvidence m_density = DensityEvidence::FromInstance;
+};
+
+using SelectedCreator = std::function<SuppliedBase(std::optional<MenuBase::Density>)>;
 using PreviewSources = std::function<SelectedCreator(PreviewImplementation)>;
 
 /** @brief 仅按明确要求向可信的宿主创建方申请一次，不把建议提升为选择。空创建途径表示指定实现不可用。 */
@@ -140,12 +164,34 @@ using PreviewSources = std::function<SelectedCreator(PreviewImplementation)>;
     {
         return rejectCreation(*selected, CreationFailure::Unavailable);
     }
-    std::unique_ptr<QStyle> base = create(density);
-    if (!base)
+    SuppliedBase base = create(density);
+    if (!base.m_instance)
     {
         return rejectCreation(*selected, CreationFailure::NoInstance);
     }
-    return deliverBase(std::move(base));
+    // 自有的 final 类型可直接确认；外部实现只认实际创建途径，不猜测类名或 objectName。
+    const MenuBase *business = dynamic_cast<MenuBase *>(base.m_instance.get());
+    if (!business && base.m_origin != CreationOrigin::QtFusion)
+    {
+        const DiagnosticArgumentsCreationResult details =
+            DiagnosticArguments::create({{QStringLiteral("required"), implementationName(*selected)}});
+        return rejectBase(BaseDiagnostics::implementationUnconfirmed(),
+                          QStringLiteral("The supplied implementation could not be confirmed."),
+                          *details.valueOrNull());
+    }
+    const PreviewImplementation actual = business ? PreviewImplementation::Business : PreviewImplementation::Fusion;
+    if (actual != *selected)
+    {
+        return rejectMismatch(BaseDiagnostics::implementationMismatch(),
+                              QStringLiteral("The supplied implementation does not match."),
+                              implementationName(*selected),
+                              implementationName(actual));
+    }
+    if (business)
+    {
+        return deliverBusiness(std::move(base.m_instance), {density, {}}, base.m_density);
+    }
+    return deliverBase(std::move(base.m_instance));
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BASESELECTION_H

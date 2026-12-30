@@ -112,6 +112,47 @@ inline BaseDelivery rejectDensity(const DiagnosticId &reason, const QString &mes
     return rejectBase(reason, message, *details.valueOrNull());
 }
 
+/** @brief 对已持有的实例核对实际配置。拒绝时不消耗持有者的句柄。 */
+template <typename Base>
+[[nodiscard]] BaseDelivery deliverBusiness(std::unique_ptr<Base> &&supplied,
+                                           BusinessRequirements required,
+                                           DensityEvidence evidence = DensityEvidence::FromInstance)
+{
+    if (!supplied)
+    {
+        return deliverBase(std::move(supplied));
+    }
+    // MenuBase 是宿主自己的 final 实现。展示名称或 QObject 名称都不能证明实现身份。
+    const MenuBase *business = dynamic_cast<MenuBase *>(supplied.get());
+    if (!business)
+    {
+        return rejectBase(BaseDiagnostics::businessImplementationMismatch(),
+                          QStringLiteral("The supplied style is not the requested business implementation."));
+    }
+    if (required.m_density && evidence == DensityEvidence::Unavailable)
+    {
+        return rejectDensity(BaseDiagnostics::densityUnconfirmed(),
+                             QStringLiteral("The supplied density could not be confirmed."),
+                             *required.m_density);
+    }
+    const MenuBase::Settings actual = business->settings();
+    if (required.m_density && actual.m_density != *required.m_density)
+    {
+        return rejectMismatch(BaseDiagnostics::densityMismatch(),
+                              QStringLiteral("The supplied menu density does not match."),
+                              densityName(*required.m_density),
+                              densityName(actual.m_density));
+    }
+    if (required.m_animations && actual.m_animations != *required.m_animations)
+    {
+        return rejectMismatch(BaseDiagnostics::animationMismatch(),
+                              QStringLiteral("The supplied animation setting does not match."),
+                              *required.m_animations,
+                              actual.m_animations);
+    }
+    return deliverBase(std::move(supplied));
+}
+
 using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
 
 /** @brief 宿主只借用当前业务样式。GUI 线程同步调用明确的创建途径，只接收可独占的新实例。 */
@@ -137,40 +178,12 @@ using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
         return rejectBase(BaseDiagnostics::businessCreationEmpty(),
                           QStringLiteral("The business creator returned no style."));
     }
-    // MenuBase 是宿主自己的 final 实现。展示名称或 QObject 名称都不能证明实现身份。
-    const MenuBase *business = dynamic_cast<MenuBase *>(supplied.get());
-    if (!business)
-    {
-        return rejectBase(BaseDiagnostics::businessImplementationMismatch(),
-                          QStringLiteral("The supplied style is not the requested business implementation."));
-    }
     if (!current || current != QApplication::style())
     {
         return rejectBase(BaseDiagnostics::businessSourceChanged(),
                           QStringLiteral("The current business style changed during creation."));
     }
-    if (required.m_density && evidence == DensityEvidence::Unavailable)
-    {
-        return rejectDensity(BaseDiagnostics::densityUnconfirmed(),
-                             QStringLiteral("The supplied density could not be confirmed."),
-                             *required.m_density);
-    }
-    const MenuBase::Settings actual = business->settings();
-    if (required.m_density && actual.m_density != *required.m_density)
-    {
-        return rejectMismatch(BaseDiagnostics::densityMismatch(),
-                              QStringLiteral("The supplied menu density does not match."),
-                              densityName(*required.m_density),
-                              densityName(actual.m_density));
-    }
-    if (required.m_animations && actual.m_animations != *required.m_animations)
-    {
-        return rejectMismatch(BaseDiagnostics::animationMismatch(),
-                              QStringLiteral("The supplied animation setting does not match."),
-                              *required.m_animations,
-                              actual.m_animations);
-    }
-    return deliverBase(std::move(supplied));
+    return deliverBusiness(std::move(supplied), required, evidence);
 }
 
 using DensityCreator = std::function<std::unique_ptr<QStyle>(MenuBase::Density)>;

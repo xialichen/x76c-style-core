@@ -395,7 +395,7 @@ public:
         { return create(implementation, density); };
     }
 
-    std::unique_ptr<QStyle> create(PreviewImplementation implementation, std::optional<MenuBase::Density> density)
+    SuppliedBase create(PreviewImplementation implementation, std::optional<MenuBase::Density> density)
     {
         CHECK(!m_life);
         std::unique_ptr<QStyle> style;
@@ -413,12 +413,20 @@ public:
         CHECK(style);
         m_instance = style.get();
         m_life.emplace(*style);
-        return style;
+        return {std::move(style),
+                implementation == PreviewImplementation::Fusion ? CreationOrigin::QtFusion
+                                                                : CreationOrigin::Unspecified};
     }
 
     void checkUnused(quint64 previous) const
     {
         CHECK(m_lookups == 0 && m_fusion == 0 && m_business == 0 && !m_life &&
+              OutlineStyle::constructionCount() == previous);
+    }
+
+    void checkRejectedInstance(quint64 previous) const
+    {
+        CHECK(m_lookups == 1 && m_life && m_life->count() == 1 && !m_instance &&
               OutlineStyle::constructionCount() == previous);
     }
 
@@ -620,7 +628,7 @@ void creationWithoutInstance(PreviewAppearance &appearance)
     const auto fail = [&attempts](Implementation selected) -> SelectedCreator
     {
         CHECK(selected == Implementation::Business);
-        return [&attempts](std::optional<MenuBase::Density> density) -> std::unique_ptr<QStyle>
+        return [&attempts](std::optional<MenuBase::Density> density) -> SuppliedBase
         {
             ++attempts;
             CHECK(density == MenuBase::Density::Compact);
@@ -665,7 +673,8 @@ public:
         ++m_lookups;
         if (chosen == PreviewImplementation::Fusion)
         {
-            return [this](std::optional<MenuBase::Density>) { return fusion(); };
+            return [this](std::optional<MenuBase::Density>)
+            { return SuppliedBase{fusion(), CreationOrigin::QtFusion}; };
         }
         return {};
     }
@@ -709,13 +718,115 @@ void unavailableImplementation(PreviewAppearance &appearance)
     CHECK(menuSize(*current) == QSize(96, 32));
     appearance.verify("business-unavailable");
     // 失败操作结束后，宿主单独调用三个正对照；不把这些实例交给代理。
-    CHECK(alternatives(PreviewImplementation::Fusion)({}));
+    CHECK(alternatives(PreviewImplementation::Fusion)({}).m_instance);
     CHECK(alternatives.platform());
     const std::unique_ptr<QStyle> other = alternatives.sameName();
     CHECK(other && other->objectName() == QStringLiteral("BusinessStyle") && !dynamic_cast<MenuBase *>(other.get()));
     alternatives.checkCalls(1);
     checkRejected(unavailable, BaseDiagnostics::implementationUnavailable());
     appearance.verify("other-sources-available");
+}
+
+void wrongImplementation(PreviewAppearance &appearance)
+{
+    using Implementation = PreviewImplementation;
+    const quint64 before = OutlineStyle::constructionCount();
+    PreviewRequest request;
+    request.m_proxy.m_implementation = Implementation::Business;
+    request.m_application = request.m_proxy;
+    SelectedCreation creator;
+    const BaseDelivery received = supplySelected(request,
+                                                 [&creator](Implementation asked)
+                                                 {
+                                                     CHECK(asked == Implementation::Business);
+                                                     return creator(Implementation::Fusion);
+                                                 });
+    checkRejected(received, BaseDiagnostics::implementationMismatch());
+    checkArgument(received, QStringLiteral("required"), QStringLiteral("BusinessStyle"));
+    checkArgument(received, QStringLiteral("actual"), QStringLiteral("Fusion"));
+    CHECK(creator.m_lookups == 1 && creator.m_business == 0 && creator.m_fusion == 1);
+    creator.checkRejectedInstance(before);
+    appearance.verify("received-fusion");
+}
+
+void unconfirmedImplementation(PreviewAppearance &appearance)
+{
+    PreviewRequest request;
+    request.m_proxy.m_implementation = PreviewImplementation::Business;
+    request.m_application = request.m_proxy;
+    const quint64 before = OutlineStyle::constructionCount();
+    OtherSources other;
+    std::optional<Lifetime> lifetime;
+    int lookups = 0;
+    const BaseDelivery delivery =
+        supplySelected(request,
+                       [&lookups, &other, &lifetime](PreviewImplementation selected) -> SelectedCreator
+                       {
+                           ++lookups;
+                           CHECK(lookups == 1 && selected == PreviewImplementation::Business);
+                           return [&other, &lifetime](std::optional<MenuBase::Density>)
+                           {
+                               std::unique_ptr<QStyle> style = other.sameName();
+                               CHECK(!lifetime);
+                               lifetime.emplace(*style);
+                               return SuppliedBase{std::move(style)};
+                           };
+                       });
+    checkRejected(delivery, BaseDiagnostics::implementationUnconfirmed());
+    checkArgument(delivery, QStringLiteral("required"), QStringLiteral("BusinessStyle"));
+    CHECK(!delivery.m_report.diagnostic()->arguments().find(QStringLiteral("actual")));
+    CHECK(lifetime && lifetime->count() == 1 && OutlineStyle::constructionCount() == before);
+    appearance.verify("unknown-implementation");
+}
+
+void receivedDensity(PreviewAppearance &appearance)
+{
+    using Density = MenuBase::Density;
+    PreviewRequest request;
+    request.m_proxy = {PreviewImplementation::Business, Density::Compact};
+    request.m_application = request.m_proxy;
+    const quint64 before = OutlineStyle::constructionCount();
+    for (DensityEvidence evidence : {DensityEvidence::FromInstance, DensityEvidence::Unavailable})
+    {
+        SelectedCreation creator;
+        const BaseDelivery delivery =
+            supplySelected(request,
+                           [&creator, evidence](PreviewImplementation selected) -> SelectedCreator
+                           {
+                               CHECK(selected == PreviewImplementation::Business);
+                               const SelectedCreator create = creator(selected);
+                               return [create, evidence](std::optional<Density> requested)
+                               {
+                                   CHECK(requested == Density::Compact);
+                                   SuppliedBase base = create(Density::Standard);
+                                   base.m_density = evidence;
+                                   return base;
+                               };
+                           });
+        if (evidence == DensityEvidence::FromInstance)
+        {
+            checkRejected(delivery, BaseDiagnostics::densityMismatch());
+            checkArgument(delivery, QStringLiteral("actual"), QStringLiteral("Standard"));
+        }
+        else
+        {
+            checkRejected(delivery, BaseDiagnostics::densityUnconfirmed());
+            CHECK(!delivery.m_report.diagnostic()->arguments().find(QStringLiteral("actual")));
+        }
+        checkArgument(delivery, QStringLiteral("required"), QStringLiteral("Compact"));
+        CHECK(creator.m_business == 1 && creator.m_fusion == 0);
+        creator.checkRejectedInstance(before);
+        appearance.verify("density-rejected");
+    }
+    SelectedCreation creator;
+    BaseDelivery delivery = supplySelected(request, std::ref(creator));
+    checkDelivered(delivery);
+    CHECK(creator.m_business == 1 && creator.m_fusion == 0 && creator.m_lookups == 1);
+    MenuBase *base = dynamic_cast<MenuBase *>(creator.m_instance.data());
+    CHECK(base);
+    checkMenuDelegation(*delivery.m_candidate, *base, 24);
+    creator.release(delivery);
+    appearance.verify("density-confirmed");
 }
 
 } // namespace
@@ -740,6 +851,9 @@ void testBaseDelivery(PreviewAppearance &appearance)
     optionalMenuAnimation(appearance);
     creationWithoutInstance(appearance);
     unavailableImplementation(appearance);
+    wrongImplementation(appearance);
+    unconfirmedImplementation(appearance);
+    receivedDensity(appearance);
     retainPreview(appearance);
 }
 
