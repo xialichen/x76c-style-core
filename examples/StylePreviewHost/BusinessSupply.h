@@ -176,7 +176,7 @@ using DensityCreator = std::function<std::unique_ptr<QStyle>(MenuBase::Density)>
     }
     if (!create)
     {
-        return rejectDensity(BaseDiagnostics::densityRebuildFailed(),
+        return rejectDensity(BaseDiagnostics::cannotRebuildBusiness(),
                              QStringLiteral("No density-aware creation path is available."),
                              *saved);
     }

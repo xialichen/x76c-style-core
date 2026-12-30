@@ -204,7 +204,7 @@ void retainPreview(PreviewAppearance &appearance)
     appearance.verify("separate-host-change");
 }
 
-void checkMenuOptions(const QStyle &style, bool animated, bool icons)
+void checkMenuOptions(const QStyle &style, MenuBase::Settings expected)
 {
     QImage canvas(96, 24, QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::white);
@@ -227,8 +227,8 @@ void checkMenuOptions(const QStyle &style, bool animated, bool icons)
             painted |= canvas.pixelColor(x, y) == marker;
         }
     }
-    CHECK(painted == icons);
-    CHECK(style.styleHint(QStyle::SH_Widget_Animation_Duration, &item) == (animated ? 180 : 0));
+    CHECK(painted == expected.m_icons);
+    CHECK(style.styleHint(QStyle::SH_Widget_Animation_Duration, &item) == (expected.m_animations ? 180 : 0));
 }
 
 class ObservedMenu final
@@ -248,14 +248,17 @@ public:
         CHECK(!m_base && m_lifetime && m_lifetime->count() == 1);
     }
 
-    void previewCompact(BaseDelivery &delivery, bool icons) const
+    void checkCompactPreviewAndRelease(BaseDelivery &delivery, bool icons) const
     {
         checkDelivered(delivery);
         CHECK(m_base && m_lifetime && m_lifetime->count() == 0);
         CHECK(!m_base->settings().m_animations && m_base->settings().m_icons == icons);
         Lifetime proxyLife(*delivery.m_candidate);
-        checkMenuOptions(*m_base, false, icons);
-        checkMenuOptions(*delivery.m_candidate, false, icons);
+        MenuBase::Settings expected;
+        expected.m_animations = false;
+        expected.m_icons = icons;
+        checkMenuOptions(*m_base, expected);
+        checkMenuOptions(*delivery.m_candidate, expected);
         checkMenuDelegation(*delivery.m_candidate, *m_base, 24);
         delivery.m_candidate.reset();
         CHECK(proxyLife.count() == 1);
@@ -290,6 +293,11 @@ void checkSavedDensity(PreviewAppearance &appearance, QPointer<MenuBase> current
     checkRejected(missing, BaseDiagnostics::savedDensityMissing());
     CHECK(calls == 0);
     appearance.verify("missing-setting");
+    const BaseDelivery absent = rebuildSavedDensity(current, saved.m_density, {});
+    checkRejected(absent, BaseDiagnostics::cannotRebuildBusiness());
+    checkArgument(absent, QStringLiteral("required"), QStringLiteral("Compact"));
+    CHECK(OutlineStyle::constructionCount() == count && calls == 0);
+    appearance.verify("no-density-creator");
     const BaseDelivery failed = rebuildSavedDensity(current, saved.m_density, fail);
     checkRejected(failed, BaseDiagnostics::densityRebuildFailed());
     checkArgument(failed, QStringLiteral("required"), QStringLiteral("Compact"));
@@ -316,7 +324,7 @@ void checkSavedDensity(PreviewAppearance &appearance, QPointer<MenuBase> current
                                 CHECK(requested == saved.m_density);
                                 return restored.create({requested, saved.m_animations, saved.m_icons});
                             });
-    restored.previewCompact(preview, false);
+    restored.checkCompactPreviewAndRelease(preview, false);
     CHECK(current && menuSize(*current) == QSize(96, 24));
     appearance.verify("saved-density");
 }
@@ -328,7 +336,7 @@ void checkCompactRequest(PreviewAppearance &appearance, QPointer<MenuBase> curre
     CHECK(current && menuSize(*current) == QSize(96, originalHeight));
     BaseDelivery preview = rebuildBusiness(
         current, [&compact]() { return compact.create({MenuBase::Density::Compact, false}); }, required);
-    compact.previewCompact(preview, true);
+    compact.checkCompactPreviewAndRelease(preview, true);
     CHECK(current && menuSize(*current) == QSize(96, originalHeight));
     appearance.verify("requested-compact");
 }
@@ -346,7 +354,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     CHECK(OutlineStyle::constructionCount() == created);
     checkRejected(omitted, BaseDiagnostics::missingBase());
     appearance.verify("missing-base");
-    checkMenuOptions(*QApplication::style(), true, true);
+    checkMenuOptions(*QApplication::style(), {});
     checkCompactRequest(appearance, dynamic_cast<MenuBase *>(QApplication::style()), 32);
     retainPreview(appearance);
 }
@@ -406,7 +414,7 @@ void testRequiredSettings()
     const QPointer<MenuBase> current = appearance.establish(saved);
     CHECK(current && !current->settings().m_animations && !current->settings().m_icons);
     CHECK(menuSize(*current) == QSize(96, 24));
-    checkMenuOptions(*current, false, false);
+    checkMenuOptions(*current, saved);
     const BusinessRequirements required{saved.m_density, false};
     const quint64 count = OutlineStyle::constructionCount();
     ObservedMenu standard;
