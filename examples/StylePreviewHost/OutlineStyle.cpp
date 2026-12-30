@@ -154,6 +154,7 @@ void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, st
     }
     m_state = state;
     m_width = logicalWidth(state.snapshot());
+    m_highlight = state.appearance() == EffectiveAppearance::Dark;
     result.m_active = result.m_attempt;
     result.m_status = Adoption::Status::Adopted;
 }
@@ -184,6 +185,12 @@ void OutlineStyle::drawControl(ControlElement element,
         const QRect inside = rect.adjusted(m_width, m_width, -m_width, -m_width);
         frame.addRect(inside);
         painter->fillRect(inside, button->palette.brush(QPalette::Button));
+        if (m_highlight)
+        {
+            // 只装饰按钮内部，不改变边框厚度和度量。
+            const QRect strip(rect.left() + rect.width() / 4, rect.top() + PADDING, rect.width() / 2, 3);
+            painter->fillRect(strip.intersected(inside), Qt::white);
+        }
     }
     painter->fillPath(frame, outlineColor(snapshot, ACCENT));
     painter->save();
