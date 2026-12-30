@@ -36,8 +36,11 @@
 #include <QSize>
 #include <QString>
 #include <QStyle>
+#include <QStyleOption>
 #include <QUuid>
+#include <QWidget>
 #include <QtGlobal>
+#include <utility>
 #include <x76c/style/ThemeSubmissionResult.h>
 
 #include <memory>
@@ -1069,6 +1072,268 @@ void endpointRecovery(RecoveryCase recovery)
     CHECK(pair.m_outline->assessCurrent(*pair.m_change) == Continuity::Inapplicable);
 }
 
+struct MaterialLifetime final
+{
+    std::weak_ptr<int> m_implementation;
+};
+
+struct RetainedMaterial final
+{
+    std::shared_ptr<const AcrylicMaterial> m_value;
+    std::shared_ptr<bool> m_cleaned;
+};
+
+TypeRegistry trackedRegistry(MaterialLifetime &lifetime)
+{
+    const std::shared_ptr<int> implementation = std::make_shared<int>(1);
+    lifetime.m_implementation = implementation;
+    const auto parse = [implementation](const AcrylicInput &input)
+    {
+        const Result<AcrylicMaterial> parsed = parseAcrylic(input);
+        if (!parsed.hasValue())
+        {
+            return Result<RetainedMaterial>::failure(acrylicError(QStringLiteral("MissingField")));
+        }
+        // 每个解析结果有独立的清理记录。清理器只观察实现，不延长其寿命。
+        const std::shared_ptr<bool> cleaned = std::make_shared<bool>(false);
+        const auto release = [cleaned, marker = std::weak_ptr<int>(implementation)](const AcrylicMaterial *material)
+        {
+            delete material;
+            CHECK(!marker.expired());
+            *cleaned = true;
+        };
+        return Result<RetainedMaterial>::success(
+            {std::shared_ptr<const AcrylicMaterial>(new AcrylicMaterial(parsed.value()), release), cleaned});
+    };
+    const auto equal = [](const RetainedMaterial &left, const RetainedMaterial &right)
+    { return equalAcrylic(*left.m_value, *right.m_value); };
+    const Result<DesignType> type = DesignType::custom<AcrylicInput, RetainedMaterial>(acrylicId(), parse, equal);
+    TypeRegistryBuilder builder;
+    CHECK(type.hasValue() && builder.registerType(type.value()).hasValue());
+    return builder.build();
+}
+
+std::shared_ptr<bool> readTrackedMaterial(const DesignValue &value)
+{
+    const std::optional<RetainedMaterial> material = value.asCustom<RetainedMaterial>(value.type());
+    CHECK(material && material->m_value && material->m_value->m_noise == 9);
+    CHECK(material->m_value->m_radius.pixels() == 8 && material->m_value->m_tint.blue() == 65535);
+    return material->m_cleaned;
+}
+
+void releaseAfterPublisher()
+{
+    MaterialLifetime lifetime;
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    {
+        ThemeContext context(materialTheme(trackedRegistry(lifetime), 9));
+        style->bind(context, QUuid::createUuid());
+        CHECK(style->ready());
+    }
+    CHECK(!style->bound() && !lifetime.m_implementation.expired());
+    std::optional<ThemeState> state = style->state();
+    CHECK(state && state->appearance() == EffectiveAppearance::Light);
+    {
+        ButtonPreview button(*style);
+        checkOutline(button, Qt::green, 2, Qt::black);
+    }
+    style.reset();
+    std::optional<DesignValue> retained = state->snapshot().designValue(MATERIAL);
+    state.reset();
+    CHECK(retained && !lifetime.m_implementation.expired());
+    const std::shared_ptr<bool> cleaned = readTrackedMaterial(*retained);
+    CHECK(cleaned && !*cleaned);
+    retained.reset();
+    CHECK(*cleaned && lifetime.m_implementation.expired());
+}
+
+enum class ServicePolicy
+{
+    Optional,
+    Required
+};
+
+enum class ServiceEvent
+{
+    Measure,
+    Begin,
+    Finish,
+    ReleaseStyle,
+    Exit
+};
+
+class MenuService final : public QObject
+{
+public:
+    explicit MenuService(std::vector<ServiceEvent> &events) : m_events(events) {}
+
+    ~MenuService() override
+    {
+        m_events.push_back(ServiceEvent::Exit);
+    }
+
+    int spacing(ServiceEvent event)
+    {
+        m_events.push_back(event);
+        return 11;
+    }
+
+    void releaseStyle()
+    {
+        m_events.push_back(ServiceEvent::ReleaseStyle);
+    }
+
+private:
+    std::vector<ServiceEvent> &m_events;
+};
+
+// 基础样式借用菜单服务。仅 Optional 可在服务退出前明确切换到本地间距。
+class ServiceBase final : public QCommonStyle
+{
+public:
+    ServiceBase(MenuService &service, ServicePolicy policy) : m_service(&service), m_policy(policy) {}
+
+    ~ServiceBase() override
+    {
+        if (!m_local)
+        {
+            CHECK(m_service);
+            m_service->releaseStyle();
+        }
+    }
+
+    bool useLocalSpacing()
+    {
+        if (m_policy == ServicePolicy::Required || !m_service)
+        {
+            return false;
+        }
+        m_service->releaseStyle();
+        m_service.clear();
+        m_local = true;
+        return true;
+    }
+
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        if (metric != PM_MenuVMargin)
+        {
+            return QCommonStyle::pixelMetric(metric, option, widget);
+        }
+        if (m_local)
+        {
+            return 3;
+        }
+        CHECK(m_service);
+        return m_service->spacing(ServiceEvent::Measure);
+    }
+
+private:
+    QPointer<MenuService> m_service;
+    ServicePolicy m_policy;
+    bool m_local = false;
+};
+
+// 已经开始计算双侧间距；服务退出后不可凭保存的单侧数值擅自补齐结果。
+class MenuWork final
+{
+public:
+    explicit MenuWork(MenuService &service) : m_service(&service), m_first(service.spacing(ServiceEvent::Begin)) {}
+
+    std::optional<int> finish()
+    {
+        if (!m_service)
+        {
+            return std::nullopt;
+        }
+        const int total = m_first + m_service->spacing(ServiceEvent::Finish);
+        m_service.clear();
+        return total;
+    }
+
+private:
+    QPointer<MenuService> m_service;
+    int m_first;
+};
+
+struct ServiceHost final
+{
+    explicit ServiceHost(ServicePolicy policy)
+    {
+        std::unique_ptr<ServiceBase> base = std::make_unique<ServiceBase>(*m_service, policy);
+        m_base = base.get();
+        m_style = OutlineStyle::create(std::move(base));
+        CHECK(m_style);
+        m_style->bind(*m_context, QUuid::createUuid());
+        CHECK(m_style->ready());
+    }
+
+    void destroyPublisher()
+    {
+        CHECK(m_style->bound());
+        m_context.reset();
+        CHECK(!m_style->bound() && m_style->ready() && m_service && m_base);
+    }
+
+    std::unique_ptr<ThemeContext> m_context =
+        std::make_unique<ThemeContext>(previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#000000")));
+    std::vector<ServiceEvent> m_events;
+    std::unique_ptr<MenuService> m_service = std::make_unique<MenuService>(m_events);
+    QPointer<ServiceBase> m_base;
+    std::unique_ptr<OutlineStyle> m_style;
+};
+
+void withdrawOptionalService()
+{
+    ServiceHost host(ServicePolicy::Optional);
+    CHECK(host.m_style->pixelMetric(QStyle::PM_MenuVMargin) == 11);
+    MenuWork completed(*host.m_service);
+    MenuWork late(*host.m_service);
+    host.destroyPublisher();
+    CHECK(completed.finish() == 22);
+    CHECK(host.m_base->useLocalSpacing());
+    CHECK(host.m_style->pixelMetric(QStyle::PM_MenuVMargin) == 3);
+    host.m_service.reset();
+    const std::vector<ServiceEvent> expected{ServiceEvent::Measure,
+                                             ServiceEvent::Begin,
+                                             ServiceEvent::Begin,
+                                             ServiceEvent::Finish,
+                                             ServiceEvent::ReleaseStyle,
+                                             ServiceEvent::Exit};
+    CHECK(host.m_events == expected);
+    CHECK(!late.finish() && !completed.finish());
+    CHECK(host.m_style->pixelMetric(QStyle::PM_MenuVMargin) == 3);
+    {
+        ButtonPreview button(*host.m_style);
+        checkOutline(button, Qt::green, 2, Qt::black);
+        CHECK(host.m_style->pixelMetric(QStyle::PM_ButtonMargin) == 8);
+    }
+    host.m_style.reset();
+    CHECK(!host.m_base && host.m_events == expected);
+}
+
+void releaseBeforeRequiredService()
+{
+    ServiceHost host(ServicePolicy::Required);
+    {
+        MenuWork pending(*host.m_service);
+        host.destroyPublisher();
+        CHECK(!host.m_base->useLocalSpacing());
+        CHECK(host.m_style->pixelMetric(QStyle::PM_MenuVMargin) == 11);
+        CHECK(pending.finish() == 22);
+    }
+    CHECK(host.m_base && host.m_service);
+    host.m_style.reset();
+    CHECK(!host.m_base && host.m_service);
+    host.m_service.reset();
+    const std::vector<ServiceEvent> expected{ServiceEvent::Begin,
+                                             ServiceEvent::Measure,
+                                             ServiceEvent::Finish,
+                                             ServiceEvent::ReleaseStyle,
+                                             ServiceEvent::Exit};
+    CHECK(host.m_events == expected);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -1095,5 +1360,8 @@ int main(int argc, char **argv)
     endpointRecovery(RecoveryCase::Compare);
     endpointRecovery(RecoveryCase::Refresh);
     endpointRecovery(RecoveryCase::Equivalent);
+    releaseAfterPublisher();
+    withdrawOptionalService();
+    releaseBeforeRequiredService();
     return 0;
 }
