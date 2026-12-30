@@ -116,11 +116,12 @@ inline BaseDelivery rejectDensity(const DiagnosticId &reason, const QString &mes
 template <typename Base>
 [[nodiscard]] BaseDelivery deliverBusiness(std::unique_ptr<Base> &&supplied,
                                            BusinessRequirements required,
-                                           DensityEvidence evidence = DensityEvidence::FromInstance)
+                                           DensityEvidence evidence = DensityEvidence::FromInstance,
+                                           Handoff handoff = Handoff::Proceed)
 {
     if (!supplied)
     {
-        return deliverBase(std::move(supplied));
+        return deliverBase(std::move(supplied), handoff);
     }
     // MenuBase 是宿主自己的 final 实现。展示名称或 QObject 名称都不能证明实现身份。
     const MenuBase *business = dynamic_cast<MenuBase *>(supplied.get());
@@ -150,7 +151,7 @@ template <typename Base>
                               *required.m_animations,
                               actual.m_animations);
     }
-    return deliverBase(std::move(supplied));
+    return deliverBase(std::move(supplied), handoff);
 }
 
 using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;

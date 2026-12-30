@@ -19,8 +19,9 @@ class DeliveryReport final
 public:
     enum class Stage
     {
-        Rejected, ///< 未取得合格实例；原有实例不改变归属。
-        Delivered ///< 已取得合格实例，代理已接管，调用者已取得候选。
+        Rejected,  ///< 未取得合格实例；原有实例不改变归属。
+        Cancelled, ///< 合格实例尚未被接管；仍由原持有者处置。
+        Delivered  ///< 已取得合格实例，代理已接管，调用者已取得候选。
     };
 
     explicit DeliveryReport(Stage stage, std::optional<Diagnostic> diagnostic = {})
@@ -92,6 +93,11 @@ inline DiagnosticId borrowOnly()
     return identifier(QStringLiteral("BorrowOnly"));
 }
 
+inline DiagnosticId handoffCancelled()
+{
+    return identifier(QStringLiteral("HandoffCancelled"));
+}
+
 } // namespace BaseDiagnostics
 
 inline BaseDelivery rejectBase(const DiagnosticId &id,
@@ -103,18 +109,43 @@ inline BaseDelivery rejectBase(const DiagnosticId &id,
             {}};
 }
 
+inline BaseDelivery rejectTransfer()
+{
+    return rejectBase(BaseDiagnostics::transferRejected(), QStringLiteral("Cannot take ownership of the base style."));
+}
+
+/** @brief 本次交接在全部条件通过后是否继续，不跳过先决检查。 */
+enum class Handoff
+{
+    Proceed,
+    Cancel
+};
+
 /** @brief GUI 线程中由有权转交者显式移交。拒绝时不消耗传入句柄，接管后不自动返还。 */
-template <typename Base> [[nodiscard]] BaseDelivery deliverBase(std::unique_ptr<Base> &&base)
+template <typename Base>
+[[nodiscard]] BaseDelivery deliverBase(std::unique_ptr<Base> &&base, Handoff handoff = Handoff::Proceed)
 {
     if (!base)
     {
         return rejectBase(BaseDiagnostics::missingBase(), QStringLiteral("An explicit base style is required."));
     }
+    if (handoff == Handoff::Cancel)
+    {
+        if (!OutlineStyle::canAccept(base.get()))
+        {
+            return rejectTransfer();
+        }
+        return {DeliveryReport(DeliveryReport::Stage::Cancelled,
+                               Diagnostic::create(BaseDiagnostics::handoffCancelled(),
+                                                  DiagnosticSeverity::Error,
+                                                  QStringLiteral("Handoff stopped before the proxy took ownership."))
+                                   .value()),
+                {}};
+    }
     std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::move(base));
     if (!candidate)
     {
-        return rejectBase(BaseDiagnostics::transferRejected(),
-                          QStringLiteral("Cannot take ownership of the base style."));
+        return rejectTransfer();
     }
     return {DeliveryReport(DeliveryReport::Stage::Delivered), std::move(candidate)};
 }

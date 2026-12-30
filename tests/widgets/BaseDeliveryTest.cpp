@@ -1080,6 +1080,58 @@ void retryRequiresAnimation(PreviewAppearance &appearance)
     appearance.verify("retry-checks-animation");
 }
 
+void checkStopped(const BaseDelivery &delivery, quint64 before)
+{
+    CHECK(delivery.m_report.qualified() && !delivery.m_report.accepted() && !delivery.m_report.delivered());
+    CHECK(!delivery.m_candidate && OutlineStyle::constructionCount() == before);
+    const std::optional<Diagnostic> reason = delivery.m_report.diagnostic();
+    CHECK(reason && reason->id() == BaseDiagnostics::handoffCancelled());
+}
+
+void stopOwnedHandoff(PreviewAppearance &appearance)
+{
+    using Density = MenuBase::Density;
+    const quint64 before = OutlineStyle::constructionCount();
+    ObservedMenu owner;
+    std::unique_ptr<MenuBase> owned = owner.create({Density::Standard, false});
+    const QPointer<MenuBase> base = owner.instance();
+    CHECK(base && owned.get() == base && menuSize(*owned) == QSize(96, 32));
+    CHECK(!owned->parent() && owned->proxy() == owned.get() && OutlineStyle::constructionCount() == before);
+    appearance.verify("created-before-handoff");
+    const BaseDelivery mismatch =
+        deliverBusiness(std::move(owned), {Density::Compact, false}, DensityEvidence::FromInstance, Handoff::Cancel);
+    checkStandardRefusal(mismatch);
+    CHECK(base && owned.get() == base);
+    appearance.verify("mismatch-before-cancellation");
+    const BaseDelivery stopped =
+        deliverBusiness(std::move(owned), {Density::Standard, false}, DensityEvidence::FromInstance, Handoff::Cancel);
+    checkStopped(stopped, before);
+    CHECK(base && owned.get() == base && !base->parent() && base->proxy() == base);
+    CHECK(menuSize(*owned) == QSize(96, 32));
+    appearance.verify("owner-retains-cancelled-base");
+    owned.reset();
+    owner.checkCleared();
+    checkStopped(stopped, before);
+    appearance.verify("owner-released-cancelled-base");
+}
+
+void stopTemporaryHandoff(PreviewAppearance &appearance)
+{
+    const quint64 before = OutlineStyle::constructionCount();
+    PreviewRequest request;
+    request.m_application = {PreviewImplementation::Business, MenuBase::Density::Compact};
+    const BaseDelivery missing = supplySelected(request, {}, Handoff::Cancel);
+    checkUnavailableBusiness(missing);
+    CHECK(OutlineStyle::constructionCount() == before);
+    appearance.verify("no-creator-before-cancellation");
+    SelectedCreation preparation;
+    const BaseDelivery stopped = supplySelected(request, std::ref(preparation), Handoff::Cancel);
+    checkStopped(stopped, before);
+    CHECK(preparation.m_business == 1 && preparation.m_fusion == 0);
+    preparation.checkRejectedInstance(before);
+    appearance.verify("preparation-released-cancelled-base");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1112,6 +1164,8 @@ void testBaseDelivery(PreviewAppearance &appearance)
     missingAuthority(appearance);
     retryStandard(appearance);
     retryRequiresAnimation(appearance);
+    stopOwnedHandoff(appearance);
+    stopTemporaryHandoff(appearance);
     retainPreview(appearance);
 }
 

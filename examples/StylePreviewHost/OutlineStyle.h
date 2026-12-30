@@ -47,6 +47,9 @@ public:
     /** @brief 仅在 GUI 线程检查可见归属；未发现归属不能证明转交资格。 */
     [[nodiscard]] static Owner knownOwner(const QStyle &base);
 
+    /** @brief 还未消耗句柄时核对实例、线程和可见归属。调用方仍须独立保证有权转交。 */
+    [[nodiscard]] static bool canAccept(const QStyle *base);
+
     /** @brief 仅 GUI 线程。调用者须独占且有权转交，不能包装借用指针。
      *  先检查再移动，拒绝时不改变原句柄；成功后由代理清理，不自动返还。
      *  接受派生类型的原句柄，避免检查前隐式转换为 unique_ptr<QStyle> 消耗所有权。
@@ -204,7 +207,6 @@ public:
 
 private:
     using QProxyStyle::setBaseStyle;
-    static bool canAccept(const QStyle *base);
     OutlineStyle(std::unique_ptr<QStyle> base, const ButtonTokens &tokens);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
