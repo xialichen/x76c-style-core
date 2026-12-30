@@ -122,12 +122,6 @@ void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base
     appearance.verify("base-released");
 }
 
-void checkState(const ThemeContext &context, const ThemeState &expected)
-{
-    CHECK(context.state().appearance() == expected.appearance());
-    CHECK(ThemeChangeSet::compare(context.state().snapshot(), expected.snapshot()).isEmpty());
-}
-
 void retainPreview(PreviewAppearance &appearance)
 {
     const ThemeState initial = previewTheme(QStringLiteral("#0000ff"), 2);
@@ -139,7 +133,7 @@ void retainPreview(PreviewAppearance &appearance)
         appearance.verify(stage);
         CHECK(menuSize(*QApplication::style()) == QSize(96, 32));
         CHECK(host.m_count == 0 && context.revision() == 0 && changes.count() == 0);
-        checkState(context, initial);
+        checkPreviewTheme(context, initial);
     };
     std::unique_ptr<MenuBase> supplied = std::make_unique<MenuBase>(MenuBase::Density::Compact);
     const QPointer<MenuBase> base = supplied.get();
@@ -177,7 +171,7 @@ void retainPreview(PreviewAppearance &appearance)
     CHECK(host.submit(context, next).confirmedRevision() == 1 && host.m_count == 1);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(context.revision() == 1 && changes.count() == 1 && *callbacks == 1);
-    checkState(context, next);
+    checkPreviewTheme(context, next);
     appearance.verify("separate-host-change");
 }
 
@@ -1343,7 +1337,7 @@ void discardIndependently(PreviewAppearance &appearance)
         CHECK(outsider.get() == third.instance() && !outsider->parent() && outsider->proxy() == outsider.get());
         CHECK(menuSize(*outsider) == QSize(96, 24));
         CHECK(context.revision() == 0 && changes.count() == 0);
-        checkState(context, initial);
+        checkPreviewTheme(context, initial);
     };
     unchanged("before-pair");
     ObservedMenu first;
@@ -1445,7 +1439,7 @@ public:
         CHECK(m_changes.back() && m_changes.back()->previousRevision() == 6 &&
               m_changes.back()->currentRevision() == 7);
         CHECK(m_current && m_current->property("menuThemeRevision").toULongLong() == 7);
-        checkState(m_context, next);
+        checkPreviewTheme(m_context, next);
         CHECK(m_result && m_result->status() == ThemeSubmissionResult::Status::Changed &&
               m_result->confirmedRevision() == 6);
         m_previewAppearance.verify("switch-host-next");
@@ -1458,7 +1452,7 @@ public:
         const quint64 revision = published ? 6 : 5;
         CHECK(m_initial == 1 && m_current->property("menuThemeRevision").toULongLong() == revision);
         CHECK(m_context.revision() == revision && m_host.m_count == (published ? 1 : 0));
-        checkState(m_context, published ? m_target : m_baselineState);
+        checkPreviewTheme(m_context, published ? m_target : m_baselineState);
         checkButtonInputs(m_saved, Qt::green);
         if (!published)
         {
@@ -1589,7 +1583,7 @@ void retryPublishedPreview(PreviewAppearance &appearance)
     checkAdopted(*initial, source, 6, 0);
     const std::optional<ThemeState> active = retry.m_candidate->state();
     CHECK(active && active->appearance() == EffectiveAppearance::Dark);
-    checkState(host.context(), *active);
+    checkPreviewTheme(host.context(), *active);
     {
         ButtonPreview filled(fill);
         ButtonPreview outlined(*retry.m_candidate);
@@ -1611,7 +1605,7 @@ void retryPublishedPreview(PreviewAppearance &appearance)
     host.publishNext(previewTheme(QStringLiteral("#800080"), 2));
     checkAdopted(fill.adoption(), source, 7, 2);
     CHECK(fill.adoption().m_previousRevision == 6 && fill.state());
-    checkState(host.context(), *fill.state());
+    checkPreviewTheme(host.context(), *fill.state());
     ButtonPreview following(fill);
     checkFill(following, QColor(128, 0, 128), Qt::white);
     checkInitializationReport(failed);
@@ -1793,12 +1787,12 @@ void testActiveMenu()
     CHECK(menuSize(*current) == QSize(96, 24));
     appearance.verify("active-current");
     CHECK(host.m_count == 0 && context.revision() == 0 && changes.count() == 0);
-    checkState(context, initial);
+    checkPreviewTheme(context, initial);
     const ThemeState next = previewTheme(QStringLiteral("#00ff00"), 4);
     const auto verifyCommitted = [&host, &context, &changes, &next]()
     {
         CHECK(host.m_count == 1 && context.revision() == 1 && changes.count() == 1);
-        checkState(context, next);
+        checkPreviewTheme(context, next);
     };
     CHECK(host.submit(context, next).confirmedRevision() == 1);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
