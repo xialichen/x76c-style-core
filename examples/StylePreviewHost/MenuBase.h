@@ -66,6 +66,12 @@ public:
         return m_settings;
     }
 
+    /** @brief 宿主只调整当前实例后续的度量，不改写其他样式或触发应用级刷新。 */
+    void setDensity(Density density) noexcept
+    {
+        m_settings.m_density = density;
+    }
+
     int styleHint(StyleHint hint,
                   const QStyleOption *option = nullptr,
                   const QWidget *widget = nullptr,
@@ -133,7 +139,7 @@ public:
     int m_removals = 0;
 
 private:
-    const Settings m_settings;
+    Settings m_settings;
     mutable Call m_last;
 };
 } // namespace x76c::style::examples
