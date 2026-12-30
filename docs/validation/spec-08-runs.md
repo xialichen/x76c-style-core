@@ -18,4 +18,4 @@ A 为已安装的业务样式 `MenuBase`，B 为独立基础实例，P 为安装
 
 ### #136 · 当前实现与同名反例（BASE-01～02、07～08）
 
-宿主从紧凑 A（24）出发。只能观察时报告 `CannotRebuildBusiness`；同名 `Modern` 的另一实现报告 `BusinessImplementationMismatch`，由临时持有者清理一次。两次均未构造 P、未接管或改选。明确的创建途径可以另建标准密度的同一业务实现 B，P 实际委托 B 返回 32，原 A 仍为 24。释放 P、B 各一次，逐段核对外观操作记录。
+宿主从紧凑 A（24）出发。只能观察时报告 `CannotRebuildBusiness`；同名 `Modern` 的另一实现报告 `BusinessImplementationMismatch`，由临时持有者清理一次。两次均未构造 P、未接管或改选。明确的创建途径可以另建标准密度的同一业务实现 B，P 对输入高度 16、37 仅调用 B 各一次，返回 32、37；A 的委托期间调用零新增，仍返回 24。释放 P、B 各一次，逐段核对外观操作记录。
