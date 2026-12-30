@@ -16,6 +16,7 @@
 #include <optional>
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/Dimension.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeSnapshot.h>
@@ -53,7 +54,25 @@ DesignType builtIn(const QString &name)
     const Result<DesignType> type = TypeRegistry{}.find(id.value());
     return type.value();
 }
+
+Diagnostic insufficientWidth(double actual, double minimum)
+{
+    const DiagnosticArgumentsCreationResult arguments =
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), WIDTH.toString()},
+                                     {QStringLiteral("minimumPixels"), minimum},
+                                     {QStringLiteral("actualPixels"), actual}});
+    return Diagnostic::create(OutlineStyle::belowMinimumWidth(),
+                              DiagnosticSeverity::Error,
+                              QStringLiteral("The stroke is narrower than this outline requires."),
+                              *arguments.valueOrNull())
+        .value();
+}
 } // namespace
+
+DiagnosticId OutlineStyle::belowMinimumWidth()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("BelowMinimumWidth")).value();
+}
 
 bool OutlineStyle::canAccept(const QStyle *base)
 {
@@ -120,7 +139,15 @@ void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, st
     Adoption &result = *m_adoption;
     result.m_attempt = attempt;
     result.m_diagnostics = check.diagnostics();
-    if (!check.satisfied())
+    if (check.satisfied() && m_minimumWidth)
+    {
+        const Dimension width = state.snapshot().designValue(WIDTH).value().asDimension().value();
+        if (width.pixels() < m_minimumWidth->pixels())
+        {
+            result.m_diagnostics.append(insufficientWidth(width.pixels(), m_minimumWidth->pixels()));
+        }
+    }
+    if (!result.m_diagnostics.isEmpty())
     {
         result.m_status = ready() ? Adoption::Status::Retained : Adoption::Status::Unavailable;
         return;

@@ -3,6 +3,8 @@
 
 #include "Adoption.h"
 #include <QUuid>
+#include <x76c/style/Diagnostic.h>
+#include <x76c/style/Dimension.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
 
@@ -36,6 +38,15 @@ public:
         }
         return std::unique_ptr<OutlineStyle>(new OutlineStyle(std::move(base)));
     }
+
+    /** @brief 仅对本实例下次接收的状态生效。按未取整的逻辑像素检查，传空解除限制。 */
+    void setMinimumWidth(std::optional<Dimension> minimum)
+    {
+        m_minimumWidth = minimum;
+    }
+
+    /** @brief 本实例宽度不足。tokenId 为 QString，minimumPixels 与 actualPixels 为 double。 */
+    [[nodiscard]] static DiagnosticId belowMinimumWidth();
 
     /** @brief 只有取得首绘和度量依据后宿主才能使用候选，不代表安装授权。 */
     [[nodiscard]] bool ready() const noexcept
@@ -104,6 +115,7 @@ private:
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
     quint64 m_subscriptionCallbackCount = 0;
+    std::optional<Dimension> m_minimumWidth;
     int m_width = 0;
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_lastDelivery;

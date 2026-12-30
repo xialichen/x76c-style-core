@@ -21,10 +21,22 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPointer>
+#include <QStringList>
 #include <QStyle>
+#include <QTranslator>
+#include <QtGlobal>
+#include <variant>
 #include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Diagnostic.h>
+#include <x76c/style/DiagnosticArguments.h>
+#include <x76c/style/Dimension.h>
+#include <x76c/style/Duration.h>
+#include <x76c/style/Result.h>
 #include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemePreparation.h>
 #include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
 
 #include <memory>
 #include <utility>
@@ -274,6 +286,207 @@ void destroyBeforeFirstAdoption()
     checkUnavailable(*candidate, last);
     CHECK(installed && QApplication::style() == installed);
 }
+
+void instanceWidthRequirement()
+{
+    prepareButtonPalette();
+    ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> ordinary = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    std::unique_ptr<OutlineStyle> strict = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(ordinary && strict);
+    ordinary->setObjectName(QStringLiteral("Outline"));
+    strict->setObjectName(ordinary->objectName());
+    const Result<Dimension> minimum = Dimension::fromPixels(2);
+    strict->setMinimumWidth(minimum.value());
+    ordinary->bind(context, source);
+    strict->bind(context, source);
+    CHECK(ordinary->ready() && strict->ready() && ordinary->adoption() && strict->adoption());
+    const QUuid regularId = ordinary->adoption()->m_instance;
+    const QUuid strictId = strict->adoption()->m_instance;
+    CHECK(regularId != strictId);
+    const ThemeState narrow = previewTheme(QStringLiteral("#800080"), 1);
+    const ThemeSubmissionResult submitted = context.submit(narrow);
+    CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), narrow.snapshot()).isEmpty());
+    CHECK(ordinary->adoption() && strict->adoption());
+    const Adoption accepted = ordinary->adoption().value();
+    const Adoption refused = strict->adoption().value();
+    CHECK(accepted.m_instance == regularId && accepted.m_status == Adoption::Status::Adopted && accepted.m_active);
+    CHECK(accepted.m_active->m_source == source && accepted.m_active->m_revision == 1);
+    CHECK(refused.m_instance == strictId && refused.m_status == Adoption::Status::Retained && refused.m_active);
+    CHECK(refused.m_active->m_source == source && refused.m_active->m_revision == 0);
+    CHECK(refused.m_attempt.m_source == source && refused.m_attempt.m_revision == 1);
+    CHECK(!refused.m_diagnostics.isEmpty());
+    for (const Diagnostic &problem : refused.m_diagnostics)
+    {
+        CHECK(problem.id() == OutlineStyle::belowMinimumWidth());
+    }
+    ButtonPreview normal(*ordinary);
+    ButtonPreview limited(*strict);
+    checkOutline(normal, QColor(128, 0, 128), 1, Qt::white);
+    checkOutline(limited, Qt::green, 2, Qt::white);
+    CHECK(normal.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &normal) == 7);
+    CHECK(limited.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &limited) == 8);
+}
+
+ThemeState durationInsteadOfWidth()
+{
+    const TypeId color = previewType(QStringLiteral("Color"));
+    const TypeId duration = previewType(QStringLiteral("Duration"));
+    const ThemePreparationResult prepared = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#800080"), color)},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#ffffff"), color)},
+         {X76C_TOKEN_ID("border.width"), TokenDefinition::literal(1, duration)}});
+    CHECK(prepared.succeeded() && prepared.compatibility() == ContractCompatibility::NotProvided &&
+          prepared.snapshot());
+    const std::optional<DesignValue> width = prepared.snapshot()->designValue(X76C_TOKEN_ID("border.width"));
+    CHECK(width && width->asDuration() && width->asDuration()->milliseconds() == 1);
+    return ThemeState(prepared.snapshot().value(), EffectiveAppearance::Light);
+}
+
+void durationIsNotBelowMinimum()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    const Result<Dimension> minimum = Dimension::fromPixels(2);
+    style->setMinimumWidth(minimum.value());
+    style->bind(context, source);
+    CHECK(style->ready() && style->adoption());
+    const QUuid instance = style->adoption()->m_instance;
+    CHECK(context.submit(durationInsteadOfWidth()).confirmedRevision() == 1);
+    CHECK(style->adoption());
+    const Adoption refusal = style->adoption().value();
+    CHECK(refusal.m_instance == instance && refusal.m_status == Adoption::Status::Retained && refusal.m_active);
+    CHECK(refusal.m_attempt.m_revision == 1 && refusal.m_attempt.m_source == source);
+    CHECK(refusal.m_active->m_revision == 0 && refusal.m_active->m_source == source);
+    CHECK(!refusal.m_diagnostics.isEmpty());
+    for (const Diagnostic &report : refusal.m_diagnostics)
+    {
+        const std::optional<ConsumerDiagnostics::TypeMismatchDetails> details =
+            ConsumerDiagnostics::typeMismatchDetails(report);
+        CHECK(details && details->m_token == X76C_TOKEN_ID("border.width"));
+        CHECK(details->m_expected == previewType(QStringLiteral("Dimension")));
+        CHECK(std::get<TypeId>(details->m_actual) == previewType(QStringLiteral("Duration")));
+    }
+}
+
+class WidthTranslator final : public QTranslator
+{
+public:
+    bool isEmpty() const override
+    {
+        return false;
+    }
+
+    QString translate(const char *context, const char *source, const char *, int) const override
+    {
+        if (qstrcmp(context, "OutlinePreview") != 0)
+        {
+            return {};
+        }
+        if (qstrcmp(source, "No width") == 0)
+        {
+            return QStringLiteral("没有可用宽度");
+        }
+        if (qstrcmp(source, "Wrong type") == 0)
+        {
+            return QStringLiteral("宽度类型不符");
+        }
+        return qstrcmp(source, "Too narrow") == 0 ? QStringLiteral("低于局部下限") : QString();
+    }
+};
+
+// 根据结构化身份和参数分类；展示译文只用于核实语言确实切换了。
+QString checkAndDisplay(const Diagnostic &problem, const DiagnosticId &expected)
+{
+    CHECK(problem.id() == expected && problem.severity() == DiagnosticSeverity::Error);
+    const TokenId width = X76C_TOKEN_ID("border.width");
+    if (const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+            ConsumerDiagnostics::missingValueDetails(problem))
+    {
+        CHECK(missing->m_token == width && missing->m_expected == previewType(QStringLiteral("Dimension")));
+        return QCoreApplication::translate("OutlinePreview", "No width");
+    }
+    if (const std::optional<ConsumerDiagnostics::TypeMismatchDetails> mismatch =
+            ConsumerDiagnostics::typeMismatchDetails(problem))
+    {
+        CHECK(mismatch->m_token == width && mismatch->m_expected == previewType(QStringLiteral("Dimension")));
+        CHECK(std::get<TypeId>(mismatch->m_actual) == previewType(QStringLiteral("Duration")));
+        return QCoreApplication::translate("OutlinePreview", "Wrong type");
+    }
+    CHECK(problem.id() == OutlineStyle::belowMinimumWidth());
+    const DiagnosticArgumentValue *token = problem.arguments().find(QStringLiteral("tokenId"));
+    const DiagnosticArgumentValue *actual = problem.arguments().find(QStringLiteral("actualPixels"));
+    const DiagnosticArgumentValue *minimum = problem.arguments().find(QStringLiteral("minimumPixels"));
+    CHECK(token && token->getIf<QString>() && *token->getIf<QString>() == width.toString());
+    CHECK(actual && actual->getIf<double>() && *actual->getIf<double>() == 1.0);
+    CHECK(minimum && minimum->getIf<double>() && *minimum->getIf<double>() == 2.0);
+    return QCoreApplication::translate("OutlinePreview", "Too narrow");
+}
+
+QStringList rejectionLabels()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#00ff00"), 2));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    const Result<Dimension> minimum = Dimension::fromPixels(2);
+    style->setMinimumWidth(minimum.value());
+    style->bind(context, source);
+    CHECK(style->ready() && style->adoption());
+    const QUuid instance = style->adoption()->m_instance;
+
+    struct Sample
+    {
+        ThemeState m_state;
+        DiagnosticId m_cause;
+    };
+
+    const Sample samples[] = {
+        {previewTheme(QStringLiteral("#800080"), std::nullopt), ConsumerDiagnostics::missingValue()},
+        {durationInsteadOfWidth(), ConsumerDiagnostics::typeMismatch()},
+        {previewTheme(QStringLiteral("#800080"), 1), OutlineStyle::belowMinimumWidth()}};
+    QStringList labels;
+    quint64 revision = 0;
+    for (const Sample &sample : samples)
+    {
+        ++revision;
+        CHECK(context.submit(sample.m_state).confirmedRevision() == revision);
+        CHECK(style->adoption());
+        const Adoption result = style->adoption().value();
+        CHECK(result.m_instance == instance && result.m_status == Adoption::Status::Retained && result.m_active);
+        CHECK(result.m_attempt.m_source == source && result.m_attempt.m_revision == revision);
+        CHECK(result.m_active->m_source == source && result.m_active->m_revision == 0);
+        QString label;
+        for (const Diagnostic &problem : result.m_diagnostics)
+        {
+            label = checkAndDisplay(problem, sample.m_cause);
+        }
+        CHECK(!label.isEmpty());
+        labels.append(label);
+    }
+    return labels;
+}
+
+void localizedRefusals()
+{
+    const QtMessageHandler original =
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
+    const QStringList english = rejectionLabels();
+    WidthTranslator chinese;
+    CHECK(QCoreApplication::installTranslator(&chinese));
+    const QStringList translated = rejectionLabels();
+    CHECK(QCoreApplication::removeTranslator(&chinese));
+    qInstallMessageHandler(original);
+    CHECK(english.size() == 3 && translated.size() == english.size());
+    for (int index = 0; index < 3; ++index)
+    {
+        CHECK(english.at(index) != translated.at(index));
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -286,5 +499,8 @@ int main(int argc, char **argv)
     delayedFirstDelivery();
     firstDeliveryAtSix();
     destroyBeforeFirstAdoption();
+    instanceWidthRequirement();
+    durationIsNotBelowMinimum();
+    localizedRefusals();
     return 0;
 }
