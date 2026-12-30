@@ -14,6 +14,7 @@
 #include "PreviewAppearance.h"
 #include "PreviewSequence.h"
 #include "PreviewTheme.h"
+#include "ThemeChanges.h"
 #include <QAbstractAnimation>
 #include <QColor>
 #include <QCommonStyle>
@@ -120,28 +121,6 @@ void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base
     CHECK(!observed && delivery.m_report.accepted() && delivery.m_report.delivered());
     appearance.verify("base-released");
 }
-
-class ThemeChanges final : public QObject
-{
-public:
-    explicit ThemeChanges(ThemeContext &context)
-    {
-        initConnections(context);
-    }
-
-    int count() const
-    {
-        return m_count;
-    }
-
-private:
-    void initConnections(ThemeContext &context)
-    {
-        QObject::connect(&context, &ThemeContext::sig_stateChanged, this, [this]() { ++m_count; });
-    }
-
-    int m_count = 0;
-};
 
 void checkState(const ThemeContext &context, const ThemeState &expected)
 {

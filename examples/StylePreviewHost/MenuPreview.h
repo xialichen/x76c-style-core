@@ -9,6 +9,7 @@
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewTheme.h"
+#include "ThemeChanges.h"
 
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
@@ -62,6 +63,17 @@ inline void checkCompactMenu(QPointer<MenuBase> installed,
     CHECK(compact->lastMenuCall().m_count == record.m_count + 1);
 }
 
+/** @brief 此预览从版本 0 起持续观察，每次真实发布应恰好收到一次通知。 */
+inline void checkPreviewState(const ThemeContext &context,
+                              const ThemeChanges &changes,
+                              const ThemeState &expected,
+                              quint64 revision)
+{
+    CHECK(context.revision() == revision && context.state().appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), expected.snapshot()).isEmpty());
+    CHECK(static_cast<quint64>(changes.count()) == revision);
+}
+
 /** @brief 由有权者交付独立紧凑实例 B；对照 A、B 的实际调用后，单独预览描边。 */
 inline void previewProxy(QPointer<MenuBase> installed)
 {
@@ -82,6 +94,7 @@ inline void previewProxy(QPointer<MenuBase> installed)
     Lifetime proxyLife(*proxy);
     const ThemeState blue = previewTheme(QStringLiteral("#0000ff"), 2);
     ThemeContext context(blue);
+    ThemeChanges changes(context);
     proxy->bind(context, QUuid::createUuid());
     CHECK(proxy->ready() && context.revision() == 0 && proxy->subscriptionCallbackCount() == 1);
     CHECK(proxy->adoption() && !proxy->adoption()->m_previousRevision);
@@ -93,8 +106,7 @@ inline void previewProxy(QPointer<MenuBase> installed)
         ButtonPreview button(*proxy);
         checkOutline(button, Qt::blue, 2, Qt::white);
         CHECK(button.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &button) == 8);
-        CHECK(context.revision() == 0 && context.state().appearance() == blue.appearance());
-        CHECK(ThemeChangeSet::compare(context.state().snapshot(), blue.snapshot()).isEmpty());
+        checkPreviewState(context, changes, blue, 0);
         // 宿主在独立预览中主动切换一次，不属于交接或清理。
         const ThemeSubmissionResult submitted = context.submit(green);
         CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
@@ -103,6 +115,7 @@ inline void previewProxy(QPointer<MenuBase> installed)
         CHECK(proxy->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 24));
         CHECK(installed && QApplication::style() == installed && compact && proxy->baseStyle() == compact);
     }
+    checkPreviewState(context, changes, green, 1);
     CHECK(original.count() == 0 && proxyLife.count() == 0 && baseLife.count() == 0);
     const std::optional<Adoption> active = proxy->adoption();
     CHECK(active && active->m_initialCount == 1 && active->m_changeCount == 1 && active->m_previousRevision == 0);
@@ -111,16 +124,15 @@ inline void previewProxy(QPointer<MenuBase> installed)
     proxy.reset();
     CHECK(!compact && proxyLife.count() == 1 && baseLife.count() == 1);
     CHECK(delivery.m_report.accepted() && delivery.m_report.delivered());
-    CHECK(context.revision() == 1 && context.state().appearance() == green.appearance());
-    CHECK(ThemeChangeSet::compare(context.state().snapshot(), green.snapshot()).isEmpty());
+    checkPreviewState(context, changes, green, 1);
     CHECK(installed && QApplication::style() == installed && original.count() == 0);
     CHECK(installed->sizeFromContents(QStyle::CT_MenuItem, &menu, input, nullptr) == QSize(96, 32));
-    qInfo("C1 released A=%d P=%d B=%d revision=%llu changes=%llu",
+    qInfo("C1 released A=%d P=%d B=%d revision=%llu changes=%d",
           original.count(),
           proxyLife.count(),
           baseLife.count(),
           static_cast<unsigned long long>(context.revision()),
-          static_cast<unsigned long long>(active->m_changeCount));
+          changes.count());
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_MENUPREVIEW_H
