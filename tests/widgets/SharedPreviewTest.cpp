@@ -1092,7 +1092,7 @@ TypeRegistry trackedRegistry(MaterialLifetime &lifetime)
         const Result<AcrylicMaterial> parsed = parseAcrylic(input);
         if (!parsed.hasValue())
         {
-            return Result<RetainedMaterial>::failure(acrylicError(QStringLiteral("MissingField")));
+            return Result<RetainedMaterial>::failure(*parsed.failureReason());
         }
         // 每个解析结果有独立的清理记录。清理器只观察实现，不延长其寿命。
         const std::shared_ptr<bool> cleaned = std::make_shared<bool>(false);
