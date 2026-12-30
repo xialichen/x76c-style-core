@@ -5,6 +5,7 @@
 #include "ButtonTokens.h"
 #include "FillStyle.h"
 #include "OutlineStyle.h"
+#include "PreviewAppearance.h"
 #include "PreviewTheme.h"
 
 #include <QObject>
@@ -96,7 +97,7 @@ ThemePreparationResult removeUpperWidth(std::optional<int> lowerWidth = {},
     return ThemePreparation::prepare(base.value(), {edited}, {}, options);
 }
 
-void sharedPreview()
+void sharedPreview(PreviewAppearance &probe)
 {
     const QPalette palette = QApplication::palette();
     CHECK(palette.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
@@ -118,6 +119,7 @@ void sharedPreview()
     ButtonPreview outlined(*outline);
     CHECK(context.revision() == 0);
     checkPair(filled, outlined, Qt::blue);
+    probe.verify("initial");
     CHECK(QApplication::palette() == palette);
 
     const ThemeSubmissionResult submitted = context.submit(previewTheme(QStringLiteral("#00ff00"), 2));
@@ -128,6 +130,7 @@ void sharedPreview()
     CHECK(fill.state()->appearance() == EffectiveAppearance::Light);
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
     checkPair(filled, outlined, Qt::green);
+    probe.verify("adopt");
     CHECK(QApplication::palette() == palette);
 
     const ThemePreparationResult purple = removeUpperWidth();
@@ -151,6 +154,7 @@ void sharedPreview()
     checkOutline(outlined, Qt::green, 2, Qt::white);
     CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
     CHECK(context.revision() == 2 && QApplication::palette() == palette);
+    probe.verify("reject");
 
     ThemeStateChangePtr recovery;
     QObject observer;
@@ -178,6 +182,11 @@ void sharedPreview()
     checkOutline(outlined, PURPLE, 4, Qt::white);
     CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 10);
     CHECK(context.revision() == 3 && QApplication::palette() == palette);
+    probe.verify("recover");
+    fill.unbind();
+    probe.verify("cancel-fill");
+    outline->unbind();
+    probe.verify("cancel-outline");
 }
 
 /** @brief 每次从独立的蓝色状态提交到绿色，避免对照改变路径 C 的版本序列。 */
@@ -1426,13 +1435,104 @@ void brandContract()
     checkOutline(outlined, PURPLE, 4, Qt::black);
     CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
 }
+enum class LeavePreview
+{
+    Cancel,
+    Destroy
+};
+
+void removeFill(LeavePreview action)
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<FillStyle> fill = std::make_unique<FillStyle>(context, source);
+    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(outline);
+    outline->bind(context, source);
+    checkAdopted(fill->adoption(), source, 0, 0);
+    CHECK(outline->ready());
+    const QPointer<FillStyle> observed(fill.get());
+    if (action == LeavePreview::Cancel)
+    {
+        fill->unbind();
+        CHECK(observed);
+    }
+    else
+    {
+        fill.reset();
+        CHECK(!observed);
+    }
+    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 4, QStringLiteral("#000000"))).confirmedRevision() ==
+          1);
+    CHECK(outline->adoption());
+    checkAdopted(*outline->adoption(), source, 1, 1);
+    ButtonPreview button(*outline);
+    checkOutline(button, Qt::green, 4, Qt::black);
+    CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
+    if (fill)
+    {
+        checkAdopted(fill->adoption(), source, 0, 0);
+        ButtonPreview detached(*fill);
+        checkFill(detached, Qt::blue, Qt::white);
+    }
+}
+
+void removeOutline(LeavePreview action)
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    const QUuid source = QUuid::createUuid();
+    FillStyle fill(context, source);
+    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(outline);
+    outline->bind(context, source);
+    CHECK(outline->ready() && outline->adoption());
+    checkAdopted(*outline->adoption(), source, 0, 0);
+    checkAdopted(fill.adoption(), source, 0, 0);
+    const QPointer<OutlineStyle> observed(outline.get());
+    if (action == LeavePreview::Cancel)
+    {
+        outline->unbind();
+        CHECK(observed && !outline->bound());
+    }
+    else
+    {
+        outline.reset();
+        CHECK(!observed);
+    }
+    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 4, QStringLiteral("#000000"))).confirmedRevision() ==
+          1);
+    checkAdopted(fill.adoption(), source, 1, 1);
+    ButtonPreview button(fill);
+    checkFill(button, Qt::green, Qt::black);
+    if (outline)
+    {
+        CHECK(outline->adoption() && outline->subscriptionCallbackCount() == 1);
+        checkAdopted(*outline->adoption(), source, 0, 0);
+        ButtonPreview detached(*outline);
+        checkOutline(detached, Qt::blue, 2, Qt::white);
+    }
+}
+
+void independentExits()
+{
+    removeFill(LeavePreview::Cancel);
+    removeFill(LeavePreview::Destroy);
+    removeOutline(LeavePreview::Cancel);
+    removeOutline(LeavePreview::Destroy);
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
     QApplication application(argc, argv);
-    prepareButtonPalette();
-    sharedPreview();
+    {
+        PreviewAppearance probe;
+        probe.establish();
+        sharedPreview(probe);
+        probe.verify("dispose");
+        independentExits();
+        probe.verify("independent-exits");
+    }
     highlightOnly();
     textOnly();
     lowerWidthRemains();
