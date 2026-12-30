@@ -14,7 +14,29 @@
 
 namespace x76c::style::tests
 {
+inline TypeId previewType(const QString &name)
+{
+    const Result<TypeId> type = TypeId::create(QStringLiteral("x76c.style"), name);
+    return type.value();
+}
+
 /** @brief 两个颜色必需，宽度可以省略；是否接受缺值由各实例决定。 */
+inline ThemePreparationOptions previewOptions()
+{
+    const TokenId accentToken = X76C_TOKEN_ID("color.accent");
+    const TokenId text = X76C_TOKEN_ID("color.text");
+    const TokenId border = X76C_TOKEN_ID("border.width");
+    const TypeId color = previewType(QStringLiteral("Color"));
+    const TypeId dimension = previewType(QStringLiteral("Dimension"));
+    TokenContract contract;
+    contract.m_items[accentToken] = {color, true};
+    contract.m_items[text] = {color, true};
+    contract.m_items[border] = {dimension, false};
+    ThemePreparationOptions options;
+    options.m_contract = contract;
+    return options;
+}
+
 inline ThemeState previewTheme(const QString &accent,
                                std::optional<int> width,
                                const QString &textColor = QStringLiteral("#ffffff"))
@@ -22,21 +44,13 @@ inline ThemeState previewTheme(const QString &accent,
     const TokenId accentToken = X76C_TOKEN_ID("color.accent");
     const TokenId text = X76C_TOKEN_ID("color.text");
     const TokenId border = X76C_TOKEN_ID("border.width");
-    const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
-    const Result<TypeId> dimension = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Dimension"));
-    TokenContract contract;
-    contract.m_items[accentToken] = {color.value(), true};
-    contract.m_items[text] = {color.value(), true};
-    contract.m_items[border] = {dimension.value(), false};
-    ThemePreparationOptions options;
-    options.m_contract = contract;
     std::vector<ThemeDefinition::Entry> entries = {{accentToken, TokenDefinition::literal(accent)},
                                                    {text, TokenDefinition::literal(textColor)}};
     if (width)
     {
         entries.emplace_back(border, TokenDefinition::literal(*width));
     }
-    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, options);
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, previewOptions());
     return ThemeState(result.snapshot().value(), EffectiveAppearance::Light);
 }
 } // namespace x76c::style::tests

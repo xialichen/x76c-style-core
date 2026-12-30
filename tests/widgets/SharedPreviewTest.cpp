@@ -5,8 +5,17 @@
 #include "OutlineStyle.h"
 #include "PreviewTheme.h"
 
+#include <x76c/style/Color.h>
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Dimension.h>
+#include <x76c/style/Result.h>
 #include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemePreparation.h>
+#include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
 
 #include <QApplication>
 #include <QColor>
@@ -19,12 +28,17 @@
 #include <x76c/style/ThemeSubmissionResult.h>
 
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace
 {
 using namespace x76c::style;
 using namespace x76c::style::examples;
 using namespace x76c::style::tests;
+
+const TokenId WIDTH = X76C_TOKEN_ID("border.width");
+const QColor PURPLE(128, 0, 128);
 
 void checkAdopted(const Adoption &received, const QUuid &source, quint64 version, quint64 changes)
 {
@@ -41,6 +55,27 @@ void checkPair(ButtonPreview &filled, ButtonPreview &outlined, const QColor &acc
     checkFill(filled, accent, text);
     checkOutline(outlined, accent, 2, text);
     CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
+}
+
+ThemePreparationResult removeUpperWidth(std::optional<int> lowerWidth = {},
+                                        ThemePreparationOptions options = previewOptions())
+{
+    const TokenId accent = X76C_TOKEN_ID("color.accent");
+    std::vector<ThemeDefinition::Entry> entries = {
+        {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#ffffff"))}};
+    if (lowerWidth)
+    {
+        entries.emplace_back(WIDTH, TokenDefinition::literal(*lowerWidth));
+    }
+    const Result<ThemeDefinition> base = ThemeDefinition::create(entries);
+    const Result<ThemeLayer> top = ThemeLayer::create(
+        {{accent, TokenDefinition::literal(QStringLiteral("#00ff00"))}, {WIDTH, TokenDefinition::literal(2)}});
+    ThemeLayer edited = top.value();
+    const ThemePatch patch = ThemePatch::batch(
+        {ThemePatch::set(accent, TokenDefinition::literal(QStringLiteral("#800080"))), ThemePatch::remove(WIDTH)});
+    const Result<PatchChange> applied = patch.apply(&edited);
+    CHECK(applied.value() == PatchChange::Changed && !edited.find(WIDTH));
+    return ThemePreparation::prepare(base.value(), {edited}, {}, options);
 }
 
 void sharedPreview()
@@ -74,6 +109,27 @@ void sharedPreview()
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
     checkPair(filled, outlined, Qt::green);
     CHECK(QApplication::palette() == palette);
+
+    const ThemePreparationResult purple = removeUpperWidth();
+    CHECK(purple.succeeded() && purple.compatibility() == ContractCompatibility::Compatible);
+    CHECK(purple.definition() && !purple.definition()->find(WIDTH));
+    CHECK(!purple.snapshot()->contains(WIDTH));
+    const ThemeSubmissionResult changed = context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light));
+    CHECK(changed.status() == ThemeSubmissionResult::Status::Changed && changed.confirmedRevision() == 2);
+    checkAdopted(fill.adoption(), source, 2, 2);
+    const Adoption retained = outline->adoption().value();
+    CHECK(retained.m_initialCount == 1 && retained.m_changeCount == 2);
+    CHECK(retained.m_attempt.m_source == source && retained.m_attempt.m_revision == 2);
+    CHECK(retained.m_status == Adoption::Status::Retained && retained.m_active);
+    CHECK(retained.m_active->m_source == source && retained.m_active->m_revision == 1);
+    CHECK(retained.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+        ConsumerDiagnostics::missingValueDetails(retained.m_diagnostics.front());
+    CHECK(missing && missing->m_token == WIDTH && missing->m_expected == previewType(QStringLiteral("Dimension")));
+    checkFill(filled, PURPLE, Qt::white);
+    checkOutline(outlined, Qt::green, 2, Qt::white);
+    CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
+    CHECK(context.revision() == 2 && QApplication::palette() == palette);
 }
 
 /** @brief 每次从独立的蓝色状态提交到绿色，避免对照改变路径 C 的版本序列。 */
@@ -130,6 +186,97 @@ void textOnly()
     checkPair(filled, outlined, Qt::green, Qt::cyan);
     CHECK(QApplication::palette() == original);
 }
+
+void lowerWidthRemains()
+{
+    GreenPair pair;
+    const ThemePreparationResult purple = removeUpperWidth(4);
+    CHECK(purple.succeeded() && purple.definition()->find(WIDTH));
+    CHECK(purple.snapshot()->designValue(WIDTH)->asDimension()->pixels() == 4);
+    CHECK(pair.m_context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light)).confirmedRevision() == 2);
+    const Adoption adopted = pair.m_outline->adoption().value();
+    checkAdopted(adopted, pair.m_source, 2, 2);
+    CHECK(adopted.m_diagnostics.isEmpty());
+    ButtonPreview outlined(*pair.m_outline);
+    checkOutline(outlined, PURPLE, 4, Qt::white);
+    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 10);
+}
+
+void checkCallerMissingWidth(const ThemePreparationResult &result)
+{
+    CHECK(!result.succeeded() && !result.snapshot());
+    CHECK(result.compatibility() == ContractCompatibility::Compatible);
+    CHECK(result.diagnostics().size() == 1);
+    CHECK(ThemeDiagnostics::missingRequiredTokenDetails(result.diagnostics().front()) == WIDTH);
+}
+
+void preparationStopsBeforeSubmission()
+{
+    GreenPair pair;
+    ThemePreparationOptions requested = previewOptions();
+    requested.m_requiredTokens.insert(WIDTH);
+    const ThemePreparationResult absent = removeUpperWidth(std::nullopt, requested);
+    checkCallerMissingWidth(absent);
+    const TypeId duration = previewType(QStringLiteral("Duration"));
+    const ThemePreparationResult conflict = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#800080"))},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#ffffff"))},
+         {WIDTH, TokenDefinition::literal(4, duration)}},
+        {},
+        {},
+        previewOptions());
+    CHECK(!conflict.succeeded() && !conflict.snapshot());
+    CHECK(conflict.compatibility() == ContractCompatibility::Incompatible);
+    CHECK(conflict.diagnostics().size() == 1);
+    const std::optional<ThemeDiagnostics::ContractTypeConflictDetails> problem =
+        ThemeDiagnostics::contractTypeConflictDetails(conflict.diagnostics().front());
+    CHECK(problem && problem->m_tokenId == WIDTH && problem->m_declared == duration);
+    CHECK(problem->m_expected == previewType(QStringLiteral("Dimension")));
+
+    CHECK(pair.m_context.revision() == 1);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 1, 1);
+    checkAdopted(pair.m_outline->adoption().value(), pair.m_source, 1, 1);
+}
+
+std::optional<ThemeSnapshot> adoptIfSatisfied(const ThemeSnapshot &snapshot,
+                                              const std::vector<ConsumerRequirement> &requirements)
+{
+    const ConsumerCheck local = ConsumerCheck::evaluate(snapshot, requirements);
+    if (!local.satisfied())
+    {
+        return std::nullopt;
+    }
+    return snapshot;
+}
+
+// REQ-05、13 的原始标识是 accent，不附加路径 C 的文字色要求。
+void oneAccentContract()
+{
+    const TokenId accent = X76C_TOKEN_ID("accent");
+    const TypeId color = previewType(QStringLiteral("Color"));
+    const TypeId dimension = previewType(QStringLiteral("Dimension"));
+    ThemePreparationOptions options;
+    options.m_contract.emplace().m_items = {{accent, {color, true}}, {WIDTH, {dimension, false}}};
+    const Result<ThemeDefinition> theme =
+        ThemeDefinition::create({{accent, TokenDefinition::literal(QStringLiteral("#0000ff"))}});
+    options.m_requiredTokens.insert(WIDTH);
+    checkCallerMissingWidth(ThemePreparation::prepare(theme.value(), {}, {}, options));
+    options.m_requiredTokens.clear();
+    const ThemePreparationResult prepared = ThemePreparation::prepare(theme.value(), {}, {}, options);
+    CHECK(prepared.succeeded() && prepared.compatibility() == ContractCompatibility::Compatible);
+    const ThemeSnapshot snapshot = *prepared.snapshot();
+    CHECK(snapshot.contains(accent) && !snapshot.contains(WIDTH) && !snapshot.contains(X76C_TOKEN_ID("color.text")));
+    const TypeRegistry registry;
+    const Result<DesignType> ink = registry.find(color);
+    const Result<DesignType> stroke = registry.find(dimension);
+    const ConsumerRequirement usesAccent{accent, ink.value()};
+    const std::optional<ThemeSnapshot> first = adoptIfSatisfied(snapshot, {usesAccent});
+    CHECK(first);
+    const std::optional<ThemeSnapshot> second = adoptIfSatisfied(snapshot, {usesAccent, {WIDTH, stroke.value()}});
+    CHECK(!second);
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    CHECK(first->designValue(accent)->asColor() == blue.value());
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -139,5 +286,8 @@ int main(int argc, char **argv)
     sharedPreview();
     highlightOnly();
     textOnly();
+    lowerWidthRemains();
+    preparationStopsBeforeSubmission();
+    oneAccentContract();
     return 0;
 }
