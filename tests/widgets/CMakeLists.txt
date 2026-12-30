@@ -23,3 +23,5 @@ endfunction()
 x76c_add_preview_test(FillStyle "${previewDir}/FillStyle.cpp")
 x76c_add_preview_test(OutlineStyle "${previewDir}/OutlineStyle.cpp")
 x76c_add_preview_test(SharedPreview "${previewDir}/FillStyle.cpp" "${previewDir}/OutlineStyle.cpp")
+# 仅联合宿主读取自定义材质；两个独立样式均不需要认识该类型。
+target_include_directories(X76CSharedPreviewTest PRIVATE "${PROJECT_SOURCE_DIR}/tests/core")
