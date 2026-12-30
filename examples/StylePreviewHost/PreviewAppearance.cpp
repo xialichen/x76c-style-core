@@ -3,6 +3,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QImage>
+#include <QString>
 
 namespace x76c::style::examples
 {
@@ -66,6 +67,23 @@ void PreviewAppearance::exerciseControls()
     verify("refresh-only");
     CHECK(m_refreshes >= 3);
     m_refreshes = 0;
+}
+
+void PreviewAppearance::exerciseStyleControl()
+{
+    CHECK(m_style && m_styleChanges == 0);
+    const QString name = QStringLiteral("BusinessStyle");
+    m_style->setObjectName(name);
+    const QPointer<QStyle> temporary = installHostAlternative();
+    flushChanges();
+    CHECK(!m_style && temporary && temporary == QApplication::style() && m_styleChanges >= 1);
+    const QPointer<MenuBase> replacement = new MenuBase(MenuBase::Density::Standard);
+    replacement->setObjectName(name);
+    QApplication::setStyle(replacement);
+    CHECK(replacement && !temporary && QApplication::style() == replacement);
+    flushChanges();
+    CHECK(QApplication::style()->objectName() == name);
+    CHECK(!m_style && m_styleChanges >= 2);
 }
 
 void PreviewAppearance::checkControls()

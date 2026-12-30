@@ -1,9 +1,18 @@
 #include "BaseDeliveryTest.h"
 #include "BaseDelivery.h"
+#include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
+#include "PreviewTheme.h"
+#include <QCoreApplication>
+#include <QEvent>
+#include <QUuid>
+#include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeSubmissionResult.h>
 
 #include <QApplication>
 #include <QObject>
@@ -74,6 +83,83 @@ void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base
     CHECK(!observed && delivery.m_report.accepted() && delivery.m_report.delivered());
     appearance.verify("base-released");
 }
+
+class ThemeChanges final : public QObject
+{
+public:
+    explicit ThemeChanges(ThemeContext &context)
+    {
+        initConnections(context);
+    }
+
+    int count() const
+    {
+        return m_count;
+    }
+
+private:
+    void initConnections(ThemeContext &context)
+    {
+        QObject::connect(&context, &ThemeContext::sig_stateChanged, this, [this]() { ++m_count; });
+    }
+
+    int m_count = 0;
+};
+
+void retainPreview(PreviewAppearance &appearance)
+{
+    const ThemeState initial = previewTheme(QStringLiteral("#0000ff"), 2);
+    ThemeContext context(initial);
+    const ThemeChanges changes(context);
+    const auto unchanged = [&appearance, &context, &changes, &initial](const char *stage)
+    {
+        appearance.verify(stage);
+        CHECK(menuSize(*QApplication::style()) == QSize(96, 32));
+        CHECK(context.revision() == 0 && changes.count() == 0);
+        CHECK(context.state().appearance() == initial.appearance());
+        CHECK(ThemeChangeSet::compare(context.state().snapshot(), initial.snapshot()).isEmpty());
+    };
+    std::unique_ptr<MenuBase> supplied = std::make_unique<MenuBase>(MenuBase::Density::Compact);
+    const QPointer<MenuBase> base = supplied.get();
+    const Lifetime baseLife(*base);
+    unchanged("owned");
+    BaseDelivery delivery = deliverBase(std::move(supplied));
+    CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
+    CHECK(!supplied && delivery.m_candidate && base && delivery.m_candidate->baseStyle() == base);
+    const Lifetime proxyLife(*delivery.m_candidate);
+    unchanged("accepted");
+    delivery.m_candidate->bind(context, QUuid::createUuid(), OutlineStyle::Delivery::Queued);
+    CHECK(delivery.m_candidate->bound() && !delivery.m_candidate->ready());
+    CHECK(proxyLife.count() == 0 && baseLife.count() == 0);
+    unchanged("waiting");
+
+    // 取消安装计划，将同一候选移给预览持有者，不交给 QApplication。
+    std::unique_ptr<OutlineStyle> preview = std::move(delivery.m_candidate);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(preview->ready() && base && preview->baseStyle() == base);
+    const std::shared_ptr<const quint64> callbacks = preview->observeCallbacks();
+    CHECK(*callbacks == 1);
+    {
+        ButtonPreview button(*preview);
+        checkOutline(button, Qt::blue, 2, Qt::white);
+        CHECK(preview->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &button) == 8);
+        const quint64 calls = base->lastMenuCall().m_count;
+        CHECK(menuSize(*preview) == QSize(96, 24) && base->lastMenuCall().m_count == calls + 1);
+    }
+    unchanged("preview-only");
+    CHECK(proxyLife.count() == 0 && baseLife.count() == 0);
+    preview.reset();
+    CHECK(!supplied && !base && proxyLife.count() == 1 && baseLife.count() == 1);
+    unchanged("discarded");
+
+    const ThemeState next = previewTheme(QStringLiteral("#00ff00"), 4);
+    CHECK(context.submit(next).confirmedRevision() == 1);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(context.revision() == 1 && changes.count() == 1 && *callbacks == 1);
+    CHECK(context.state().appearance() == next.appearance());
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), next.snapshot()).isEmpty());
+    appearance.verify("separate-host-change");
+}
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -90,5 +176,6 @@ void testBaseDelivery(PreviewAppearance &appearance)
     const std::optional<Diagnostic> problem = omitted.m_report.diagnostic();
     CHECK(problem && problem->id() == BaseDiagnostics::missingBase());
     appearance.verify("missing-base");
+    retainPreview(appearance);
 }
 } // namespace x76c::style::examples

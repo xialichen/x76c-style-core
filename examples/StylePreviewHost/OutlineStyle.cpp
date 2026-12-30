@@ -87,14 +87,14 @@ void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery del
     unbind();
     m_context = &context;
     m_source = source;
-    const auto initial = [this, source](ThemeState state, quint64 revision)
+    const auto initial = [this, source, count = m_subscriptionCallbackCount](ThemeState state, quint64 revision)
     {
-        ++m_subscriptionCallbackCount;
+        ++*count;
         consider(state, {source, revision}, std::nullopt);
     };
-    const auto changed = [this, source](ThemeStateChangePtr change)
+    const auto changed = [this, source, count = m_subscriptionCallbackCount](ThemeStateChangePtr change)
     {
-        ++m_subscriptionCallbackCount;
+        ++*count;
         consider(change->state(), {source, change->currentRevision()}, change->previousRevision());
     };
     m_subscription = delivery == Delivery::Queued ? context.subscribeQueued(*this, initial, changed)
