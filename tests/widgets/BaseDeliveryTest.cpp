@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QUuid>
+#include <initializer_list>
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
@@ -55,11 +56,29 @@ private:
     int m_count = 0;
 };
 
-QSize menuSize(QStyle &style)
+QSize menuSize(QStyle &style, const QSize &input = QSize(96, 16))
 {
     QStyleOptionMenuItem menu;
     menu.text = QStringLiteral("Open");
-    return style.sizeFromContents(QStyle::CT_MenuItem, &menu, QSize(96, 16));
+    return style.sizeFromContents(QStyle::CT_MenuItem, &menu, input);
+}
+
+void checkMenuDelegation(OutlineStyle &proxy, MenuBase &base, int minimum)
+{
+    const QPointer<MenuBase> current = dynamic_cast<MenuBase *>(QApplication::style());
+    CHECK(current && current != &base && proxy.baseStyle() == &base);
+    for (int height : {16, 37})
+    {
+        const QSize input(96, height);
+        const QSize expected(96, height == 16 ? minimum : height);
+        const quint64 originalCalls = current->lastMenuCall().m_count;
+        const quint64 calls = base.lastMenuCall().m_count;
+        CHECK(menuSize(proxy, input) == expected);
+        const MenuBase::Call record = base.lastMenuCall();
+        CHECK(record.m_count == calls + 1 && record.m_label == QStringLiteral("Open"));
+        CHECK(record.m_input == input && record.m_output == expected);
+        CHECK(current && QApplication::style() == current && current->lastMenuCall().m_count == originalCalls);
+    }
 }
 
 void checkRejected(const BaseDelivery &delivery, const DiagnosticId &reason)
@@ -81,15 +100,14 @@ void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base
     const quint64 created = OutlineStyle::constructionCount();
     Lifetime baseLife(*base);
     const QPointer<MenuBase> observed = base.get();
-    const quint64 calls = observed->lastMenuCall().m_count;
+
     BaseDelivery delivery = deliverBase(std::move(base));
     CHECK(!base && observed && delivery.m_candidate);
     CHECK(OutlineStyle::constructionCount() == created + 1);
     Lifetime proxyLife(*delivery.m_candidate);
     checkDelivered(delivery);
     CHECK(delivery.m_candidate->baseStyle() == observed && !delivery.m_candidate->ready());
-    CHECK(menuSize(*delivery.m_candidate) == QSize(96, 24));
-    CHECK(observed->lastMenuCall().m_count == calls + 1 && observed->lastMenuCall().m_output == QSize(96, 24));
+    checkMenuDelegation(*delivery.m_candidate, *observed, 24);
     CHECK(menuSize(*QApplication::style()) == QSize(96, 32));
     appearance.verify("base-transfer");
     CHECK(proxyLife.count() == 0 && baseLife.count() == 0);
@@ -164,8 +182,7 @@ void retainPreview(PreviewAppearance &appearance)
         ButtonPreview button(*preview);
         checkOutline(button, Qt::blue, 2, Qt::white);
         CHECK(preview->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &button) == 8);
-        const quint64 calls = base->lastMenuCall().m_count;
-        CHECK(menuSize(*preview) == QSize(96, 24) && base->lastMenuCall().m_count == calls + 1);
+        checkMenuDelegation(*preview, *base, 24);
     }
     unchanged("preview-only");
     CHECK(proxyLife.count() == 0 && baseLife.count() == 0);
@@ -232,9 +249,7 @@ void testCurrentImplementation()
     CHECK(base && base != current && delivery.m_candidate->baseStyle() == base);
     CHECK(baseLife && baseLife->count() == 0 && OutlineStyle::constructionCount() == created + 1);
     Lifetime proxyLife(*delivery.m_candidate);
-    const quint64 calls = base->lastMenuCall().m_count;
-    CHECK(menuSize(*delivery.m_candidate) == QSize(96, 32));
-    CHECK(base->lastMenuCall().m_count == calls + 1 && base->lastMenuCall().m_output == QSize(96, 32));
+    checkMenuDelegation(*delivery.m_candidate, *base, 32);
     CHECK(menuSize(*current) == QSize(96, 24));
     appearance.verify("same-implementation");
     delivery.m_candidate.reset();
