@@ -13,6 +13,7 @@
 #include "PreviewTheme.h"
 #include <QStyleFactory>
 
+#include <QMetaObject>
 #include <QObject>
 #include <variant>
 #include <x76c/style/Color.h>
@@ -988,6 +989,8 @@ enum class ServiceEvent
     Begin,
     Finish,
     ReleaseStyle,
+    Scheduled,
+    Completed,
     Exit
 };
 
@@ -1001,10 +1004,15 @@ public:
         m_events.push_back(ServiceEvent::Exit);
     }
 
+    void setSpacing(int spacing)
+    {
+        m_spacing = spacing;
+    }
+
     int spacing(ServiceEvent event)
     {
         m_events.push_back(event);
-        return 11;
+        return m_spacing;
     }
 
     void releaseStyle()
@@ -1014,6 +1022,7 @@ public:
 
 private:
     std::vector<ServiceEvent> &m_events;
+    int m_spacing = 11;
 };
 
 // 基础样式借用菜单服务。仅 Optional 可在服务退出前明确切换到本地间距。
@@ -1152,6 +1161,109 @@ void deliverInitializedMenu(PreviewAppearance &appearance)
     const std::vector<ServiceEvent> expected{ServiceEvent::Measure, ServiceEvent::ReleaseStyle, ServiceEvent::Exit};
     CHECK(events == expected);
     appearance.verify("service-finished");
+}
+
+class ServiceCandidate final
+{
+public:
+    ServiceCandidate(MenuService &service, MenuBase::Density density)
+    {
+        std::unique_ptr<ServiceBase> supplied =
+            std::make_unique<ServiceBase>(service, ServicePolicy::Required, density);
+        m_base = supplied.get();
+        m_original.emplace(*m_base);
+        BaseDelivery delivery = deliverBase(std::move(supplied));
+        CHECK(!supplied && m_base && delivery.m_candidate && delivery.m_candidate->baseStyle() == m_base);
+        CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
+        m_style = std::move(delivery.m_candidate);
+        m_proxy.emplace(*m_style);
+    }
+
+    void checkAlive() const
+    {
+        CHECK(m_proxy && m_original && m_proxy->count() == 0 && m_original->count() == 0);
+        CHECK(m_style && m_base && m_style->baseStyle() == m_base);
+    }
+
+    int measure() const
+    {
+        checkAlive();
+        return m_style->pixelMetric(QStyle::PM_MenuVMargin);
+    }
+
+    void discard()
+    {
+        checkAlive();
+        m_style.reset();
+        CHECK(!m_base && m_original->count() == 1 && m_proxy->count() == 1);
+    }
+
+private:
+    QPointer<ServiceBase> m_base;
+    std::optional<Lifetime> m_original;
+    std::unique_ptr<OutlineStyle> m_style;
+    std::optional<Lifetime> m_proxy;
+};
+
+void shareMenuService(PreviewAppearance &appearance)
+{
+    std::vector<ServiceEvent> events;
+    std::unique_ptr<MenuService> service = std::make_unique<MenuService>(events);
+    Lifetime serviceLife(*service);
+    ServiceCandidate first(*service, MenuBase::Density::Standard);
+    ServiceCandidate second(*service, MenuBase::Density::Compact);
+    CHECK(events.empty());
+    CHECK(first.measure() == 11 && second.measure() == 7);
+    std::vector<ServiceEvent> expected{ServiceEvent::Measure, ServiceEvent::Measure};
+    CHECK(events == expected);
+    appearance.verify("service-shared");
+    first.discard();
+    expected.push_back(ServiceEvent::ReleaseStyle);
+    CHECK(events == expected && serviceLife.count() == 0);
+    CHECK(!service->parent());
+    service->setSpacing(15);
+    CHECK(second.measure() == 11);
+    expected.push_back(ServiceEvent::Measure);
+    CHECK(events == expected);
+    appearance.verify("service-reconfigured");
+    second.discard();
+    expected.push_back(ServiceEvent::ReleaseStyle);
+    CHECK(events == expected && serviceLife.count() == 0);
+    service.reset();
+    expected.push_back(ServiceEvent::Exit);
+    CHECK(events == expected && serviceLife.count() == 1);
+    appearance.verify("shared-service-released");
+}
+
+void deferServiceCleanup(PreviewAppearance &appearance)
+{
+    std::vector<ServiceEvent> events;
+    std::unique_ptr<MenuService> service = std::make_unique<MenuService>(events);
+    Lifetime serviceLife(*service);
+    ServiceCandidate candidate(*service, MenuBase::Density::Standard);
+    CHECK(candidate.measure() == 11);
+    QObject holder;
+    events.push_back(ServiceEvent::Scheduled);
+    const auto discard = [&candidate, &events, &serviceLife]()
+    {
+        candidate.discard();
+        CHECK(serviceLife.count() == 0);
+        events.push_back(ServiceEvent::Completed);
+    };
+    CHECK(QMetaObject::invokeMethod(&holder, discard, Qt::QueuedConnection));
+    std::vector<ServiceEvent> expected{ServiceEvent::Measure, ServiceEvent::Scheduled};
+    CHECK(serviceLife.count() == 0 && events == expected);
+    candidate.checkAlive();
+    appearance.verify("service-cleanup-scheduled");
+    QCoreApplication::sendPostedEvents(&holder, QEvent::MetaCall);
+    expected.push_back(ServiceEvent::ReleaseStyle);
+    expected.push_back(ServiceEvent::Completed);
+    CHECK(events == expected && serviceLife.count() == 0 && !service->parent());
+    appearance.verify("service-cleanup-completed");
+    service.reset();
+    expected.push_back(ServiceEvent::Exit);
+    CHECK(events == expected && serviceLife.count() == 1);
+    appearance.verify("deferred-service-released");
 }
 
 void withdrawOptionalService()
@@ -1399,6 +1511,8 @@ int main(int argc, char **argv)
         probe.exerciseControls();
         x76c::style::examples::testBaseDelivery(probe);
         deliverInitializedMenu(probe);
+        shareMenuService(probe);
+        deferServiceCleanup(probe);
         sharedPreview(probe);
         probe.verify("dispose");
         independentExits();
