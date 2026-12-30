@@ -3,6 +3,7 @@
 
 #include "Adoption.h"
 #include "ButtonShadow.h"
+#include "ButtonTokens.h"
 #include <QUuid>
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/Dimension.h>
@@ -32,13 +33,15 @@ public:
      *  先检查再移动，拒绝时不改变原句柄；成功后由代理清理，不自动返还。
      *  接受派生类型的原句柄，避免检查前隐式转换为 unique_ptr<QStyle> 消耗所有权。
      */
-    template <typename Base> [[nodiscard]] static std::unique_ptr<OutlineStyle> create(std::unique_ptr<Base> &&base)
+    template <typename Base>
+    [[nodiscard]] static std::unique_ptr<OutlineStyle> create(std::unique_ptr<Base> &&base,
+                                                              const ButtonTokens &tokens = {})
     {
         if (!canAccept(base.get()))
         {
             return {};
         }
-        return std::unique_ptr<OutlineStyle>(new OutlineStyle(std::move(base)));
+        return std::unique_ptr<OutlineStyle>(new OutlineStyle(std::move(base), tokens));
     }
 
     /** @brief 从本实例下次接收状态起持续生效，直到修改或传空解除。按未取整的逻辑像素检查，不追溯已采用状态。 */
@@ -178,7 +181,7 @@ public:
 private:
     using QProxyStyle::setBaseStyle;
     static bool canAccept(const QStyle *base);
-    explicit OutlineStyle(std::unique_ptr<QStyle> base);
+    OutlineStyle(std::unique_ptr<QStyle> base, const ButtonTokens &tokens);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
     struct Preparation final
@@ -194,6 +197,7 @@ private:
 
     std::optional<ButtonShadow::Inputs> shadowInputs() const;
 
+    const ButtonTokens m_tokens;
     ShadowTarget m_shadowTarget;
     std::optional<ButtonShadow> m_shadow;
     Recovery m_recovery = Recovery::Refresh;

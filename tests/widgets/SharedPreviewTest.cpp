@@ -2,6 +2,7 @@
 #include "Adoption.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
+#include "ButtonTokens.h"
 #include "FillStyle.h"
 #include "OutlineStyle.h"
 #include "PreviewTheme.h"
@@ -43,6 +44,7 @@
 #include <utility>
 #include <x76c/style/ThemeSubmissionResult.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -706,7 +708,8 @@ void checkMaterial(const std::optional<ThemeState> &state, const DesignType &typ
 /** @brief 用同一来源绑定两个独立实例，另行记录上下文实际发出的最近一份通知。 */
 struct PreviewConsumers final
 {
-    explicit PreviewConsumers(ThemeContext &context) : m_fill(context, m_source)
+    explicit PreviewConsumers(ThemeContext &context, const ButtonTokens &tokens = {})
+        : m_fill(context, m_source, tokens), m_outline(OutlineStyle::create(std::make_unique<QCommonStyle>(), tokens))
     {
         CHECK(m_outline);
         m_outline->bind(context, m_source);
@@ -730,7 +733,7 @@ struct PreviewConsumers final
 
     const QUuid m_source = QUuid::createUuid();
     FillStyle m_fill;
-    std::unique_ptr<OutlineStyle> m_outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    std::unique_ptr<OutlineStyle> m_outline;
     ThemeStateChangePtr m_change;
     QObject m_receiver;
 };
@@ -1334,6 +1337,95 @@ void releaseBeforeRequiredService()
                                              ServiceEvent::Exit};
     CHECK(host.m_events == expected);
 }
+
+const TokenId BRAND = X76C_TOKEN_ID("brand");
+const TokenId ON_BRAND = X76C_TOKEN_ID("onBrand");
+const TokenId STROKE = X76C_TOKEN_ID("stroke");
+
+ThemeState brandTheme(const QString &brand, const QString &onBrand, int stroke)
+{
+    const TypeId color = previewType(QStringLiteral("Color"));
+    TokenContract contract;
+    contract.m_items[BRAND] = {color, true};
+    contract.m_items[ON_BRAND] = {color, true};
+    contract.m_items[STROKE] = {previewType(QStringLiteral("Dimension")), false};
+    ThemePreparationOptions options;
+    options.m_contract = contract;
+    const ThemePreparationResult prepared =
+        ThemePreparation::prepareDeclarations({{BRAND, TokenDefinition::literal(brand)},
+                                               {ON_BRAND, TokenDefinition::literal(onBrand)},
+                                               {STROKE, TokenDefinition::literal(stroke)}},
+                                              {},
+                                              {},
+                                              options);
+    CHECK(prepared.succeeded() && prepared.compatibility() == ContractCompatibility::Compatible && prepared.snapshot());
+    const ThemeSnapshot snapshot = *prepared.snapshot();
+    CHECK(snapshot.tokenIds().size() == 3 && snapshot.designValue(BRAND) && snapshot.designValue(ON_BRAND) &&
+          snapshot.designValue(STROKE));
+    return ThemeState(snapshot, EffectiveAppearance::Light);
+}
+
+void checkLegacyOutline(const OutlineStyle &style, const QUuid &source, quint64 revision)
+{
+    CHECK(style.bound() && !style.ready() && !style.state());
+    const std::optional<Adoption> result = style.adoption();
+    CHECK(result && result->m_status == Adoption::Status::Unavailable && !result->m_active);
+    CHECK(result->m_attempt.m_source == source && result->m_attempt.m_revision == revision);
+    CHECK(result->m_initialCount == 1 && result->m_changeCount == revision);
+    std::vector<TokenId> missing{X76C_TOKEN_ID("color.accent"), X76C_TOKEN_ID("color.text"), WIDTH};
+    for (const Diagnostic &diagnostic : result->m_diagnostics)
+    {
+        const std::optional<ConsumerDiagnostics::MissingValueDetails> details =
+            ConsumerDiagnostics::missingValueDetails(diagnostic);
+        CHECK(details);
+        const auto item = std::find(missing.begin(), missing.end(), details->m_token);
+        CHECK(item != missing.end());
+        CHECK(details->m_expected ==
+              previewType(*item == WIDTH ? QStringLiteral("Dimension") : QStringLiteral("Color")));
+        missing.erase(item);
+    }
+    CHECK(missing.empty());
+}
+
+void brandContract()
+{
+    ThemeContext context(brandTheme(QStringLiteral("#0000ff"), QStringLiteral("#ffffff"), 2));
+    const ButtonTokens tokens{BRAND, ON_BRAND, STROKE};
+    PreviewConsumers pair(context, tokens);
+    std::unique_ptr<OutlineStyle> legacy = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(legacy);
+    legacy->bind(context, pair.m_source);
+    checkLegacyOutline(*legacy, pair.m_source, 0);
+    pair.checkActive(0, 0);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkPair(filled, outlined, Qt::blue);
+    const Adoption fillBefore = pair.m_fill.adoption();
+    const Adoption outlineBefore = *pair.m_outline->adoption();
+    const ThemeState changed = brandTheme(QStringLiteral("#800080"), QStringLiteral("#000000"), 4);
+    CHECK(context.submit(changed).confirmedRevision() == 1);
+    CHECK(pair.m_change && pair.m_change->previousRevision() == 0 && pair.m_change->currentRevision() == 1);
+    CHECK(pair.m_change->changes().entries().size() == 3);
+    for (const TokenId &token : {BRAND, ON_BRAND, STROKE})
+    {
+        CHECK(pair.m_change->changes().kind(token) == ThemeChangeSet::Kind::Modified);
+    }
+    for (const Adoption *before : {&fillBefore, &outlineBefore})
+    {
+        using namespace ThemeStateReconciliation;
+        CHECK(before->m_active && before->m_active->m_source == pair.m_source);
+        const AdoptedRevision baseline{Source::Same, before->m_active->m_revision};
+        CHECK(assess(*pair.m_change, Delivery::Current, baseline) == Continuity::Continuous);
+    }
+    checkLegacyOutline(*legacy, pair.m_source, 1);
+    CHECK(context.revision() == 1 && ThemeChangeSet::compare(context.state().snapshot(), changed.snapshot()).isEmpty());
+    pair.checkActive(1, 1);
+    CHECK(ThemeChangeSet::compare(changed.snapshot(), pair.m_fill.state()->snapshot()).isEmpty());
+    CHECK(ThemeChangeSet::compare(changed.snapshot(), pair.m_outline->state()->snapshot()).isEmpty());
+    checkFill(filled, PURPLE, Qt::black);
+    checkOutline(outlined, PURPLE, 4, Qt::black);
+    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -1363,5 +1455,6 @@ int main(int argc, char **argv)
     releaseAfterPublisher();
     withdrawOptionalService();
     releaseBeforeRequiredService();
+    brandContract();
     return 0;
 }

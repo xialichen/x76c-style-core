@@ -23,8 +23,6 @@ namespace x76c::style::examples
 {
 namespace
 {
-const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
-const TokenId TEXT = X76C_TOKEN_ID("color.text");
 const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
 
 QColor buttonColor(const ThemeState &state, const TokenId &token)
@@ -41,26 +39,27 @@ DesignType colorType()
 }
 } // namespace
 
-FillStyle::FillStyle(ThemeContext &context, const QUuid &source)
-    : m_subscription(context.subscribe(
-          *this,
-          [this, source](ThemeState state, quint64 revision)
-          {
-              m_adoption.recordDelivery(std::nullopt);
-              consider(state, source, revision);
-          },
-          [this, source](ThemeStateChangePtr change)
-          {
-              m_adoption.recordDelivery(change->previousRevision());
-              consider(change->state(), source, change->currentRevision(), change.get());
-          }))
+FillStyle::FillStyle(ThemeContext &context, const QUuid &source, const ButtonTokens &tokens)
+    : m_tokens(tokens), m_subscription(context.subscribe(
+                            *this,
+                            [this, source](ThemeState state, quint64 revision)
+                            {
+                                m_adoption.recordDelivery(std::nullopt);
+                                consider(state, source, revision);
+                            },
+                            [this, source](ThemeStateChangePtr change)
+                            {
+                                m_adoption.recordDelivery(change->previousRevision());
+                                consider(change->state(), source, change->currentRevision(), change.get());
+                            }))
 {
 }
 
 void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision, const ThemeStateChange *change)
 {
     static const DesignType COLOR = colorType();
-    const ConsumerCheck check = ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}});
+    const ConsumerCheck check =
+        ConsumerCheck::evaluate(state.snapshot(), {{m_tokens.m_accent, COLOR}, {m_tokens.m_text, COLOR}});
     m_adoption.m_attempt = {source, revision};
     m_adoption.m_diagnostics = check.diagnostics();
     if (!check.satisfied())
@@ -75,13 +74,13 @@ void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 r
     {
         changes = change->changes();
     }
-    if (!changes || changes->kind(ACCENT))
+    if (!changes || changes->kind(m_tokens.m_accent))
     {
-        m_background = buttonColor(state, ACCENT);
+        m_background = buttonColor(state, m_tokens.m_accent);
     }
-    if (!changes || changes->kind(TEXT))
+    if (!changes || changes->kind(m_tokens.m_text))
     {
-        m_text = buttonColor(state, TEXT);
+        m_text = buttonColor(state, m_tokens.m_text);
     }
     if (!changes || changes->kind(RADIUS))
     {
