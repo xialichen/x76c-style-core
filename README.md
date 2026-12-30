@@ -8,7 +8,7 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 [公共契约边界](docs/engineering/public-contract.md)说明使用者可依赖的接口、行为和构建约定，以及它们与示例代码的区别。预览版在同一兼容系列内支持重新构建后向新版升级，不能假定只替换动态库即可。见[预览版兼容策略](docs/engineering/preview-compatibility.md)。
 
-首个计划公开发行的版本是 **0.1.0 — Developer Preview**，尚未发行。首发提供源码，使用者自行提供 Qt，可嵌入工程或自行构建安装。见[平台支持与首发补验](docs/engineering/platform-support.md)、[版本治理](docs/engineering/versioning.md)和[变更记录](CHANGELOG.md)。
+首个计划公开发行的版本是 **0.1.0 — Developer Preview**，尚未发行。首发提供源码，使用者自行提供 Qt，可嵌入工程或自行构建安装。从[解压源码完成两种接入](docs/engineering/source-quickstart.md)。见[平台支持与首发补验](docs/engineering/platform-support.md)、[版本治理](docs/engineering/versioning.md)和[变更记录](CHANGELOG.md)。
 
 ## 按需接入
 
