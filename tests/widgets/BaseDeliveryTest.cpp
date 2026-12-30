@@ -829,6 +829,67 @@ void receivedDensity(PreviewAppearance &appearance)
     appearance.verify("density-confirmed");
 }
 
+void checkUnavailableBusiness(const BaseDelivery &failure)
+{
+    checkRejected(failure, BaseDiagnostics::implementationUnavailable());
+    checkArgument(failure, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
+    checkArgument(failure, QStringLiteral("attempted"), false);
+    CHECK(!failure.m_report.diagnostic()->arguments().find(QStringLiteral("actual")));
+}
+
+void applicationReselects(PreviewAppearance &appearance)
+{
+    using Implementation = PreviewImplementation;
+    for (bool mandatory : {false, true})
+    {
+        const quint64 before = OutlineStyle::constructionCount();
+        PreviewRequest first;
+        first.m_application.m_implementation = Implementation::Business;
+        if (mandatory)
+        {
+            first.m_proxy.m_implementation = Implementation::Business;
+        }
+        OtherSources alternatives;
+        const BaseDelivery failed = supplySelected(first, std::ref(alternatives));
+        checkUnavailableBusiness(failed);
+        const DeliveryReport saved = failed.m_report;
+        CHECK(alternatives.lookups() == 1 && OutlineStyle::constructionCount() == before);
+        alternatives.checkCalls(0);
+        appearance.verify("first-request-ended");
+
+        // 应用另发请求，只改应用选择。代理的硬性要求独立于这次改选。
+        PreviewRequest next = first;
+        next.m_application.m_implementation = Implementation::Fusion;
+        SelectedCreation creator;
+        BaseDelivery second = supplySelected(next, std::ref(creator));
+        if (mandatory)
+        {
+            checkRejected(second, BaseDiagnostics::implementationConflict());
+            checkArgument(second, QStringLiteral("proxy"), QStringLiteral("BusinessStyle"));
+            checkArgument(second, QStringLiteral("application"), QStringLiteral("Fusion"));
+            creator.checkUnused(before);
+        }
+        else
+        {
+            checkDelivered(second);
+            CHECK(creator.m_lookups == 1 && creator.m_fusion == 1 && creator.m_business == 0);
+            CHECK(creator.m_instance && creator.m_instance != QApplication::style());
+            CHECK(OutlineStyle::constructionCount() == before + 1);
+            CHECK(menuSize(*second.m_candidate) == menuSize(*creator.m_instance));
+            appearance.verify("second-request-preview");
+            creator.release(second);
+        }
+        CHECK(first.m_application.m_implementation == Implementation::Business);
+        CHECK(next.m_application.m_implementation == Implementation::Fusion &&
+              next.m_proxy.m_implementation == first.m_proxy.m_implementation);
+        checkUnavailableBusiness(failed);
+        checkUnavailableBusiness({saved, {}});
+        CHECK(alternatives.lookups() == 1);
+        alternatives.checkCalls(0);
+        appearance.verify("second-request-ended");
+    }
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -854,6 +915,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     wrongImplementation(appearance);
     unconfirmedImplementation(appearance);
     receivedDensity(appearance);
+    applicationReselects(appearance);
     retainPreview(appearance);
 }
 
