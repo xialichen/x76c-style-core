@@ -11,15 +11,22 @@
 
 namespace x76c::style::tests
 {
-/** @brief 在中央字形查找完全覆盖的像素，避开抗锯齿边缘。 */
-inline void checkText(const QImage &pixels, const QColor &expected)
+/** @brief 只统计相对无字画面发生变化的完全覆盖像素，排除背景同色和抗锯齿边缘。 */
+inline void checkText(ButtonPreview &button, const QImage &pixels, const QColor &expected)
 {
+    const QString label = button.text();
+    CHECK(!label.isEmpty());
+    button.setText(QString());
+    const QImage blank = button.capture();
+    button.setText(label);
+    CHECK(blank.size() == pixels.size() && blank.devicePixelRatio() == pixels.devicePixelRatio());
+
     int foreground = 0;
     for (int y = pixels.height() / 4; y < 3 * pixels.height() / 4; ++y)
     {
         for (int x = pixels.width() * 2 / 5; x < pixels.width() * 3 / 5; ++x)
         {
-            if (pixels.pixelColor(x, y) == expected)
+            if (pixels.pixelColor(x, y) == expected && blank.pixelColor(x, y) != expected)
             {
                 ++foreground;
             }
@@ -39,7 +46,7 @@ inline void checkFill(ButtonPreview &button, const QColor &expected, const QColo
           qPrintable(QApplication::platformName()),
           qPrintable(body.name()));
     CHECK(body == expected);
-    checkText(pixels, text);
+    checkText(button, pixels, text);
 }
 
 /** @brief 以物理像素核对四边和内沿，不能用样式自报的度量作为预期值。 */
@@ -77,7 +84,7 @@ inline void checkOutline(ButtonPreview &button, const QColor &accent, int logica
         CHECK((pixels.pixelColor(x, row) == accent) == (row >= bottom));
     }
     CHECK(pixels.pixelColor(x, y) != accent);
-    checkText(pixels, text);
+    checkText(button, pixels, text);
 }
 } // namespace x76c::style::tests
 #endif // X76C_STYLE_TESTS_BUTTONPIXELS_H
