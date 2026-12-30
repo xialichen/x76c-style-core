@@ -28,6 +28,7 @@
 #include <QCommonStyle>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QImage>
 #include <QPalette>
 #include <QPointer>
 #include <QString>
@@ -561,6 +562,113 @@ void missingTextAndWrongWidth()
     const Result<Color> purple = Color::from8Bit({128, 0, 128});
     CHECK(accent && accent->asColor() == purple.value());
 }
+
+void advanceToFive(ThemeContext &context, const ThemeState &target)
+{
+    for (quint64 i = 1; i < 5; ++i)
+    {
+        const ThemeState step = previewTheme(QStringLiteral("#0000ff"), int(i + 2));
+        CHECK(context.submit(step).confirmedRevision() == i);
+    }
+    CHECK(context.submit(target).confirmedRevision() == 5);
+}
+
+ThemeState darkPurple(std::optional<int> width)
+{
+    const ThemeState light = previewTheme(QStringLiteral("#800080"), width);
+    return ThemeState(light.snapshot(), EffectiveAppearance::Dark);
+}
+
+void checkRefusedSix(const Adoption &report, const QUuid &source, const QUuid &instance)
+{
+    CHECK(report.m_status == Adoption::Status::Retained && report.m_instance == instance);
+    CHECK(report.m_initialCount == 1 && report.m_changeCount == 1 && report.m_previousRevision == 5);
+    CHECK(report.m_attempt.m_source == source && report.m_attempt.m_revision == 6);
+    CHECK(report.m_active && report.m_active->m_source == source && report.m_active->m_revision == 5);
+    CHECK(report.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> problem =
+        ConsumerDiagnostics::missingValueDetails(report.m_diagnostics.front());
+    CHECK(problem && problem->m_token == WIDTH && problem->m_expected == previewType(QStringLiteral("Dimension")));
+}
+
+void checkHighlight(ButtonPreview &button, const QColor &color)
+{
+    const QImage pixels = button.capture();
+    const QColor sample = pixels.pixelColor(pixels.width() / 2, qRound(7 * pixels.devicePixelRatio()));
+    qInfo("outline highlight=%s", qPrintable(sample.name()));
+    CHECK(sample == color);
+}
+
+void retainedPresentation()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    const QUuid source = QUuid::createUuid();
+    advanceToFive(context, previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#000000")));
+    FillStyle fill(context, source);
+    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(outline);
+    outline->bind(context, source);
+    CHECK(outline->ready() && outline->adoption());
+    const QUuid instance = outline->adoption()->m_instance;
+    ButtonPreview filled(fill);
+    ButtonPreview outlined(*outline);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+    const QColor interior(128, 128, 128);
+    checkHighlight(outlined, interior);
+    const ThemeSubmissionResult submission = context.submit(darkPurple(std::nullopt));
+    CHECK(submission.status() == ThemeSubmissionResult::Status::Changed && submission.confirmedRevision() == 6);
+    CHECK(context.revision() == 6 && context.state().appearance() == EffectiveAppearance::Dark);
+    CHECK(fill.adoption().m_previousRevision == 5 && fill.state() &&
+          fill.state()->appearance() == EffectiveAppearance::Dark);
+    checkAdopted(fill.adoption(), source, 6, 1);
+    CHECK(outline->adoption());
+    const Adoption history = *outline->adoption();
+    checkRefusedSix(history, source, instance);
+    CHECK(outline->state() && outline->state()->appearance() == EffectiveAppearance::Light);
+    checkFill(filled, PURPLE, Qt::white);
+    checkOutline(outlined, Qt::green, 2, Qt::black);
+    CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin) == 8);
+    checkHighlight(outlined, interior);
+    CHECK(context.submit(darkPurple(4)).confirmedRevision() == 7);
+    CHECK(outline->adoption() && outline->adoption()->m_instance == instance);
+    checkAdopted(*outline->adoption(), source, 7, 2);
+    CHECK(outline->state() && outline->state()->appearance() == EffectiveAppearance::Dark);
+    checkOutline(outlined, PURPLE, 4, Qt::white);
+    CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
+    checkHighlight(outlined, Qt::white);
+    checkRefusedSix(history, source, instance);
+}
+
+void bothReject()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    advanceToFive(context, previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#000000")));
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> first = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    std::unique_ptr<OutlineStyle> second = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(first && second);
+    first->bind(context, source);
+    second->bind(context, source, OutlineStyle::Delivery::Queued);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(first->ready() && second->ready() && first->adoption() && second->adoption());
+    const QUuid left = first->adoption()->m_instance;
+    const QUuid right = second->adoption()->m_instance;
+    CHECK(left != right);
+    const ThemeState six = darkPurple(std::nullopt);
+    const ThemeSubmissionResult result = context.submit(six);
+    CHECK(result.status() == ThemeSubmissionResult::Status::Changed && result.confirmedRevision() == 6);
+    CHECK(context.revision() == 6 && context.state().appearance() == EffectiveAppearance::Dark);
+    CHECK(first->adoption() && second->adoption());
+    checkRefusedSix(*first->adoption(), source, left);
+    checkAdopted(*second->adoption(), source, 5, 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(first->adoption() && second->adoption());
+    checkRefusedSix(*first->adoption(), source, left);
+    checkRefusedSix(*second->adoption(), source, right);
+    CHECK(context.revision() == 6 && context.state().appearance() == EffectiveAppearance::Dark);
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), six.snapshot()).isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -578,5 +686,7 @@ int main(int argc, char **argv)
     durationIsNotAWidth();
     nativeIntegerIsNotAWidth();
     missingTextAndWrongWidth();
+    retainedPresentation();
+    bothReject();
     return 0;
 }

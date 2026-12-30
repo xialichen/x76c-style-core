@@ -6,6 +6,8 @@
 #include <initializer_list>
 #include <optional>
 #include <utility>
+#include <x76c/style/Color.h>
+#include <x76c/style/Dimension.h>
 
 namespace
 {
@@ -77,6 +79,31 @@ struct Consumers final
     ThemeSubscription m_two = m_second.subscribe(m_context, m_right);
 };
 
+// 原始 CTX-05/12 只有三项。检查消费者实际使用的值，不向契约补入预览按钮的文字色。
+void checkRadiusInputs(const ThemeState &state)
+{
+    const ThemeSnapshot snapshot = state.snapshot();
+    const Result<Color> blue = Color::from8Bit({0, 0, 255});
+    const Result<Color> white = Color::from8Bit({255, 255, 255});
+    CHECK(state.appearance() == EffectiveAppearance::Light && snapshot.tokenIds().size() == 3);
+    CHECK(snapshot.designValue(ctx::ACCENT).value().asColor() == blue.value());
+    CHECK(snapshot.designValue(ctx::BACKGROUND).value().asColor() == white.value());
+    CHECK(snapshot.designValue(ctx::RADIUS).value().asDimension().value().pixels() == 6);
+    CHECK(!snapshot.designValue(ctx::BORDER));
+}
+
+void checkBorderInputs(const ThemeState &state)
+{
+    const ThemeSnapshot snapshot = state.snapshot();
+    const Result<Color> green = Color::from8Bit({0, 255, 0});
+    const Result<Color> white = Color::from8Bit({255, 255, 255});
+    CHECK(state.appearance() == EffectiveAppearance::Light && snapshot.tokenIds().size() == 3);
+    CHECK(snapshot.designValue(ctx::ACCENT).value().asColor() == green.value());
+    CHECK(snapshot.designValue(ctx::BACKGROUND).value().asColor() == white.value());
+    CHECK(snapshot.designValue(ctx::BORDER).value().asDimension().value().pixels() == 2);
+    CHECK(!snapshot.designValue(ctx::RADIUS));
+}
+
 void adoptionIsIndependent()
 {
     const ThemeState a(ctx::snapshotA(), EffectiveAppearance::Light);
@@ -85,7 +112,8 @@ void adoptionIsIndependent()
     Consumers consumers(context, a);
     ThemeState strict = consumers.m_first.m_initial.front().m_state;
     ThemeState flexible = consumers.m_second.m_initial.front().m_state;
-    CHECK(strict.snapshot().designValue(ctx::RADIUS));
+    checkRadiusInputs(strict);
+    checkRadiusInputs(flexible);
     bool rejected = false;
     consumers.m_first.m_onChange = [&consumers, &strict, &rejected]()
     {
@@ -109,6 +137,9 @@ void adoptionIsIndependent()
     CHECK(rejected);
     checkState(strict, a);
     checkState(flexible, b);
+    checkRadiusInputs(strict);
+    checkBorderInputs(flexible);
+    checkBorderInputs(context.state());
 }
 
 void bothReadCommittedStateSynchronously()

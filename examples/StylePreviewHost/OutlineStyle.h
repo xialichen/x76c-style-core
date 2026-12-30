@@ -99,7 +99,7 @@ public:
         return m_state;
     }
 
-    /** @brief 普通按钮只用强调色画四边，内部保留 Button 画刷，按主题文字色居中绘制。 */
+    /** @brief 普通按钮只用强调色画四边，内部沿用 Button 画刷，Dark 时增加白色辅助高光。文字按主题色居中。 */
     void drawControl(ControlElement element,
                      const QStyleOption *option,
                      QPainter *painter,
@@ -120,6 +120,7 @@ private:
     quint64 m_subscriptionCallbackCount = 0;
     std::optional<Dimension> m_minimumWidth;
     int m_width = 0;
+    bool m_highlight = false;
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_lastDelivery;
     std::optional<ThemeState> m_state;
