@@ -52,6 +52,9 @@ public:
     /** @brief 在 GUI 线程订阅同线程上下文。source 由宿主稳定分配，交付不代表采用。 */
     void bind(ThemeContext &context, const QUuid &source, Delivery delivery = Delivery::Immediate);
 
+    /** @brief 在 GUI 线程取消本次订阅和未开始的投递。可重复调用，不清除已有的采用结果和呈现状态。 */
+    void unbind();
+
     /** @brief 当前订阅是否存在且来源仍然存活，与交付、首绘条件分别判断。 */
     [[nodiscard]] bool bound() const noexcept
     {
