@@ -11,6 +11,7 @@
 #include <QThread>
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
 #include <x76c/style/Dimension.h>
@@ -71,12 +72,12 @@ void OutlineStyle::bind(ThemeContext &context, const QUuid &source)
             {
                 m_adoption.emplace();
             }
-            ++m_adoption->m_initialCount;
+            m_adoption->recordDelivery(std::nullopt);
             consider(state, source, revision);
         },
         [this, source](ThemeStateChangePtr change)
         {
-            ++m_adoption->m_changeCount;
+            m_adoption->recordDelivery(change->previousRevision());
             consider(change->state(), source, change->currentRevision());
         });
 }
