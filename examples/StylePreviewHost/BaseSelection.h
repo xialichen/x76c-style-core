@@ -52,6 +52,16 @@ inline DiagnosticId incompatibleDensity()
     return identifier(QStringLiteral("IncompatibleDensity"));
 }
 
+inline DiagnosticId creationEmpty()
+{
+    return identifier(QStringLiteral("CreationEmpty"));
+}
+
+inline DiagnosticId implementationUnavailable()
+{
+    return identifier(QStringLiteral("ImplementationUnavailable"));
+}
+
 } // namespace BaseDiagnostics
 
 inline QString implementationName(PreviewImplementation value)
@@ -67,9 +77,26 @@ inline BaseDelivery rejectConflict(const DiagnosticId &reason, const QString &pr
         reason, QStringLiteral("The style and application requirements are incompatible."), *details.valueOrNull());
 }
 
+enum class CreationFailure
+{
+    Unavailable,
+    NoInstance
+};
+
+inline BaseDelivery rejectCreation(PreviewImplementation selected, CreationFailure failure)
+{
+    const bool attempted = failure == CreationFailure::NoInstance;
+    const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+        {{QStringLiteral("implementation"), implementationName(selected)}, {QStringLiteral("attempted"), attempted}});
+    return rejectBase(attempted ? BaseDiagnostics::creationEmpty() : BaseDiagnostics::implementationUnavailable(),
+                      attempted ? QStringLiteral("The selected creator returned no style.")
+                                : QStringLiteral("The selected implementation is unavailable."),
+                      *details.valueOrNull());
+}
+
 using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementation, std::optional<MenuBase::Density>)>;
 
-/** @brief 仅按明确要求向可信的宿主创建方申请一次，不把建议提升为选择。 */
+/** @brief 仅按明确要求向可信的宿主创建方申请一次，不把建议提升为选择。空创建途径表示指定实现不可用。 */
 [[nodiscard]] inline BaseDelivery supplySelected(const PreviewRequest &request, const SelectedCreator &create)
 {
     const PreviewRequirement &proxy = request.m_proxy;
@@ -88,10 +115,9 @@ using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementat
     }
     const std::optional<PreviewImplementation> selected =
         proxy.m_implementation ? proxy.m_implementation : application.m_implementation;
-    if (!selected || !create)
+    if (!selected)
     {
-        return rejectBase(BaseDiagnostics::missingBase(),
-                          QStringLiteral("An explicit implementation and creator are required."));
+        return rejectBase(BaseDiagnostics::missingBase(), QStringLiteral("An explicit implementation is required."));
     }
     const std::optional<MenuBase::Density> density = proxy.m_density ? proxy.m_density : application.m_density;
     if (*selected == PreviewImplementation::Fusion && density)
@@ -108,7 +134,16 @@ using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementat
                           QStringLiteral("The selected implementation does not support business menu density."),
                           *details.valueOrNull());
     }
-    return deliverBase(create(*selected, density));
+    if (!create)
+    {
+        return rejectCreation(*selected, CreationFailure::Unavailable);
+    }
+    std::unique_ptr<QStyle> base = create(*selected, density);
+    if (!base)
+    {
+        return rejectCreation(*selected, CreationFailure::NoInstance);
+    }
+    return deliverBase(std::move(base));
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BASESELECTION_H
