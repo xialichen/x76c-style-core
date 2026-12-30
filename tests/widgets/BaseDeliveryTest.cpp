@@ -63,13 +63,13 @@ QSize menuSize(QStyle &style)
 void supplyOwned(PreviewAppearance &appearance, std::unique_ptr<MenuBase> &&base)
 {
     const quint64 created = OutlineStyle::constructionCount();
-    const Lifetime baseLife(*base);
+    Lifetime baseLife(*base);
     const QPointer<MenuBase> observed = base.get();
     const quint64 calls = observed->lastMenuCall().m_count;
     BaseDelivery delivery = deliverBase(std::move(base));
     CHECK(!base && observed && delivery.m_candidate);
     CHECK(OutlineStyle::constructionCount() == created + 1);
-    const Lifetime proxyLife(*delivery.m_candidate);
+    Lifetime proxyLife(*delivery.m_candidate);
     CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
     CHECK(!delivery.m_report.diagnostic());
     CHECK(delivery.m_candidate->baseStyle() == observed && !delivery.m_candidate->ready());
@@ -106,27 +106,33 @@ private:
     int m_count = 0;
 };
 
+void checkState(const ThemeContext &context, const ThemeState &expected)
+{
+    CHECK(context.state().appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), expected.snapshot()).isEmpty());
+}
+
 void retainPreview(PreviewAppearance &appearance)
 {
     const ThemeState initial = previewTheme(QStringLiteral("#0000ff"), 2);
     ThemeContext context(initial);
-    const ThemeChanges changes(context);
-    const auto unchanged = [&appearance, &context, &changes, &initial](const char *stage)
+    ThemeChanges changes(context);
+    HostSubmissions host;
+    const auto unchanged = [&appearance, &context, &changes, &initial, &host](const char *stage)
     {
         appearance.verify(stage);
         CHECK(menuSize(*QApplication::style()) == QSize(96, 32));
-        CHECK(context.revision() == 0 && changes.count() == 0);
-        CHECK(context.state().appearance() == initial.appearance());
-        CHECK(ThemeChangeSet::compare(context.state().snapshot(), initial.snapshot()).isEmpty());
+        CHECK(host.m_count == 0 && context.revision() == 0 && changes.count() == 0);
+        checkState(context, initial);
     };
     std::unique_ptr<MenuBase> supplied = std::make_unique<MenuBase>(MenuBase::Density::Compact);
     const QPointer<MenuBase> base = supplied.get();
-    const Lifetime baseLife(*base);
+    Lifetime baseLife(*base);
     unchanged("owned");
     BaseDelivery delivery = deliverBase(std::move(supplied));
     CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
     CHECK(!supplied && delivery.m_candidate && base && delivery.m_candidate->baseStyle() == base);
-    const Lifetime proxyLife(*delivery.m_candidate);
+    Lifetime proxyLife(*delivery.m_candidate);
     unchanged("accepted");
     delivery.m_candidate->bind(context, QUuid::createUuid(), OutlineStyle::Delivery::Queued);
     CHECK(delivery.m_candidate->bound() && !delivery.m_candidate->ready());
@@ -153,11 +159,10 @@ void retainPreview(PreviewAppearance &appearance)
     unchanged("discarded");
 
     const ThemeState next = previewTheme(QStringLiteral("#00ff00"), 4);
-    CHECK(context.submit(next).confirmedRevision() == 1);
+    CHECK(host.submit(context, next).confirmedRevision() == 1 && host.m_count == 1);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(context.revision() == 1 && changes.count() == 1 && *callbacks == 1);
-    CHECK(context.state().appearance() == next.appearance());
-    CHECK(ThemeChangeSet::compare(context.state().snapshot(), next.snapshot()).isEmpty());
+    checkState(context, next);
     appearance.verify("separate-host-change");
 }
 } // namespace

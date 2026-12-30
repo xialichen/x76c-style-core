@@ -52,6 +52,15 @@
 #include <optional>
 #include <vector>
 
+namespace x76c::style::examples
+{
+ThemeSubmissionResult HostSubmissions::submit(ThemeContext &context, const ThemeState &state)
+{
+    ++m_count;
+    return context.submit(state);
+}
+} // namespace x76c::style::examples
+
 namespace
 {
 using namespace x76c::style;
