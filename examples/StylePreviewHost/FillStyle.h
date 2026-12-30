@@ -27,6 +27,12 @@ public:
     /** @brief 与上下文同在 GUI 线程。source 为宿主分配的上下文标识。初始同步不保证采用成功。 */
     FillStyle(ThemeContext &context, const QUuid &source, const ButtonTokens &tokens = {});
 
+    /** @brief 取消本实例的订阅。可重复调用，不清除最近成功采用的状态和绘制依据。 */
+    void unbind() noexcept
+    {
+        m_subscription.cancel();
+    }
+
     /** @brief 取得本次采用或拒绝的完整结论。 */
     [[nodiscard]] Adoption adoption() const
     {
