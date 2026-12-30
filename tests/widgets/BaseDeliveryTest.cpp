@@ -963,6 +963,53 @@ void externalOwnership(PreviewAppearance &appearance)
     appearance.verify("resource-cleared");
 }
 
+void checkReferenceOnly(PreviewAppearance &appearance, TransferClaim claim, const DiagnosticId &expected)
+{
+    ObservedMenu owner;
+    std::unique_ptr<MenuBase> owned = owner.create({MenuBase::Density::Standard});
+    const QPointer<MenuBase> observed = owner.instance();
+    CHECK(!owned->parent() && owned->proxy() == owned.get());
+    CHECK(menuSize(*observed) == QSize(96, 32));
+    const quint64 before = OutlineStyle::constructionCount();
+    const BaseDelivery rejected = offerReference(*observed, claim);
+    checkRejected(rejected, expected);
+    CHECK(OutlineStyle::constructionCount() == before);
+    CHECK(observed && observed == owned.get() && !owned->parent() && owned->proxy() == owned.get());
+    CHECK(menuSize(*owned) == QSize(96, 32));
+    appearance.verify("rejected-reference");
+    owned.reset();
+    owner.checkCleared();
+    appearance.verify("reference-released-by-owner");
+}
+
+void missingAuthority(PreviewAppearance &appearance)
+{
+    // 同样能得到 32，并不表示有权交付。A 的已知归属优先于声明。
+    const QPointer<QStyle> current = QApplication::style();
+    const quint64 before = OutlineStyle::constructionCount();
+    const BaseDelivery installed = offerReference(*current, TransferClaim::BorrowOnly);
+    checkRejected(installed, BaseDiagnostics::ownershipConflict());
+    checkArgument(installed, QStringLiteral("owner"), QStringLiteral("application"));
+    CHECK(current && menuSize(*current) == QSize(96, 32) && OutlineStyle::constructionCount() == before);
+    appearance.verify("application-before-claim");
+    checkReferenceOnly(appearance, TransferClaim::BorrowOnly, BaseDiagnostics::borrowOnly());
+    checkReferenceOnly(appearance, TransferClaim::Unspecified, BaseDiagnostics::missingTransferAuthority());
+    checkReferenceOnly(appearance, TransferClaim::Transferable, BaseDiagnostics::missingTransferAuthority());
+    ObservedMenu owner;
+    std::unique_ptr<MenuBase> owned = owner.create({MenuBase::Density::Standard});
+    const QPointer<MenuBase> observer = owner.instance();
+    BaseDelivery delivered = deliverBase(std::move(owned));
+    checkDelivered(delivered);
+    Lifetime proxy(*delivered.m_candidate);
+    CHECK(!owned && observer && OutlineStyle::constructionCount() == before + 1);
+    checkMenuDelegation(*delivered.m_candidate, *observer, 32);
+    appearance.verify("transfer-with-observer");
+    delivered.m_candidate.reset();
+    owner.checkCleared();
+    CHECK(!observer && proxy.count() == 1);
+    appearance.verify("observer-cleared");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -992,6 +1039,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     currentOwnership(appearance);
     proxyOwnership(appearance);
     externalOwnership(appearance);
+    missingAuthority(appearance);
     retainPreview(appearance);
 }
 
