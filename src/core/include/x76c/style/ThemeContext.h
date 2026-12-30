@@ -96,8 +96,19 @@ public:
                                               std::function<void(ThemeState, quint64)> initial,
                                               std::function<void(ThemeStateChangePtr)> changed);
 
+    /** @brief 与 subscribe 的交付、取消及存活期约定相同，但即使同线程也将两种回调排入接收者队列。
+     *  不在建立订阅或提交期间直接启动回调。须让接收线程处理事件，初始内容仍取自订阅建立时。
+     */
+    [[nodiscard]] ThemeSubscription subscribeQueued(QObject &receiver,
+                                                    std::function<void(ThemeState, quint64)> initial,
+                                                    std::function<void(ThemeStateChangePtr)> changed);
+
 private:
     friend class ThemeTransaction;
+    ThemeSubscription subscribeImpl(QObject &receiver,
+                                    std::function<void(ThemeState, quint64)> initial,
+                                    std::function<void(ThemeStateChangePtr)> changed,
+                                    Qt::ConnectionType connection);
     ThemeSubmissionResult commit(const ThemeState &previous, const ThemeState &candidate, ThemeStateChangePtr &change);
 
     struct Lifetime

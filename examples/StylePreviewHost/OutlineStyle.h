@@ -79,8 +79,8 @@ public:
 
     enum class Delivery
     {
-        Immediate, ///< 在订阅回调中直接交付给样式。
-        Queued     ///< 初始同步与后续变化按顺序投递到同一 GUI 队列。
+        Immediate, ///< 与同线程默认订阅一致，直接启动回调。
+        Queued     ///< 初始同步与后续变化均在 GUI 队列交付时才启动回调。
     };
 
     /** @brief 在 GUI 线程订阅同线程上下文。source 由宿主稳定分配，交付不代表采用。 */
@@ -93,6 +93,12 @@ public:
     [[nodiscard]] bool bound() const noexcept
     {
         return !m_context.isNull();
+    }
+
+    /** @brief 当前有效订阅的来源，初始同步前即可查询。取消或来源销毁后为空，不影响已采用状态的归属。 */
+    [[nodiscard]] std::optional<QUuid> receivingSource() const noexcept
+    {
+        return bound() ? std::optional<QUuid>(m_source) : std::nullopt;
     }
 
     /** @brief 仅供宿主复核已确认来自当前订阅的通知。断开后返回不适用，不触发交付或刷新。 */
@@ -137,7 +143,6 @@ private:
     using QProxyStyle::setBaseStyle;
     static bool canAccept(const QStyle *base);
     explicit OutlineStyle(std::unique_ptr<QStyle> base);
-    void deliver(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous, Delivery delivery);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
     void refresh(const ThemeState &state, const Adoption &report);
@@ -153,7 +158,6 @@ private:
     std::optional<ThemeState> m_state;
     QUuid m_source;
     QPointer<ThemeContext> m_context;
-    std::unique_ptr<QObject> m_inbox;
     std::optional<ThemeSubscription> m_subscription;
 };
 } // namespace x76c::style::examples

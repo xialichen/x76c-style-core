@@ -2,8 +2,6 @@
 
 #include <QApplication>
 #include <QColor>
-#include <QMetaObject>
-#include <QObject>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -85,29 +83,26 @@ OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base) : QProxyStyle(base.rele
 void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery delivery)
 {
     unbind();
-    // 每次订阅使用独立接收者。销毁旧接收者时，Qt 一并移除其尚未处理的投递。
-    m_inbox = std::make_unique<QObject>();
-    m_source = source;
     m_context = &context;
-    m_subscription = context.subscribe(
-        *m_inbox,
-        [this, source, delivery](ThemeState state, quint64 revision)
-        {
-            ++m_subscriptionCallbackCount;
-            deliver(state, {source, revision}, std::nullopt, delivery);
-        },
-        [this, source, delivery](ThemeStateChangePtr change)
-        {
-            ++m_subscriptionCallbackCount;
-            deliver(change->state(), {source, change->currentRevision()}, change->previousRevision(), delivery);
-        });
+    m_source = source;
+    const auto initial = [this, source](ThemeState state, quint64 revision)
+    {
+        ++m_subscriptionCallbackCount;
+        consider(state, {source, revision}, std::nullopt);
+    };
+    const auto changed = [this, source](ThemeStateChangePtr change)
+    {
+        ++m_subscriptionCallbackCount;
+        consider(change->state(), {source, change->currentRevision()}, change->previousRevision());
+    };
+    m_subscription = delivery == Delivery::Queued ? context.subscribeQueued(*this, initial, changed)
+                                                  : context.subscribe(*this, initial, changed);
 }
 
 void OutlineStyle::unbind()
 {
     m_subscription.reset();
     m_context.clear();
-    m_inbox.reset();
 }
 
 ThemeStateReconciliation::Continuity OutlineStyle::assessCurrent(const ThemeStateChange &change) const noexcept
@@ -124,17 +119,6 @@ ThemeStateReconciliation::Continuity OutlineStyle::assessCurrent(const ThemeStat
         adopted = AdoptedRevision{active.m_source == m_source ? Source::Same : Source::Different, active.m_revision};
     }
     return assess(change, ThemeStateReconciliation::Delivery::Current, adopted);
-}
-
-void OutlineStyle::deliver(const ThemeState &state,
-                           const Revision &attempt,
-                           std::optional<quint64> previous,
-                           Delivery delivery)
-{
-    QMetaObject::invokeMethod(
-        m_inbox.get(),
-        [this, state, attempt, previous]() { consider(state, attempt, previous); },
-        delivery == Delivery::Queued ? Qt::QueuedConnection : Qt::DirectConnection);
 }
 
 void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous)

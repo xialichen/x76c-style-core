@@ -488,6 +488,151 @@ void localizedRefusals()
         CHECK(english.at(index) != translated.at(index));
     }
 }
+
+ThemeState blueA()
+{
+    return previewTheme(QStringLiteral("#0000ff"), 2, QStringLiteral("#000000"));
+}
+
+ThemeState purpleB(std::optional<int> width)
+{
+    return ThemeState(previewTheme(QStringLiteral("#800080"), width).snapshot(), EffectiveAppearance::Dark);
+}
+
+void advanceToEight(ThemeContext &context)
+{
+    const ThemeState target = context.state();
+    const ThemeState other = previewTheme(QStringLiteral("#00ff00"), 2);
+    for (quint64 revision = 1; revision <= 8; ++revision)
+    {
+        CHECK(context.submit(revision % 2 == 0 ? target : other).confirmedRevision() == revision);
+    }
+}
+
+void checkBoundAppearance(OutlineStyle &style, const QUuid &source, quint64 revision, const ThemeState &expected)
+{
+    const std::optional<Adoption> report = style.adoption();
+    CHECK(report && report->m_active && report->m_active->m_source == source &&
+          report->m_active->m_revision == revision);
+    const std::optional<ThemeState> active = style.state();
+    CHECK(style.ready() && active && active->appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(active->snapshot(), expected.snapshot()).isEmpty());
+    ButtonPreview button(style);
+    const bool dark = expected.appearance() == EffectiveAppearance::Dark;
+    checkOutline(button, dark ? QColor(128, 0, 128) : QColor(Qt::blue), dark ? 4 : 2, dark ? Qt::white : Qt::black);
+    CHECK(style.pixelMetric(QStyle::PM_ButtonMargin) == (dark ? 10 : 8));
+    const QImage pixels = button.capture();
+    CHECK(pixels.pixelColor(pixels.width() / 2, qRound(7 * pixels.devicePixelRatio())) ==
+          (dark ? QColor(Qt::white) : QColor(128, 128, 128)));
+}
+
+void compatibleSource(quint64 start)
+{
+    ThemeContext a(blueA());
+    advanceToEight(a);
+    ThemeContext b(purpleB(4));
+    if (start == 8)
+    {
+        advanceToEight(b);
+    }
+    const QUuid idA = QUuid::createUuid();
+    const QUuid idB = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style && !style->receivingSource());
+    style->bind(a, idA);
+    CHECK(style->receivingSource() == idA);
+    checkBoundAppearance(*style, idA, 8, blueA());
+    style->bind(b, idB);
+    CHECK(style->receivingSource() == idB && style->adoption());
+    const Adoption received = style->adoption().value();
+    CHECK(received.m_initialCount == 2 && !received.m_previousRevision && received.m_changeCount == 0);
+    CHECK(received.m_status == Adoption::Status::Adopted && received.m_attempt.m_source == idB &&
+          received.m_attempt.m_revision == start);
+    checkBoundAppearance(*style, idB, start, purpleB(4));
+    style->unbind();
+    CHECK(!style->receivingSource());
+}
+
+void pendingNewSource()
+{
+    ThemeContext a(blueA());
+    advanceToEight(a);
+    ThemeContext b(purpleB(std::nullopt));
+    const QUuid idA = QUuid::createUuid();
+    const QUuid idB = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    style->bind(a, idA);
+    ButtonPreview button(*style);
+    checkOutline(button, Qt::blue, 2, Qt::black);
+    CHECK(style->subscriptionCallbackCount() == 1);
+    style->bind(b, idB, OutlineStyle::Delivery::Queued);
+    CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 1);
+    CHECK(style->adoption() && style->adoption()->m_active);
+    CHECK(style->adoption()->m_active->m_source == idA && style->adoption()->m_active->m_revision == 8);
+    // 同步重画已有按钮，不进入事件循环，避免在观察前启动 B 的初始回调。
+    const QImage pixels = button.grab().toImage();
+    CHECK(!pixels.isNull() && pixels.pixelColor(0, pixels.height() / 2) == Qt::blue);
+    CHECK(pixels.pixelColor(qRound(2 * pixels.devicePixelRatio()), pixels.height() / 2) == QColor(128, 128, 128));
+    const QString label = button.text();
+    button.setText(QString());
+    const QImage blank = button.grab().toImage();
+    button.setText(label);
+    CHECK(blank.size() == pixels.size());
+    int black = 0;
+    for (int y = pixels.height() / 4; y < 3 * pixels.height() / 4; ++y)
+    {
+        for (int x = 2 * pixels.width() / 5; x < 3 * pixels.width() / 5; ++x)
+        {
+            if (pixels.pixelColor(x, y) == Qt::black && blank.pixelColor(x, y) != Qt::black)
+            {
+                ++black;
+            }
+        }
+    }
+    CHECK(black > 0);
+    CHECK(style->pixelMetric(QStyle::PM_ButtonMargin) == 8 && style->subscriptionCallbackCount() == 1);
+    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 2 && style->adoption());
+    const Adoption rejected = style->adoption().value();
+    CHECK(rejected.m_status == Adoption::Status::Retained && rejected.m_attempt.m_source == idB &&
+          rejected.m_attempt.m_revision == 0);
+    CHECK(rejected.m_active && rejected.m_active->m_source == idA && rejected.m_active->m_revision == 8);
+    checkMissingWidth(rejected);
+    checkBoundAppearance(*style, idA, 8, blueA());
+
+    CHECK(a.submit(previewTheme(QStringLiteral("#ff0000"), 3)).confirmedRevision() == 9);
+    CHECK(a.submit(previewTheme(QStringLiteral("#00ff00"), 4)).confirmedRevision() == 10);
+    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 2);
+    checkBoundAppearance(*style, idA, 8, blueA());
+
+    ThemeStateChangePtr update;
+    QObject observer;
+    const ThemeSubscription recording = b.subscribe(
+        observer,
+        [](ThemeState, quint64 revision) { CHECK(revision == 0); },
+        [&update](ThemeStateChangePtr change) { update = change; });
+    const ThemeSubmissionResult result = b.submit(purpleB(4));
+    CHECK(result.confirmedRevision() == 1 && update && update->previousRevision() == 0 &&
+          update->currentRevision() == 1);
+    CHECK(!update->appearanceChanged() && update->changes().entries().size() == 1);
+    CHECK(update->changes().kind(X76C_TOKEN_ID("border.width")) == ThemeChangeSet::Kind::Added);
+    CHECK(style->assessCurrent(*update) == ThemeStateReconciliation::Continuity::DifferentSource);
+    CHECK(style->subscriptionCallbackCount() == 2 && style->state());
+    const ThemeStateReconciliation::Difference effective =
+        ThemeStateReconciliation::compare(style->state().value(), update->state());
+    CHECK(effective.m_appearanceChanged && effective.m_changes.entries().size() == 3);
+    CHECK(effective.m_changes.kind(X76C_TOKEN_ID("border.width")) == ThemeChangeSet::Kind::Modified);
+    CHECK(effective.m_changes.kind(X76C_TOKEN_ID("color.accent")) == ThemeChangeSet::Kind::Modified);
+    CHECK(effective.m_changes.kind(X76C_TOKEN_ID("color.text")) == ThemeChangeSet::Kind::Modified);
+    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 3);
+    checkBoundAppearance(*style, idB, 1, purpleB(4));
+    CHECK(style->adoption() && style->adoption()->m_status == Adoption::Status::Adopted);
+    CHECK(style->adoption()->m_initialCount == 2 && style->adoption()->m_changeCount == 1);
+    checkMissingWidth(rejected);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -503,5 +648,8 @@ int main(int argc, char **argv)
     instanceWidthRequirement();
     durationIsNotBelowMinimum();
     localizedRefusals();
+    compatibleSource(0);
+    compatibleSource(8);
+    pendingNewSource();
     return 0;
 }
