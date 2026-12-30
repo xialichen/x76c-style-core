@@ -57,3 +57,9 @@ A 为已安装的业务样式 `MenuBase`，B 为独立基础实例，P 为安装
 - 创建前双方要求冲突仍保留 `proxy`、`application` 两项并且零查询。要求一致但实收独立 Fusion 时，报告 `ImplementationMismatch`，`required=BusinessStyle`、`actual=Fusion`；同名但无法确认实现时为 `ImplementationUnconfirmed`，不虚构实际实现。
 - 双方均要求紧凑。实收同一业务实现的标准实例时，有依据报告 `DensityMismatch`（Compact/Standard）；没有可靠依据则 `DensityUnconfirmed`，没有 `actual` 字段。按当前实现重建与指定供应共用配置核对。
 - 各实收拒绝分支均只取一次实例，未构造 P；准备方清理其临时持有的 B 一次。合格紧凑实例由 P 真正委托取得 24，放弃后 P/B 各释放一次。逐分支核对原 A 与全局操作；未使用主题。
+
+### #143 · 应用另发请求，保留代理要求（BASE-28～29）
+
+- 首次明确选择 BusinessStyle，途径不可用，未调用创建方、未接管或交付，三条替代途径调用数均为零。此请求结束后才由应用另发请求，只把应用选择改为 Fusion。
+- 允许两种实现时，第二次独立创建并交付 Fusion，核对实际菜单委托对象、一次创建与各一次清理。代理必须使用 BusinessStyle 时，第二次报告双方要求冲突，创建途径查询和代理构造均为零。
+- 第二次操作结束后对照两份请求、首次原结果和另存的报告，核实首次的 `ImplementationUnavailable`、`implementation=BusinessStyle` 和 `attempted=false` 不变。两条分支均核对 A 与全局操作，不使用主题。
