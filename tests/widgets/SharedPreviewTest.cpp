@@ -1441,16 +1441,34 @@ enum class LeavePreview
     Destroy
 };
 
+struct ExitPreview final
+{
+    ExitPreview()
+    {
+        CHECK(m_outline);
+        m_outline->bind(m_context, m_source);
+        CHECK(m_outline->ready() && m_outline->adoption());
+        checkAdopted(*m_outline->adoption(), m_source, 0, 0);
+        checkAdopted(m_fill->adoption(), m_source, 0, 0);
+    }
+
+    void submitGreen()
+    {
+        const ThemeState green = previewTheme(QStringLiteral("#00ff00"), 4, QStringLiteral("#000000"));
+        CHECK(m_context.submit(green).confirmedRevision() == 1);
+    }
+
+    const QUuid m_source = QUuid::createUuid();
+    ThemeContext m_context{previewTheme(QStringLiteral("#0000ff"), 2)};
+    std::unique_ptr<FillStyle> m_fill = std::make_unique<FillStyle>(m_context, m_source);
+    std::unique_ptr<OutlineStyle> m_outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+};
+
 void removeFill(LeavePreview action)
 {
-    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
-    const QUuid source = QUuid::createUuid();
-    std::unique_ptr<FillStyle> fill = std::make_unique<FillStyle>(context, source);
-    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
-    CHECK(outline);
-    outline->bind(context, source);
-    checkAdopted(fill->adoption(), source, 0, 0);
-    CHECK(outline->ready());
+    ExitPreview pair;
+    std::unique_ptr<FillStyle> &fill = pair.m_fill;
+    std::unique_ptr<OutlineStyle> &outline = pair.m_outline;
     const QPointer<FillStyle> observed(fill.get());
     if (action == LeavePreview::Cancel)
     {
@@ -1462,16 +1480,15 @@ void removeFill(LeavePreview action)
         fill.reset();
         CHECK(!observed);
     }
-    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 4, QStringLiteral("#000000"))).confirmedRevision() ==
-          1);
+    pair.submitGreen();
     CHECK(outline->adoption());
-    checkAdopted(*outline->adoption(), source, 1, 1);
+    checkAdopted(*outline->adoption(), pair.m_source, 1, 1);
     ButtonPreview button(*outline);
     checkOutline(button, Qt::green, 4, Qt::black);
     CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
     if (fill)
     {
-        checkAdopted(fill->adoption(), source, 0, 0);
+        checkAdopted(fill->adoption(), pair.m_source, 0, 0);
         ButtonPreview detached(*fill);
         checkFill(detached, Qt::blue, Qt::white);
     }
@@ -1479,15 +1496,9 @@ void removeFill(LeavePreview action)
 
 void removeOutline(LeavePreview action)
 {
-    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
-    const QUuid source = QUuid::createUuid();
-    FillStyle fill(context, source);
-    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
-    CHECK(outline);
-    outline->bind(context, source);
-    CHECK(outline->ready() && outline->adoption());
-    checkAdopted(*outline->adoption(), source, 0, 0);
-    checkAdopted(fill.adoption(), source, 0, 0);
+    ExitPreview pair;
+    std::unique_ptr<FillStyle> &fill = pair.m_fill;
+    std::unique_ptr<OutlineStyle> &outline = pair.m_outline;
     const QPointer<OutlineStyle> observed(outline.get());
     if (action == LeavePreview::Cancel)
     {
@@ -1499,15 +1510,14 @@ void removeOutline(LeavePreview action)
         outline.reset();
         CHECK(!observed);
     }
-    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 4, QStringLiteral("#000000"))).confirmedRevision() ==
-          1);
-    checkAdopted(fill.adoption(), source, 1, 1);
-    ButtonPreview button(fill);
+    pair.submitGreen();
+    checkAdopted(fill->adoption(), pair.m_source, 1, 1);
+    ButtonPreview button(*fill);
     checkFill(button, Qt::green, Qt::black);
     if (outline)
     {
         CHECK(outline->adoption() && outline->subscriptionCallbackCount() == 1);
-        checkAdopted(*outline->adoption(), source, 0, 0);
+        checkAdopted(*outline->adoption(), pair.m_source, 0, 0);
         ButtonPreview detached(*outline);
         checkOutline(detached, Qt::blue, 2, Qt::white);
     }
