@@ -19,7 +19,7 @@ class QWidget;
 
 namespace x76c::style::examples
 {
-/** @brief 只要求强调色和文字色的普通按钮预览样式。 */
+/** @brief 只要求强调色和文字色的普通按钮预览样式。可选 button.radius 仅影响绘制，不是布局约束。 */
 class FillStyle final : public QCommonStyle
 {
 public:
@@ -54,6 +54,7 @@ private:
     std::optional<ThemeState> m_state;
     QColor m_background;
     QColor m_text;
+    double m_radius = 0.0;
     ThemeSubscription m_subscription;
 };
 } // namespace x76c::style::examples
