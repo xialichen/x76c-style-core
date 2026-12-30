@@ -1,3 +1,4 @@
+#include "AcrylicMaterial.h"
 #include "Adoption.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
@@ -20,6 +21,7 @@
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
 #include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/ThemeStateReconciliation.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
@@ -669,6 +671,139 @@ void bothReject()
     CHECK(ThemeChangeSet::compare(context.state().snapshot(), six.snapshot()).isEmpty());
 }
 
+const TokenId MATERIAL = X76C_TOKEN_ID("window.material");
+
+ThemeState materialTheme(const TypeRegistry &registry, int noise)
+{
+    const Result<Dimension> radius = Dimension::fromPixels(8);
+    const Result<Color> tint = Color::from8Bit({0, 0, 255});
+    const AcrylicInput material{radius.value(), tint.value(), noise};
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#00ff00"))},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#000000"))},
+         {WIDTH, TokenDefinition::literal(2)},
+         {MATERIAL, TokenDefinition::literal(material, acrylicId())}},
+        {},
+        registry,
+        previewOptions());
+    CHECK(result.succeeded() && result.snapshot());
+    return ThemeState(*result.snapshot(), EffectiveAppearance::Light);
+}
+
+void checkMaterial(const std::optional<ThemeState> &state, const DesignType &type, int noise)
+{
+    CHECK(state);
+    const std::optional<DesignValue> value = state->snapshot().designValue(MATERIAL);
+    CHECK(value);
+    const std::optional<AcrylicMaterial> material = value->asCustom<AcrylicMaterial>(type);
+    CHECK(material && material->m_noise == noise && material->m_radius.pixels() == 8);
+}
+
+void unrelatedMaterial()
+{
+    const Result<DesignType> type = acrylicType();
+    CHECK(type.hasValue());
+    TypeRegistryBuilder builder;
+    CHECK(builder.registerType(type.value()).hasValue());
+    const TypeRegistry registry = builder.build();
+    const ThemeState initial = materialTheme(registry, 3);
+    const ThemeState changed = materialTheme(registry, 9);
+    const ThemeChangeSet delta = ThemeChangeSet::compare(initial.snapshot(), changed.snapshot());
+    CHECK(delta.entries().size() == 1 && delta.kind(MATERIAL) == ThemeChangeSet::Kind::Modified);
+    ThemeContext context(initial);
+    const QUuid source = QUuid::createUuid();
+    FillStyle fill(context, source);
+    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(outline);
+    outline->bind(context, source);
+    checkMaterial(fill.state(), type.value(), 3);
+    checkMaterial(outline->state(), type.value(), 3);
+    CHECK(context.submit(changed).confirmedRevision() == 1);
+    checkAdopted(fill.adoption(), source, 1, 1);
+    CHECK(outline->adoption());
+    checkAdopted(*outline->adoption(), source, 1, 1);
+    checkMaterial(fill.state(), type.value(), 9);
+    checkMaterial(outline->state(), type.value(), 9);
+    ButtonPreview filled(fill);
+    ButtonPreview outlined(*outline);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+}
+
+const TokenId ANIMATION = X76C_TOKEN_ID("animation.duration");
+
+void checkDuration(const std::optional<ThemeState> &state, int milliseconds)
+{
+    CHECK(state && state->appearance() == EffectiveAppearance::Light);
+    const std::optional<DesignValue> value = state->snapshot().designValue(ANIMATION);
+    CHECK(value && value->asDuration() && value->asDuration()->milliseconds() == milliseconds);
+}
+
+ThemeState timedTheme(int milliseconds, const QString &accent = QStringLiteral("#00ff00"))
+{
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(accent)},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#000000"))},
+         {WIDTH, TokenDefinition::literal(2)},
+         {ANIMATION, TokenDefinition::literal(milliseconds, previewType(QStringLiteral("Duration")))}},
+        {},
+        {},
+        previewOptions());
+    CHECK(result.succeeded() && result.snapshot());
+    return ThemeState(*result.snapshot(), EffectiveAppearance::Light);
+}
+
+void durationOnly()
+{
+    const ThemeState five = timedTheme(120);
+    const ThemeState six = timedTheme(180);
+    const ThemeChangeSet delta = ThemeChangeSet::compare(five.snapshot(), six.snapshot());
+    CHECK(delta.entries().size() == 1 && delta.kind(ANIMATION) == ThemeChangeSet::Kind::Modified);
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    advanceToFive(context, five);
+    const QUuid source = QUuid::createUuid();
+    FillStyle fill(context, source);
+    std::unique_ptr<OutlineStyle> outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(outline);
+    outline->bind(context, source);
+    checkDuration(fill.state(), 120);
+    checkDuration(outline->state(), 120);
+    ButtonPreview filled(fill);
+    ButtonPreview outlined(*outline);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+    CHECK(context.submit(six).confirmedRevision() == 6);
+    CHECK(outline->adoption());
+    checkAdopted(fill.adoption(), source, 6, 1);
+    checkAdopted(*outline->adoption(), source, 6, 1);
+    checkDuration(fill.state(), 180);
+    checkDuration(outline->state(), 180);
+
+    // 不在 6 与 7 之间触发抓图或处理事件，差异起点只取各实例实际采用的版本。
+    const Adoption fillAtSix = fill.adoption();
+    const Adoption outlineAtSix = *outline->adoption();
+    ThemeStateChangePtr change;
+    QObject receiver;
+    QObject::connect(&context,
+                     &ThemeContext::sig_stateChanged,
+                     &receiver,
+                     [&change](ThemeStateChangePtr received) { change = received; });
+    CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"))).confirmedRevision() == 7);
+    CHECK(change && change->previousRevision() == 6 && change->currentRevision() == 7);
+    CHECK(!change->appearanceChanged() && change->changes().entries().size() == 1);
+    CHECK(change->changes().kind(X76C_TOKEN_ID("color.accent")) == ThemeChangeSet::Kind::Modified);
+    for (const Adoption *before : {&fillAtSix, &outlineAtSix})
+    {
+        using namespace ThemeStateReconciliation;
+        CHECK(before->m_active && before->m_active->m_source == source);
+        const AdoptedRevision baseline{Source::Same, before->m_active->m_revision};
+        CHECK(assess(*change, Delivery::Current, baseline) == Continuity::Continuous);
+    }
+    CHECK(outline->adoption());
+    checkAdopted(fill.adoption(), source, 7, 2);
+    checkAdopted(*outline->adoption(), source, 7, 2);
+    CHECK(fill.adoption().m_previousRevision == 6 && outline->adoption()->m_previousRevision == 6);
+    checkPair(filled, outlined, PURPLE, Qt::black);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -688,5 +823,7 @@ int main(int argc, char **argv)
     missingTextAndWrongWidth();
     retainedPresentation();
     bothReject();
+    unrelatedMaterial();
+    durationOnly();
     return 0;
 }
