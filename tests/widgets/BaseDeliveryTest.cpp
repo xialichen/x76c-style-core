@@ -204,7 +204,7 @@ void testCurrentImplementation()
     current->setObjectName(QStringLiteral("Modern"));
     const quint64 created = OutlineStyle::constructionCount();
     const BaseDelivery unavailable = rebuildBusiness(current, {});
-    checkRejected(unavailable, BaseDiagnostics::identifier(QStringLiteral("CannotRebuildBusiness")));
+    checkRejected(unavailable, BaseDiagnostics::cannotRebuildBusiness());
     CHECK(OutlineStyle::constructionCount() == created && current && menuSize(*current) == QSize(96, 24));
     appearance.verify("observe-only");
 
@@ -212,23 +212,33 @@ void testCurrentImplementation()
     other->setObjectName(current->objectName());
     Lifetime otherLife(*other);
     const BaseDelivery sameName = rebuildBusiness(current, [&other]() { return std::move(other); });
-    checkRejected(sameName, BaseDiagnostics::identifier(QStringLiteral("BusinessImplementationMismatch")));
+    checkRejected(sameName, BaseDiagnostics::businessImplementationMismatch());
     CHECK(!other && otherLife.count() == 1 && OutlineStyle::constructionCount() == created);
     CHECK(current && current->objectName() == QStringLiteral("Modern") && menuSize(*current) == QSize(96, 24));
     appearance.verify("same-name");
-    const auto createStandard = []() { return std::make_unique<MenuBase>(MenuBase::Density::Standard); };
+
+    QPointer<MenuBase> base;
+    std::optional<Lifetime> baseLife;
+    const auto createStandard = [&base, &baseLife]()
+    {
+        CHECK(!baseLife);
+        std::unique_ptr<MenuBase> instance = std::make_unique<MenuBase>(MenuBase::Density::Standard);
+        base = instance.get();
+        baseLife.emplace(*instance);
+        return instance;
+    };
     BaseDelivery delivery = rebuildBusiness(current, createStandard);
     checkDelivered(delivery);
-    const QPointer<MenuBase> base = dynamic_cast<MenuBase *>(delivery.m_candidate->baseStyle());
-    CHECK(base && base != current);
-    Lifetime baseLife(*base);
+    CHECK(base && base != current && delivery.m_candidate->baseStyle() == base);
+    CHECK(baseLife && baseLife->count() == 0 && OutlineStyle::constructionCount() == created + 1);
     Lifetime proxyLife(*delivery.m_candidate);
+    const quint64 calls = base->lastMenuCall().m_count;
     CHECK(menuSize(*delivery.m_candidate) == QSize(96, 32));
-    CHECK(base->lastMenuCall().m_output == QSize(96, 32));
+    CHECK(base->lastMenuCall().m_count == calls + 1 && base->lastMenuCall().m_output == QSize(96, 32));
     CHECK(menuSize(*current) == QSize(96, 24));
     appearance.verify("same-implementation");
     delivery.m_candidate.reset();
-    CHECK(proxyLife.count() == 1 && baseLife.count() == 1);
+    CHECK(!base && proxyLife.count() == 1 && baseLife->count() == 1);
     appearance.verify("rebuilt-released");
 }
 
