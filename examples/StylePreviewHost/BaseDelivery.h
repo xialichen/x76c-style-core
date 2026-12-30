@@ -1,0 +1,97 @@
+#ifndef X76C_STYLE_EXAMPLES_BASEDELIVERY_H
+#define X76C_STYLE_EXAMPLES_BASEDELIVERY_H
+
+#include "OutlineStyle.h"
+
+#include <QString>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <x76c/style/Diagnostic.h>
+
+namespace x76c::style::examples
+{
+/** @brief 一次交接结束时的事实。独立于候选的当前寿命、安装权限和首绘条件。 */
+class DeliveryReport final
+{
+public:
+    enum class Stage
+    {
+        Rejected, ///< 未取得合格实例；原有实例不改变归属。
+        Delivered ///< 已取得合格实例，代理已接管，调用者已取得候选。
+    };
+
+    explicit DeliveryReport(Stage stage, std::optional<Diagnostic> diagnostic = {})
+        : m_stage(stage), m_diagnostic(std::move(diagnostic))
+    {
+    }
+
+    [[nodiscard]] bool qualified() const noexcept
+    {
+        return m_stage != Stage::Rejected;
+    }
+
+    [[nodiscard]] bool accepted() const noexcept
+    {
+        return m_stage == Stage::Delivered;
+    }
+
+    [[nodiscard]] bool delivered() const noexcept
+    {
+        return m_stage == Stage::Delivered;
+    }
+
+    [[nodiscard]] std::optional<Diagnostic> diagnostic() const
+    {
+        return m_diagnostic;
+    }
+
+private:
+    Stage m_stage;
+    std::optional<Diagnostic> m_diagnostic;
+};
+
+/** @brief 只有候选是独占资源。可以复制报告，在候选移动或销毁后核对交接事实。 */
+struct BaseDelivery final
+{
+    DeliveryReport m_report;
+    std::unique_ptr<OutlineStyle> m_candidate;
+};
+
+namespace BaseDiagnostics
+{
+inline DiagnosticId missingBase()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("MissingBase")).value();
+}
+
+inline DiagnosticId transferRejected()
+{
+    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("TransferRejected")).value();
+}
+} // namespace BaseDiagnostics
+
+inline BaseDelivery rejectBase(const DiagnosticId &id, const QString &message)
+{
+    return {DeliveryReport(DeliveryReport::Stage::Rejected,
+                           Diagnostic::create(id, DiagnosticSeverity::Error, message).value()),
+            {}};
+}
+
+/** @brief GUI 线程中由有权转交者显式移交。拒绝时不消耗传入句柄，接管后不自动返还。 */
+template <typename Base> [[nodiscard]] BaseDelivery deliverBase(std::unique_ptr<Base> &&base)
+{
+    if (!base)
+    {
+        return rejectBase(BaseDiagnostics::missingBase(), QStringLiteral("An explicit base style is required."));
+    }
+    std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::move(base));
+    if (!candidate)
+    {
+        return rejectBase(BaseDiagnostics::transferRejected(),
+                          QStringLiteral("Cannot take ownership of the base style."));
+    }
+    return {DeliveryReport(DeliveryReport::Stage::Delivered), std::move(candidate)};
+}
+} // namespace x76c::style::examples
+#endif // X76C_STYLE_EXAMPLES_BASEDELIVERY_H

@@ -1,5 +1,6 @@
 #include "AcrylicMaterial.h"
 #include "Adoption.h"
+#include "BaseDeliveryTest.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "ButtonTokens.h"
@@ -1337,6 +1338,7 @@ int main(int argc, char **argv)
         PreviewAppearance probe;
         probe.establish();
         probe.exerciseControls();
+        x76c::style::examples::testBaseDelivery(probe);
         sharedPreview(probe);
         probe.verify("dispose");
         independentExits();
