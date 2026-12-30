@@ -82,6 +82,16 @@ inline DiagnosticId ownershipConflict()
     return identifier(QStringLiteral("OwnershipConflict"));
 }
 
+inline DiagnosticId missingTransferAuthority()
+{
+    return identifier(QStringLiteral("MissingTransferAuthority"));
+}
+
+inline DiagnosticId borrowOnly()
+{
+    return identifier(QStringLiteral("BorrowOnly"));
+}
+
 } // namespace BaseDiagnostics
 
 inline BaseDelivery rejectBase(const DiagnosticId &id,
@@ -108,9 +118,12 @@ template <typename Base> [[nodiscard]] BaseDelivery deliverBase(std::unique_ptr<
     }
     return {DeliveryReport(DeliveryReport::Stage::Delivered), std::move(candidate)};
 }
+
+/** @brief 来源告知的访问约定，不替代真实的独占转交。 */
 enum class TransferClaim
 {
     Unspecified,
+    BorrowOnly,
     Transferable
 };
 
@@ -136,7 +149,11 @@ enum class TransferClaim
         case OutlineStyle::Owner::Unconfirmed:
             if (retained != &instance)
             {
-                return rejectBase(BaseDiagnostics::transferRejected(),
+                if (claim == TransferClaim::BorrowOnly)
+                {
+                    return rejectBase(BaseDiagnostics::borrowOnly(), QStringLiteral("The style may only be borrowed."));
+                }
+                return rejectBase(BaseDiagnostics::missingTransferAuthority(),
                                   QStringLiteral("A reference cannot transfer ownership."));
             }
             owner = QStringLiteral("resource");
