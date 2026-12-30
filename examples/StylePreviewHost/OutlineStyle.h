@@ -129,6 +129,28 @@ public:
         return m_state;
     }
 
+    /** @brief 原输入能否通过局部检查、这次任务能否写回当前实例是两个独立结论。 */
+    struct Completion final
+    {
+        bool m_compatible;
+        bool m_current;
+    };
+
+    /** @brief 在 GUI 线程把下一次交付的采用分成两步。示例一次仅保留一个未完成任务。 */
+    void deferNextAdoption() noexcept
+    {
+        m_deferNext = bound() && !m_pending;
+    }
+
+    /** @brief 已经检查 Token，尚未完成本次实例限制检查。与未启动的订阅回调不同。 */
+    [[nodiscard]] bool hasPendingAdoption() const noexcept
+    {
+        return m_pending.has_value();
+    }
+
+    /** @brief 在 GUI 线程完成已经开始的检查。没有待完成任务时返回空，过期任务不能写回。 */
+    [[nodiscard]] std::optional<Completion> finishPendingAdoption();
+
     /** @brief 设置当前目标和许可。无明确授权、缺少提供方或必要输入时按无阴影绘制。 */
     void setShadowTarget(const ShadowTarget &target)
     {
@@ -159,6 +181,15 @@ private:
     explicit OutlineStyle(std::unique_ptr<QStyle> base);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
+    struct Preparation final
+    {
+        ThemeState m_state;
+        Adoption m_report;
+        std::optional<Dimension> m_minimum;
+        bool m_current = true;
+    };
+
+    Completion complete(Preparation work);
     void refresh(const ThemeState &state, const Adoption &report);
 
     std::optional<ButtonShadow::Inputs> shadowInputs() const;
@@ -171,6 +202,9 @@ private:
     std::optional<Dimension> m_minimumWidth;
     int m_width = 0;
     bool m_highlight = false;
+    Adoption m_deliveryLog;
+    bool m_deferNext = false;
+    std::optional<Preparation> m_pending;
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_lastDelivery;
     std::optional<ThemeState> m_state;

@@ -919,6 +919,169 @@ void shadowColorAndSize()
     CHECK(!style.acceptShadow(*red) && style.cachedShadow().isNull());
     preview.checkRevision(1);
 }
+
+void lateStateAfterSwitch()
+{
+    OutlineAtEight sample;
+    OutlineStyle &style = *sample.m_style;
+    const Result<Dimension> minimum = Dimension::fromPixels(2);
+    style.setMinimumWidth(minimum.value());
+    style.deferNextAdoption();
+    CHECK(sample.m_context.submit(previewTheme(QStringLiteral("#00ff00"), 3)).confirmedRevision() == 9);
+    CHECK(style.subscriptionCallbackCount() == 2 && style.hasPendingAdoption());
+    CHECK(style.lastDelivery() &&
+          ThemeChangeSet::compare(sample.m_context.state().snapshot(), style.lastDelivery()->snapshot()).isEmpty());
+    checkBlue(style, sample.m_source, 8);
+
+    ThemeContext b(purpleB(4));
+    const QUuid idB = QUuid::createUuid();
+    style.bind(b, idB);
+    checkPurple(style, idB, 0);
+    const std::optional<OutlineStyle::Completion> ended = style.finishPendingAdoption();
+    CHECK(ended && ended->m_compatible && !ended->m_current);
+    CHECK(!style.hasPendingAdoption() && !style.finishPendingAdoption());
+    CHECK(style.receivingSource() == idB && style.subscriptionCallbackCount() == 3);
+    CHECK(sample.m_context.submit(blueA()).confirmedRevision() == 10);
+    CHECK(style.receivingSource() == idB && style.subscriptionCallbackCount() == 3);
+    CHECK(style.adoption() && style.adoption()->m_attempt.m_source == idB &&
+          style.adoption()->m_attempt.m_revision == 0);
+    checkPurple(style, idB, 0);
+}
+enum class SourceChange
+{
+    Switch,
+    Renew
+};
+
+void independentResult(SourceChange change, bool regenerate)
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::optional<ButtonShadow> task = style.startShadow();
+    CHECK(task);
+    const ThemeState white = shadowTheme(4, QStringLiteral("#ffffff"));
+    ThemeContext b(white);
+    const QUuid idB = QUuid::createUuid();
+    const bool cross = change == SourceChange::Switch;
+    const QUuid current = cross ? idB : preview.m_source;
+    const quint64 revision = cross ? 0 : 1;
+    if (cross)
+    {
+        preview.m_target.m_allowOtherSources = true;
+        style.setShadowTarget(preview.m_target);
+        style.bind(b, idB);
+    }
+    else
+    {
+        style.deferNextAdoption();
+        CHECK(preview.m_context.submit(white).confirmedRevision() == 1 && style.hasPendingAdoption());
+        style.unbind();
+        style.bind(preview.m_context, preview.m_source);
+        const std::optional<OutlineStyle::Completion> ended = style.finishPendingAdoption();
+        CHECK(ended && ended->m_compatible && !ended->m_current);
+    }
+    const quint64 callbacks = style.subscriptionCallbackCount();
+    CHECK(callbacks == (cross ? 2 : 3));
+    task->finish();
+    if (regenerate)
+    {
+        task.reset();
+        task = style.startShadow();
+        CHECK(task);
+        task->finish();
+    }
+    CHECK(style.acceptShadow(*task));
+    CHECK(shadowSample(shadowPixels(style, preview.m_target), 3).red() < 100);
+    CHECK(style.receivingSource() == current && style.subscriptionCallbackCount() == callbacks);
+    const std::optional<Adoption> report = style.adoption();
+    CHECK(report && report->m_active && report->m_active->m_source == current &&
+          report->m_active->m_revision == revision);
+    CHECK(style.state() && ThemeChangeSet::compare(white.snapshot(), style.state()->snapshot()).isEmpty());
+    ButtonPreview button(style);
+    checkOutline(button, Qt::blue, 2, Qt::white);
+    if (cross)
+    {
+        CHECK(preview.m_context.submit(shadowTheme(16)).confirmedRevision() == 1);
+        CHECK(style.subscriptionCallbackCount() == callbacks && style.receivingSource() == idB);
+    }
+    ThemeContext &active = cross ? b : preview.m_context;
+    CHECK(active.submit(shadowTheme(4)).confirmedRevision() == revision + 1);
+    CHECK(style.subscriptionCallbackCount() == callbacks + 1);
+}
+
+void oldWorkAcrossBindings()
+{
+    for (const SourceChange change : {SourceChange::Renew, SourceChange::Switch})
+    {
+        independentResult(change, false);
+        independentResult(change, true);
+    }
+}
+enum class InvalidInput
+{
+    UnknownScale,
+    DifferentSourceDenied,
+    Withdrawn,
+    ProviderGone
+};
+
+void refuseIndependentResult(InvalidInput reason)
+{
+    ShadowPreview preview;
+    OutlineStyle &style = *preview.m_style;
+    std::unique_ptr<QObject> provider = std::make_unique<QObject>();
+    ShadowTarget current = preview.m_target;
+    current.m_provider = provider.get();
+    style.setShadowTarget(current);
+    std::optional<ButtonShadow> old = style.startShadow();
+    CHECK(old);
+    const QUuid id = QUuid::createUuid();
+    ThemeContext b(shadowTheme(4, QStringLiteral("#ffffff")));
+    style.bind(b, id);
+    current.m_allowOtherSources = true;
+    switch (reason)
+    {
+        case InvalidInput::UnknownScale:
+            current.m_devicePixelRatio = 0;
+            break;
+        case InvalidInput::DifferentSourceDenied:
+            current.m_allowOtherSources = false;
+            break;
+        case InvalidInput::Withdrawn:
+            current.m_authorized = false;
+            break;
+        case InvalidInput::ProviderGone:
+            provider.reset();
+            CHECK(!current.m_provider);
+            break;
+    }
+    style.setShadowTarget(current);
+    old->finish();
+    CHECK(!style.acceptShadow(*old));
+    CHECK(style.cachedShadow().isNull());
+    CHECK(shadowSample(shadowPixels(style, preview.m_target), 3) == QColor(128, 128, 128));
+    CHECK(style.receivingSource() == id && style.subscriptionCallbackCount() == 2);
+}
+
+void unusableResults()
+{
+    refuseIndependentResult(InvalidInput::UnknownScale);
+    refuseIndependentResult(InvalidInput::DifferentSourceDenied);
+    refuseIndependentResult(InvalidInput::Withdrawn);
+    refuseIndependentResult(InvalidInput::ProviderGone);
+}
+
+void finishCurrentAdoption()
+{
+    OutlineAtEight sample;
+    OutlineStyle &style = *sample.m_style;
+    style.deferNextAdoption();
+    CHECK(sample.m_context.submit(purpleB(4)).confirmedRevision() == 9);
+    checkBlue(style, sample.m_source, 8);
+    const std::optional<OutlineStyle::Completion> ended = style.finishPendingAdoption();
+    CHECK(ended && ended->m_compatible && ended->m_current);
+    checkPurple(style, sample.m_source, 9);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -945,5 +1108,9 @@ int main(int argc, char **argv)
     reuseAfterTextChange();
     deviceChangeWithoutSubmission();
     shadowColorAndSize();
+    lateStateAfterSwitch();
+    oldWorkAcrossBindings();
+    unusableResults();
+    finishCurrentAdoption();
     return 0;
 }
