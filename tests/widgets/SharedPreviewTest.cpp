@@ -1344,6 +1344,11 @@ int main(int argc, char **argv)
         independentExits();
         probe.verify("independent-exits");
     }
+    {
+        PreviewAppearance control;
+        control.establish();
+        control.exerciseStyleControl();
+    }
     highlightOnly();
     textOnly();
     lowerWidthRemains();

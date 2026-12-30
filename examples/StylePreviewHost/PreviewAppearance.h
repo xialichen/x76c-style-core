@@ -32,6 +32,9 @@ public:
     /** @brief 只在隔离专项中校验观察能力，不穿插进正常预览。 */
     void exerciseControls();
 
+    /** @brief 独立宿主反例：换回同名新样式不能恢复原实例。执行后原基线失效。 */
+    void exerciseStyleControl();
+
     void verify(const char *stage) const
     {
         flushChanges();

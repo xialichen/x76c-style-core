@@ -118,6 +118,12 @@ public:
     /** @brief 本实例累计启动的订阅回调数。进入回调即计数，不等待排队交付或采用。 */
     [[nodiscard]] quint64 subscriptionCallbackCount() const noexcept
     {
+        return *m_subscriptionCallbackCount;
+    }
+
+    /** @brief GUI 线程只读观察累计回调次数。计数可独立保留，不延长实例和订阅的寿命。 */
+    [[nodiscard]] std::shared_ptr<const quint64> observeCallbacks() const noexcept
+    {
         return m_subscriptionCallbackCount;
     }
 
@@ -210,7 +216,7 @@ private:
     std::optional<ButtonShadow> m_shadow;
     Recovery m_recovery = Recovery::Refresh;
     std::optional<ThemeStateReconciliation::Difference> m_recoveryDifference;
-    quint64 m_subscriptionCallbackCount = 0;
+    const std::shared_ptr<quint64> m_subscriptionCallbackCount = std::make_shared<quint64>(0);
     std::optional<Dimension> m_minimumWidth;
     int m_width = 0;
     bool m_highlight = false;
