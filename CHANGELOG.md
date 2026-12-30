@@ -17,7 +17,7 @@
 
 ### 许可
 
-- 项目采用 [MIT 许可证](LICENSE)。Qt 调试可视化文件的原始署名和许可见[第三方声明](THIRD_PARTY_NOTICES.md)。
+- 项目采用 [MIT 许可证](LICENSE)。仅核心及完整安装默认随附 `share/licenses/X76CStyleCore/LICENSE`。Qt 调试可视化文件的原始署名和许可见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ### 兼容性与限制
 

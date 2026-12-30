@@ -196,6 +196,16 @@ Windows 运行动态宿主时将安装前缀的 `bin` 和所用 Qt 的 `bin` 加
 -   同样四组套件用 CMake 3.16.8 的 Release 单配置构建和消费动态、静态包。Windows 用 NMake Makefiles，Linux 用 Unix Makefiles，均通过，未用预设、Ninja 或 vcpkg 工具链文件。Linux Qt 5 的独立目录取自已有 vcpkg SDK；本次结论仅适用于所列工具链和套件，不代表所有 Qt 版本均支持该 CMake 版本。
 -   审查后另在 Linux 将 6.5.3 放在候选搜索前缀，显式指定 `Qt6_DIR` 为 6.4.2。两个入口均拒绝，而非改用 6.5.3。Qt 5 安装包遇到显式 Qt 6 目录、宿主已有 Qt 6 目标却指定 Qt 5 时也在配置阶段拒绝。
 
+### 安装许可
+
+仅核心和完整安装均在 `CMAKE_INSTALL_DATADIR` 下的 `licenses/X76CStyleCore/LICENSE` 提供项目 MIT 许可。默认相对目录为 `share`。在迁移后分别运行：
+
+```sh
+cmake -DINSTALLED_LICENSE="$STYLE_PREFIX/share/licenses/X76CStyleCore/LICENSE" -P tests/integration/CheckLicenses.cmake
+```
+
+同时复核[第三方署名和条款](../../THIRD_PARTY_NOTICES.md)与源码中的两份调试文件，安装目录不应为此引入调试文件、Qt 或工具。嵌入宿主时另查前缀下已有同名许可是否完好。此检查不能代替公开前的权属审查。
+
 ### 预览兼容系列选包回归
 
 从仓库根目录记录 `CHECK="$PWD/tests/integration/PackageSelection/Check.cmake"`，在临时工作目录执行以下命令。`PACKAGE_DIR` 指向迁移后的 `X76CStyleCoreConfig.cmake` **所在目录**，`QT_PREFIX` 提供相匹配的 Qt。检查使用本次 CMake 的默认生成器，在工作目录保留相互独立的配置记录。
