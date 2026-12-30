@@ -13,6 +13,7 @@
 #include <QImage>
 #include <QPalette>
 #include <QPointer>
+#include <QStyle>
 #include <QWidget>
 #include <QtGlobal>
 
@@ -73,7 +74,16 @@ public:
         checkControls();
         m_styleChanges = m_fontChanges = m_paletteChanges = 0;
         m_style->m_paletteCalls = 0;
+        m_refreshes = 0;
         verify("baseline");
+        for (QEvent::Type type : {QEvent::StyleChange, QEvent::ApplicationFontChange, QEvent::ApplicationPaletteChange})
+        {
+            QEvent refresh(type);
+            QCoreApplication::sendEvent(this, &refresh);
+        }
+        verify("refresh-only");
+        CHECK(m_refreshes >= 3);
+        m_refreshes = 0;
     }
 
     void verify(const char *stage) const
@@ -81,13 +91,14 @@ public:
         flushChanges();
         CHECK(m_style && QApplication::style() == m_style && style() == m_style);
         CHECK(QApplication::font() == m_font && QApplication::palette() == m_palette);
-        qInfo("isolation %s: style=%d font=%d palette=%d polish=%d uninstall=%d",
+        qInfo("isolation %s: style=%d font=%d palette=%d polish=%d uninstall=%d refresh=%d",
               stage,
               m_styleChanges,
               m_fontChanges,
               m_paletteChanges,
               m_style->m_paletteCalls,
-              m_style->m_removals);
+              m_style->m_removals,
+              m_refreshes);
         CHECK(m_styleChanges == 0 && m_fontChanges == 0 && m_paletteChanges == 0);
         CHECK(m_style->m_paletteCalls == 0 && m_style->m_removals == 0);
     }
@@ -97,20 +108,32 @@ protected:
     {
         if (event->type() == QEvent::StyleChange)
         {
-            ++m_styleChanges;
+            observe(QPointer<QStyle>(QApplication::style()), m_lastStyle, m_styleChanges);
         }
         else if (event->type() == QEvent::ApplicationFontChange)
         {
-            ++m_fontChanges;
+            observe(QApplication::font(), m_lastFont, m_fontChanges);
         }
         else if (event->type() == QEvent::ApplicationPaletteChange)
         {
-            ++m_paletteChanges;
+            observe(QApplication::palette(), m_lastPalette, m_paletteChanges);
         }
         return QWidget::event(event);
     }
 
 private:
+    // 通知只触发采样；与前一次观察到的实际值比较，既识别中途改写也保留无变化刷新。
+    template <typename T> void observe(const T &current, T &previous, int &transitions)
+    {
+        if (current == previous)
+        {
+            ++m_refreshes;
+            return;
+        }
+        previous = current;
+        ++transitions;
+    }
+
     static void flushChanges()
     {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::StyleChange);
@@ -144,6 +167,10 @@ private:
     QPointer<PreviewBusinessStyle> m_style;
     QFont m_font;
     QPalette m_palette;
+    QPointer<QStyle> m_lastStyle;
+    QFont m_lastFont;
+    QPalette m_lastPalette;
+    int m_refreshes = 0;
     int m_styleChanges = 0;
     int m_fontChanges = 0;
     int m_paletteChanges = 0;
