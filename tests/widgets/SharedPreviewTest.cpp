@@ -23,7 +23,10 @@
 #include <QApplication>
 #include <QColor>
 #include <QCommonStyle>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QPalette>
+#include <QPointer>
 #include <QString>
 #include <QStyle>
 #include <QUuid>
@@ -314,6 +317,99 @@ void oneAccentContract()
     const std::optional<DesignValue> value = accentOnly->designValue(accent);
     CHECK(value && value->asColor() == blue.value());
 }
+
+std::unique_ptr<OutlineStyle> joinAtMissingWidth(GreenPair &pair)
+{
+    const ThemeState purple = previewTheme(QStringLiteral("#800080"), std::nullopt);
+    CHECK(pair.m_context.submit(purple).confirmedRevision() == 2);
+    std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(candidate);
+    candidate->bind(pair.m_context, pair.m_source);
+    CHECK(candidate->bound() && candidate->adoption() && !candidate->state() && !candidate->ready());
+    const Adoption fresh = candidate->adoption().value();
+    CHECK(fresh.m_status == Adoption::Status::Unavailable && !fresh.m_active);
+    CHECK(fresh.m_initialCount == 1 && !fresh.m_previousRevision && fresh.m_changeCount == 0);
+    CHECK(fresh.m_attempt.m_source == pair.m_source && fresh.m_attempt.m_revision == 2);
+    CHECK(pair.m_outline->adoption() && pair.m_outline->ready());
+    const Adoption retained = pair.m_outline->adoption().value();
+    CHECK(retained.m_instance != fresh.m_instance && retained.m_status == Adoption::Status::Retained);
+    CHECK(retained.m_attempt.m_source == pair.m_source && retained.m_attempt.m_revision == 2);
+    CHECK(retained.m_active && retained.m_active->m_revision == 1 && retained.m_active->m_source == pair.m_source);
+    CHECK(retained.m_initialCount == 1 && retained.m_changeCount == 2);
+    CHECK(candidate->lastDelivery() && pair.m_outline->lastDelivery());
+    CHECK(ThemeChangeSet::compare(candidate->lastDelivery()->snapshot(), pair.m_outline->lastDelivery()->snapshot())
+              .isEmpty());
+    CHECK(pair.m_context.revision() == 2);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 2, 2);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkFill(filled, PURPLE, Qt::white);
+    checkOutline(outlined, Qt::green, 2, Qt::white);
+    CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
+    return candidate;
+}
+
+void abandonCandidate()
+{
+    GreenPair pair;
+    std::unique_ptr<OutlineStyle> candidate = joinAtMissingWidth(pair);
+    QPointer<QStyle> base = candidate->baseStyle();
+    // 先放弃候选，暂时保留对象，区分主动取消与接收者销毁。
+    candidate->unbind();
+    CHECK(!candidate->bound() && base);
+    CHECK(pair.m_context.submit(previewTheme(QStringLiteral("#800080"), 4)).confirmedRevision() == 3);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    CHECK(candidate->adoption() && !candidate->ready() && !candidate->state());
+    const Adoption abandoned = candidate->adoption().value();
+    CHECK(abandoned.m_initialCount == 1 && abandoned.m_changeCount == 0 && !abandoned.m_active);
+    CHECK(abandoned.m_attempt.m_revision == 2 && abandoned.m_status == Adoption::Status::Unavailable);
+    candidate.reset();
+    CHECK(!base);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 3, 3);
+    CHECK(pair.m_outline->adoption());
+    checkAdopted(pair.m_outline->adoption().value(), pair.m_source, 3, 3);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkFill(filled, PURPLE, Qt::white);
+    checkOutline(outlined, PURPLE, 4, Qt::white);
+    CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 10);
+}
+
+void retainCandidateAfterHostChoice()
+{
+    GreenPair pair;
+    std::unique_ptr<OutlineStyle> candidate = joinAtMissingWidth(pair);
+    CHECK(candidate->adoption());
+    const QUuid instance = candidate->adoption()->m_instance;
+    QPointer<QStyle> selected = new QCommonStyle;
+    QApplication::setStyle(selected);
+    CHECK(selected && QApplication::style() == selected);
+    ThemeStateChangePtr notification;
+    QObject observer;
+    QObject::connect(&pair.m_context,
+                     &ThemeContext::sig_stateChanged,
+                     &observer,
+                     [&notification](ThemeStateChangePtr change) { notification = change; });
+    const ThemeState complete = previewTheme(QStringLiteral("#800080"), 4);
+    CHECK(pair.m_context.submit(complete).confirmedRevision() == 3);
+    CHECK(notification && notification->previousRevision() == 2 && notification->currentRevision() == 3);
+    CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
+    CHECK(notification->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
+    CHECK(candidate->bound() && candidate->ready() && candidate->adoption());
+    const Adoption first = candidate->adoption().value();
+    checkAdopted(first, pair.m_source, 3, 1);
+    CHECK(first.m_instance == instance && first.m_previousRevision == 2 && first.m_diagnostics.isEmpty());
+    CHECK(candidate->state() && candidate->state()->appearance() == EffectiveAppearance::Light);
+    CHECK(ThemeChangeSet::compare(complete.snapshot(), candidate->state()->snapshot()).isEmpty());
+    CHECK(selected && selected == QApplication::style());
+    ButtonPreview preview(*candidate);
+    checkOutline(preview, PURPLE, 4, Qt::white);
+    CHECK(preview.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &preview) == 10);
+    CHECK(pair.m_context.revision() == 3 && selected && selected == QApplication::style());
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 3, 3);
+    CHECK(pair.m_outline->adoption());
+    checkAdopted(*pair.m_outline->adoption(), pair.m_source, 3, 3);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -326,5 +422,7 @@ int main(int argc, char **argv)
     lowerWidthRemains();
     preparationStopsBeforeSubmission();
     oneAccentContract();
+    abandonCandidate();
+    retainCandidateAfterHostChoice();
     return 0;
 }
