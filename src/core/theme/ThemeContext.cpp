@@ -17,7 +17,8 @@ struct ThemeSubscription::Delivery final
     static void initConnections(ThemeContext &context,
                                 QObject &receiver,
                                 const std::shared_ptr<Delivery> &delivery,
-                                std::function<void(ThemeStateChangePtr)> changed)
+                                std::function<void(ThemeStateChangePtr)> changed,
+                                Qt::ConnectionType connection)
     {
         // 建立时已生效的版本只属于初始同步，即使它的信号尚未发布。
         delivery->m_connection = QObject::connect(
@@ -32,7 +33,8 @@ struct ThemeSubscription::Delivery final
                 {
                     changed(std::move(change));
                 }
-            });
+            },
+            connection);
     }
 
     bool active() const
@@ -76,6 +78,21 @@ ThemeSubscription ThemeContext::subscribe(QObject &receiver,
                                           std::function<void(ThemeState, quint64)> initial,
                                           std::function<void(ThemeStateChangePtr)> changed)
 {
+    return subscribeImpl(receiver, std::move(initial), std::move(changed), Qt::AutoConnection);
+}
+
+ThemeSubscription ThemeContext::subscribeQueued(QObject &receiver,
+                                                std::function<void(ThemeState, quint64)> initial,
+                                                std::function<void(ThemeStateChangePtr)> changed)
+{
+    return subscribeImpl(receiver, std::move(initial), std::move(changed), Qt::QueuedConnection);
+}
+
+ThemeSubscription ThemeContext::subscribeImpl(QObject &receiver,
+                                              std::function<void(ThemeState, quint64)> initial,
+                                              std::function<void(ThemeStateChangePtr)> changed,
+                                              Qt::ConnectionType connection)
+{
     if (!initial || !changed)
     {
         throw std::invalid_argument("Theme subscription requires both callbacks");
@@ -85,7 +102,7 @@ ThemeSubscription ThemeContext::subscribe(QObject &receiver,
     delivery->m_lifetime = m_lifetime;
     ThemeSubscription subscription(delivery);
     // 同线程初始回调可重入提交，因此先接好后续变化；异线程两者进入同一个接收队列。
-    ThemeSubscription::Delivery::initConnections(*this, receiver, delivery, std::move(changed));
+    ThemeSubscription::Delivery::initConnections(*this, receiver, delivery, std::move(changed), connection);
     QMetaObject::invokeMethod(
         &receiver,
         [delivery, initial = std::move(initial), state = m_state, revision = m_revision]()
@@ -95,7 +112,7 @@ ThemeSubscription ThemeContext::subscribe(QObject &receiver,
                 initial(state, revision);
             }
         },
-        Qt::AutoConnection);
+        connection);
     return subscription;
 }
 

@@ -256,6 +256,36 @@ void rejectsMissingCallbackBeforeDelivery()
     deliverQueuedCalls();
     CHECK(!called);
 }
+
+void explicitQueueKeepsOrder()
+{
+    Preview preview;
+    QObject receiver;
+    std::vector<quint64> revisions;
+    ThemeSubscription subscription = preview.m_context.subscribeQueued(
+        receiver,
+        [&revisions, &preview](ThemeState initial, quint64 revision)
+        {
+            CHECK(revisions.empty() && revision == 10);
+            checkState(initial, preview.m_blue);
+            revisions.push_back(revision);
+        },
+        [&revisions](ThemeStateChangePtr change)
+        {
+            CHECK(change && !revisions.empty() && change->previousRevision() == revisions.back());
+            revisions.push_back(change->currentRevision());
+        });
+    preview.submit(preview.m_green, 11);
+    preview.submit(preview.m_dark, 12);
+    CHECK(revisions.empty());
+    deliverQueuedCalls();
+    const std::vector<quint64> expected{10, 11, 12};
+    CHECK(revisions == expected);
+    preview.submit(preview.m_blue, 13);
+    subscription.cancel();
+    deliverQueuedCalls();
+    CHECK(revisions == expected);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -271,5 +301,6 @@ int main(int argc, char **argv)
     directConnectionOnlyReceivesRealChanges();
     idleContextDestructionPublishesNothing();
     rejectsMissingCallbackBeforeDelivery();
+    explicitQueueKeepsOrder();
     return 0;
 }
