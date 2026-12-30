@@ -21,7 +21,7 @@
 
 ### 兼容性与限制
 
-- [源码和安装包接入](README.md#创建第一个-token-标识)使用同一套公开目标。最低语言标准为 C++17；Qt 5.15 和 Qt 6.5 起的 Qt 6 分别构建，不混用二进制。
+- [源码和安装包接入](docs/engineering/source-quickstart.md)使用同一套公开目标。最低语言标准为 C++17；Qt 5.15 和 Qt 6.5 起的 Qt 6 分别构建，不混用二进制。
 - [平台政策](docs/engineering/platform-support.md)覆盖仍在常规支持期的 Windows 11 x64 与 Linux x86_64 glibc 源码接入，支持动态 Qt 搭配动态或静态 StyleCore。Windows 10 x64 尽力兼容。首发候选仍须完成四组基线复验及现行环境补验。
 - [同系列向后兼容](docs/engineering/preview-compatibility.md)以重新构建为前提。头文件、核心与所需的 Widgets 后端须配套；升级时重建受影响的应用、样式库和插件，不承诺只替换动态库即可运行。
 - [首期联合验收](docs/validation/first-milestone.md)记录了三条独立路径和组合回归的工程证据，不代替发行候选复验。完整主题管理器、主题文件仓库、持续外观管理和插件发现不在首期交付范围内。
