@@ -14,9 +14,11 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QIcon>
+#include <QIconEngine>
 #include <QImage>
 #include <QPainter>
 #include <QPixmap>
+#include <QRect>
 #include <QStyleFactory>
 #include <QUuid>
 #include <QVariant>
@@ -508,6 +510,23 @@ void recommendedFusion(PreviewAppearance &appearance)
     appearance.verify("released-business");
 }
 
+// Qt 图标可以有引擎，但无法为菜单生成像素。
+class UnreadableIcon final : public QIconEngine
+{
+public:
+    QIconEngine *clone() const override
+    {
+        return new UnreadableIcon;
+    }
+
+    void paint(QPainter *, const QRect &, QIcon::Mode, QIcon::State) override {}
+
+    QPixmap pixmap(const QSize &, QIcon::Mode, QIcon::State) override
+    {
+        return {};
+    }
+};
+
 void requireMenuIcons(PreviewAppearance &appearance)
 {
     const quint64 created = OutlineStyle::constructionCount();
@@ -529,6 +548,19 @@ void requireMenuIcons(PreviewAppearance &appearance)
     checkArgument(unavailable, QStringLiteral("attempted"), true);
     CHECK(creator.attempts() == 1 && reads == 1 && OutlineStyle::constructionCount() == created);
     appearance.verify("icon-unavailable");
+    const QIcon unreadable(new UnreadableIcon);
+    CHECK(!unreadable.isNull() && unreadable.pixmap(16, 16).isNull());
+    const BaseDelivery unusable = creator.supply(
+        [&reads, &unreadable]()
+        {
+            ++reads;
+            return unreadable;
+        });
+    checkRejected(unusable, BaseDiagnostics::menuIconUnavailable());
+    checkArgument(unusable, QStringLiteral("resource"), QStringLiteral("openIcon"));
+    checkArgument(unusable, QStringLiteral("attempted"), true);
+    CHECK(creator.attempts() == 2 && reads == 2 && OutlineStyle::constructionCount() == created);
+    appearance.verify("icon-unreadable");
 }
 
 void optionalMenuAnimation(PreviewAppearance &appearance)

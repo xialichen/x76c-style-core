@@ -4,6 +4,7 @@
 #include "BaseDelivery.h"
 #include "MenuBase.h"
 #include <QIcon>
+#include <QPixmap>
 #include <optional>
 #include <x76c/style/DiagnosticArguments.h>
 
@@ -223,7 +224,8 @@ private:
     {
         ++m_attempts;
         const QIcon openIcon = icons();
-        if (openIcon.isNull())
+        // 延迟解码的图标即使非空，也未必能提供业务菜单所需的像素。
+        if (openIcon.pixmap(16, 16).isNull())
         {
             const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
                 {{QStringLiteral("resource"), QStringLiteral("openIcon")}, {QStringLiteral("attempted"), true}});
