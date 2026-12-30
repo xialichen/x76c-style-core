@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 
 from source import check_tree, manifest, read_sources
+from verify import checksums, render, verify
 
 
 def project_version(files):
@@ -100,13 +101,17 @@ def main():
             stage.mkdir()
             write_archives(stage / "assets", base, files)
             check_archives(stage / "assets", base, files)
+            assets = stage / "assets"
+            (assets / "SHA256SUMS").write_bytes(render(checksums(assets, version)))
+            metadata["attachments"] = verify(assets, version)
             record = json.dumps(metadata, ensure_ascii=False, indent=2)
             (stage / "manifest.json").write_text(record + "\n", encoding="utf-8")
             stage.rename(output)
     else:
+        check_archives(output / "assets", base, files)
+        metadata["attachments"] = verify(output / "assets", version)
         if json.loads((output / "manifest.json").read_bytes()) != metadata:
             raise ValueError("Manifest does not match the selected commit and version")
-        check_archives(output / "assets", base, files)
     print(f"Verified {args.commit} {base}: {len(files)} files per archive")
 
 
