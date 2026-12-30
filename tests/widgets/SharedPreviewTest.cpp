@@ -927,17 +927,19 @@ void radiusOnly()
 
 const TokenId PREVIEW_ACCENT = X76C_TOKEN_ID("color.accent");
 
-void checkRejectedStep(PreviewConsumers &pair, quint64 revision, const QColor &accent)
+void checkRejectedStep(PreviewConsumers &pair, quint64 bindingRevision, quint64 revision, const QColor &accent)
 {
     CHECK(pair.m_change && pair.m_change->previousRevision() == revision - 1 &&
           pair.m_change->currentRevision() == revision);
-    checkAdopted(pair.m_fill.adoption(), pair.m_source, revision, revision - 7);
+    const quint64 changes = revision - bindingRevision;
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, revision, changes);
     checkDuration(pair.m_fill.state(), 180);
     CHECK(pair.m_outline->adoption() && pair.m_outline->state());
     const Adoption report = *pair.m_outline->adoption();
     CHECK(report.m_attempt.m_source == pair.m_source && report.m_attempt.m_revision == revision);
-    CHECK(report.m_previousRevision == revision - 1 && report.m_changeCount == revision - 7);
-    CHECK(report.m_status == Adoption::Status::Retained && report.m_active && report.m_active->m_revision == 7);
+    CHECK(report.m_previousRevision == revision - 1 && report.m_changeCount == changes);
+    CHECK(report.m_status == Adoption::Status::Retained && report.m_active &&
+          report.m_active->m_revision == bindingRevision);
     CHECK(report.m_active->m_source == pair.m_source &&
           pair.m_outline->state()->appearance() == EffectiveAppearance::Dark);
     CHECK(report.m_diagnostics.size() == 1);
@@ -961,11 +963,12 @@ void endpointRecovery()
     CHECK(context.submit(six).confirmedRevision() == 6);
     const ThemeState seven(six.snapshot(), EffectiveAppearance::Dark);
     CHECK(context.submit(seven).confirmedRevision() == 7);
+    const quint64 bindingRevision = context.revision();
     PreviewConsumers pair(context);
-    pair.checkActive(7, 0);
+    pair.checkActive(bindingRevision, 0);
     const Adoption start = pair.m_fill.adoption();
     CHECK(context.submit(timedTheme(180, QStringLiteral("#0000ff"), std::nullopt)).confirmedRevision() == 8);
-    checkRejectedStep(pair, 8, Qt::blue);
+    checkRejectedStep(pair, bindingRevision, 8, Qt::blue);
     CHECK(start.m_active && start.m_active->m_source == pair.m_source);
     const AdoptedRevision baseline{Source::Same, start.m_active->m_revision};
     CHECK(assess(*pair.m_change, Delivery::Current, baseline) == Continuity::Continuous);
@@ -974,7 +977,7 @@ void endpointRecovery()
     CHECK(changes.kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified &&
           changes.kind(WIDTH) == ThemeChangeSet::Kind::Removed);
     CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 9);
-    checkRejectedStep(pair, 9, PURPLE);
+    checkRejectedStep(pair, bindingRevision, 9, PURPLE);
     const Adoption retained = *pair.m_outline->adoption();
     CHECK(retained.m_active && retained.m_active->m_source == pair.m_source);
     const AdoptedRevision outlineStart{Source::Same, retained.m_active->m_revision};
@@ -990,7 +993,9 @@ void endpointRecovery()
     CHECK(local->m_changes.kind(WIDTH) == ThemeChangeSet::Kind::Modified);
     CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
     CHECK(notification->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
-    checkDuration(pair.m_outline->state(), 180);
+    const std::optional<ThemeState> recovered = pair.m_outline->state();
+    CHECK(recovered && recovered->appearance() == EffectiveAppearance::Light);
+    checkDuration(recovered, 180);
     ButtonPreview outlined(*pair.m_outline);
     checkOutline(outlined, PURPLE, 4, Qt::black);
     checkHighlight(outlined, QColor(128, 128, 128));
