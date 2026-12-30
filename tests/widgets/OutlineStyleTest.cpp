@@ -18,12 +18,14 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QImage>
+#include <QObject>
 #include <QPainter>
 #include <QPalette>
 #include <QPointer>
 #include <QStringList>
 #include <QStyle>
 #include <QTranslator>
+#include <QVector>
 #include <QtGlobal>
 #include <variant>
 #include <x76c/style/ConsumerCheck.h>
@@ -1082,6 +1084,109 @@ void finishCurrentAdoption()
     CHECK(ended && ended->m_compatible && ended->m_current);
     checkPurple(style, sample.m_source, 9);
 }
+
+// 在来源结束前开始观察，排空旧交付后再让宿主的默认上下文提交。
+void destroySource(std::unique_ptr<ThemeContext> &context, OutlineStyle &style)
+{
+    ThemeContext fallback(blueA());
+    const QPointer<ThemeContext> observed(context.get());
+    const QPointer<QStyle> installed(QApplication::style());
+    const QPointer<QStyle> base(style.baseStyle());
+    const quint64 callbacks = style.subscriptionCallbackCount();
+    int notifications = 0;
+    QObject observer;
+    QObject::connect(context.get(),
+                     &ThemeContext::sig_stateChanged,
+                     &observer,
+                     [&notifications](ThemeStateChangePtr) { ++notifications; });
+    context.reset();
+    CHECK(!observed && !style.bound() && !style.receivingSource());
+    QCoreApplication::sendPostedEvents(&style, QEvent::MetaCall);
+    CHECK(notifications == 0 && style.subscriptionCallbackCount() == callbacks);
+    CHECK(fallback.submit(previewTheme(QStringLiteral("#ff0000"), 6)).confirmedRevision() == 1);
+    QCoreApplication::sendPostedEvents(&style, QEvent::MetaCall);
+    CHECK(!style.bound() && style.ready() && style.subscriptionCallbackCount() == callbacks);
+    CHECK(installed && QApplication::style() == installed && base && style.baseStyle() == base);
+}
+
+void destroyAfterAdoption()
+{
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    std::unique_ptr<ThemeContext> context = std::make_unique<ThemeContext>(purpleB(4));
+    style->bind(*context, source);
+    const std::optional<ThemeState> retained = style->state();
+    CHECK(retained && style->bound() && style->subscriptionCallbackCount() == 1);
+    destroySource(context, *style);
+    CHECK(style->subscriptionCallbackCount() == 1);
+    checkPurple(*style, source, 0);
+    style.reset();
+    CHECK(retained->appearance() == EffectiveAppearance::Dark);
+    CHECK(ThemeChangeSet::compare(retained->snapshot(), purpleB(4).snapshot()).isEmpty());
+}
+enum class LastDelivery
+{
+    Rejected,
+    Queued
+};
+
+void destroyAtSix(LastDelivery last)
+{
+    const ThemeState blue = blueA();
+    const ThemeState green = previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#000000"));
+    std::unique_ptr<ThemeContext> context = std::make_unique<ThemeContext>(blue);
+    for (quint64 revision = 1; revision <= 5; ++revision)
+    {
+        CHECK(context->submit(revision % 2 == 0 ? blue : green).confirmedRevision() == revision);
+    }
+    const QUuid source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    CHECK(style);
+    const bool queued = last == LastDelivery::Queued;
+    style->bind(*context, source, queued ? OutlineStyle::Delivery::Queued : OutlineStyle::Delivery::Immediate);
+    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    CHECK(style->subscriptionCallbackCount() == 1 && style->ready());
+    const ThemeState six = queued ? purpleB(4) : purpleB(std::nullopt);
+    CHECK(context->submit(six).confirmedRevision() == 6);
+    CHECK(style->subscriptionCallbackCount() == (queued ? 1 : 2));
+    const std::optional<ThemeState> state = style->state();
+    const std::optional<Adoption> report = style->adoption();
+    CHECK(state && report && report->m_active);
+    const QVector<Diagnostic> causes = report->m_diagnostics;
+    destroySource(context, *style);
+    checkBoundAppearance(*style, {source, 5}, green, {Qt::green, 2, Qt::black, 8, QColor(128, 128, 128)});
+    CHECK(style->subscriptionCallbackCount() == (queued ? 1 : 2));
+    CHECK(style->adoption() && style->adoption()->m_instance == report->m_instance);
+    CHECK(style->adoption()->m_attempt.m_revision == report->m_attempt.m_revision);
+    style.reset();
+    CHECK(state->appearance() == EffectiveAppearance::Light);
+    CHECK(ThemeChangeSet::compare(state->snapshot(), green.snapshot()).isEmpty());
+    CHECK(!report->m_instance.isNull() && report->m_active->m_source == source && report->m_active->m_revision == 5);
+    CHECK(report->m_attempt.m_source == source && report->m_initialCount == 1);
+    if (queued)
+    {
+        CHECK(report->m_attempt.m_revision == 5 && report->m_changeCount == 0 && causes.isEmpty());
+        CHECK(report->m_status == Adoption::Status::Adopted);
+    }
+    else
+    {
+        CHECK(report->m_attempt.m_revision == 6 && report->m_changeCount == 1 && report->m_previousRevision == 5);
+        CHECK(report->m_status == Adoption::Status::Retained);
+        checkMissingWidth(*report);
+        CHECK(causes.size() == 1);
+        const std::optional<ConsumerDiagnostics::MissingValueDetails> cause =
+            ConsumerDiagnostics::missingValueDetails(causes.front());
+        CHECK(cause && cause->m_token == X76C_TOKEN_ID("border.width") &&
+              cause->m_expected == previewType(QStringLiteral("Dimension")));
+    }
+}
+
+void retainVersionFive()
+{
+    destroyAtSix(LastDelivery::Rejected);
+    destroyAtSix(LastDelivery::Queued);
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -1112,5 +1217,7 @@ int main(int argc, char **argv)
     oldWorkAcrossBindings();
     unusableResults();
     finishCurrentAdoption();
+    destroyAfterAdoption();
+    retainVersionFive();
     return 0;
 }
