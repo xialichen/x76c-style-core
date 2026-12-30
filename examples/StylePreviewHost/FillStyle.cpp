@@ -3,6 +3,7 @@
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeStateChange.h>
 #include <x76c/style/TokenId.h>
@@ -46,12 +47,12 @@ FillStyle::FillStyle(ThemeContext &context, const QUuid &source)
           [this, source](ThemeStateChangePtr change)
           {
               m_adoption.recordDelivery(change->previousRevision());
-              consider(change->state(), source, change->currentRevision());
+              consider(change->state(), source, change->currentRevision(), change.get());
           }))
 {
 }
 
-void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision)
+void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 revision, const ThemeStateChange *change)
 {
     static const DesignType COLOR = colorType();
     const ConsumerCheck check = ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}});
@@ -61,6 +62,21 @@ void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 r
     {
         m_adoption.m_status = m_state ? Adoption::Status::Retained : Adoption::Status::Unavailable;
         return;
+    }
+    // 只有从本实例已采用版本出发的通知，才能用于增量更新。断档后重新读取两项颜色。
+    std::optional<ThemeChangeSet> changes;
+    if (change && m_adoption.m_active && m_adoption.m_active->m_source == source &&
+        m_adoption.m_active->m_revision == change->previousRevision())
+    {
+        changes = change->changes();
+    }
+    if (!changes || changes->kind(ACCENT))
+    {
+        m_background = buttonColor(state, ACCENT);
+    }
+    if (!changes || changes->kind(TEXT))
+    {
+        m_text = buttonColor(state, TEXT);
     }
     m_state = state;
     m_adoption.m_status = Adoption::Status::Adopted;
@@ -82,9 +98,9 @@ void FillStyle::drawControl(ControlElement element,
     {
         return;
     }
-    painter->fillRect(button->rect, buttonColor(*m_state, ACCENT));
+    painter->fillRect(button->rect, m_background);
     painter->save();
-    painter->setPen(buttonColor(*m_state, TEXT));
+    painter->setPen(m_text);
     painter->drawText(button->rect, Qt::AlignCenter, button->text);
     painter->restore();
 }

@@ -6,6 +6,7 @@
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
 
+#include <QColor>
 #include <QCommonStyle>
 #include <QUuid>
 #include <QtGlobal>
@@ -44,10 +45,15 @@ public:
                      const QWidget *widget = nullptr) const override;
 
 private:
-    void consider(const ThemeState &state, const QUuid &source, quint64 revision);
+    void consider(const ThemeState &state,
+                  const QUuid &source,
+                  quint64 revision,
+                  const ThemeStateChange *change = nullptr);
 
     Adoption m_adoption;
     std::optional<ThemeState> m_state;
+    QColor m_background;
+    QColor m_text;
     ThemeSubscription m_subscription;
 };
 } // namespace x76c::style::examples

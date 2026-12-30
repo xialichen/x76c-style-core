@@ -5,15 +5,18 @@
 #include "OutlineStyle.h"
 #include "PreviewTheme.h"
 
+#include <QObject>
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
 #include <x76c/style/Dimension.h>
 #include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeDefinition.h>
 #include <x76c/style/ThemePreparation.h>
 #include <x76c/style/ThemeSnapshot.h>
 #include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
 #include <x76c/style/TokenId.h>
 #include <x76c/style/TypeRegistry.h>
 
@@ -133,6 +136,33 @@ void sharedPreview()
     checkOutline(outlined, Qt::green, 2, Qt::white);
     CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
     CHECK(context.revision() == 2 && QApplication::palette() == palette);
+
+    ThemeStateChangePtr recovery;
+    QObject observer;
+    QObject::connect(&context,
+                     &ThemeContext::sig_stateChanged,
+                     &observer,
+                     [&recovery](ThemeStateChangePtr change) { recovery = change; });
+    const ThemeSubmissionResult restored = context.submit(previewTheme(QStringLiteral("#800080"), 4));
+    CHECK(restored.status() == ThemeSubmissionResult::Status::Changed && restored.confirmedRevision() == 3);
+    CHECK(recovery && recovery->previousRevision() == 2 && recovery->currentRevision() == 3);
+    CHECK(!recovery->appearanceChanged() && recovery->changes().entries().size() == 1);
+    CHECK(recovery->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
+    checkAdopted(fill.adoption(), source, 3, 3);
+    checkAdopted(outline->adoption().value(), source, 3, 3);
+    CHECK(fill.adoption().m_previousRevision == 2 && outline->adoption()->m_previousRevision == 2);
+    CHECK(outline->adoption()->m_diagnostics.isEmpty());
+    CHECK(outline->state() && outline->state()->appearance() == EffectiveAppearance::Light);
+    const ThemeSnapshot active = outline->state()->snapshot();
+    const std::optional<DesignValue> ink = active.designValue(X76C_TOKEN_ID("color.accent"));
+    const Result<Color> expected = Color::from8Bit({128, 0, 128});
+    CHECK(ink && ink->asColor() == expected.value());
+    const std::optional<DesignValue> width = active.designValue(WIDTH);
+    CHECK(width && width->asDimension() && width->asDimension().value().pixels() == 4);
+    checkFill(filled, PURPLE, Qt::white);
+    checkOutline(outlined, PURPLE, 4, Qt::white);
+    CHECK(outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 10);
+    CHECK(context.revision() == 3 && QApplication::palette() == palette);
 }
 
 /** @brief 每次从独立的蓝色状态提交到绿色，避免对照改变路径 C 的版本序列。 */
