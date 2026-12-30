@@ -4,9 +4,18 @@
 
 X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式库复用设计 Token 处理、主题状态与可选的外观集成能力，同时保留各自的绘制方式和视觉语言。
 
-**当前可用：** 通过源码或安装包接入核心库，用 `X76C_TOKEN_ID` 创建受检标识并读回完整名称，也可在自有域中[创建和读取完整诊断](docs/design/diagnostics.md#创建与只读访问)，独立提交、查询和枚举[结构化诊断参数](#提交一条诊断的参数)，用 [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) 交付可复制的值或明确的失败原因。也可以[从运行时文本或字节解析标识](docs/design/token-id.md#tokenid-的动态解析入口)，与同名字面量在 `QMap`、`QHash`、`std::map` 和 `std::unordered_map` 中[互相查询和更新](docs/design/token-id.md#tokenid-的比较与哈希)。无需应用对象即可[读取和比较 sRGB 颜色](#读取和比较-srgb-颜色)、[逻辑尺寸](#读取和比较逻辑尺寸)和[毫秒时长](#读取和比较毫秒时长)。也可[按完整标识查找内置设计类型](#查找内置设计类型)，或[注册自定义设计类型](#注册自定义设计类型)，独立[检查局部字面输入](#检查自定义类型的局部字面输入)、[解析完整字面值](#解析完整字面值)或[声明专用合并策略](#组合自定义类型的原始输入)。现可[在内存中创建和读取主题定义与主题层](#在内存中创建和读取主题定义与主题层)，并[逐份检查并按指定层序组合主题](#按指定层序组合主题)，包括按注册类型执行专用合并；也可以[用补丁编辑原始定义或层](#用补丁编辑原始定义或层)，或[独立准备主题](#独立准备主题)并[直接比较就绪快照](#直接比较就绪快照)、[预览调色板换色](#预览调色板换色)，或[创建独立主题上下文](#创建独立主题上下文)并[提交配色与外观并接收变更](#提交配色和接收变更)。
+**首期基础能力已通过[八份规格联合验收](docs/validation/first-milestone.md)。** 从[三个独立示例](#运行示例)选择接入方式。只处理主题数据、保留已有样式换色，或开发共享主题的样式库，都不要求安装指定样式。验收基线不代表正式发布或长期兼容承诺。
 
-启用可选的 Widgets 组件后，应用可[单次应用调色板](#单次应用调色板)，也可[协调主题提交与换色](#协调主题提交与换色)。
+## 按需接入
+
+| 目标 | 使用入口 |
+| --- | --- |
+| 定义 Token 和诊断 | [创建标识](#创建第一个-token-标识) · [解析](docs/design/token-id.md#tokenid-的动态解析入口) · [比较与哈希](docs/design/token-id.md#tokenid-的比较与哈希) · [创建和读取诊断](docs/design/diagnostics.md#创建与只读访问) · [诊断参数](#提交一条诊断的参数) · [`Result<T>`](docs/design/operation-results.md#单值结果与适用边界) |
+| 读取与扩展设计值 | [sRGB 颜色](#读取和比较-srgb-颜色) · [逻辑尺寸](#读取和比较逻辑尺寸) · [毫秒时长](#读取和比较毫秒时长) · [查找内置类型](#查找内置设计类型) · [注册自定义类型](#注册自定义设计类型) |
+| 实现自定义类型策略 | [局部检查](#检查自定义类型的局部字面输入) · [完整解析](#解析完整字面值) · [专用合并](#组合自定义类型的原始输入) |
+| 编辑与检查主题 | [定义与主题层](#在内存中创建和读取主题定义与主题层) · [补丁](#用补丁编辑原始定义或层) · [组合](#按指定层序组合主题) · [准备](#独立准备主题) · [快照差异](#直接比较就绪快照) |
+| 运行主题和接入样式 | [独立上下文](#创建独立主题上下文) · [提交与通知](#提交配色和接收变更) · [消费者局部要求](#检查消费者局部要求) · [调色板候选](#预览调色板换色) |
+| 可选的 Widgets 后端 | [预检](#预检应用换色请求) · [单次应用](#单次应用调色板) · [协调主题提交与换色](#协调主题提交与换色) |
 
 ## 运行示例
 
@@ -692,18 +701,19 @@ if (id && result.hasValue())
 
 ## 从使用场景开始
 
-| 如果你想…… | 首期要验证的行为 | 继续阅读 |
+| 如果你想…… | 首期已验证的行为 | 继续阅读 |
 | --- | --- | --- |
 | 在编辑器里检查一份主题 | 用内存定义生成、查询和比较快照，不需要运行时或 Widgets | [路径 A](docs/roadmap/first-milestone.md#a--独立处理主题数据) · [主题准备](docs/architecture/theme-model.md#从主题定义到主题快照) |
-| 给已有应用换色 | 只按单次授权和指定映射修改颜色，保留原样式、字体和未映射颜色 | [路径 B](docs/roadmap/first-milestone.md#b--保留应用自己的样式) · [迁移 EyTheme](docs/architecture/extension-boundaries.md#eytheme-兼容责任与写入移交) |
+| 给已有应用换色 | 保留原样式和字体，按单次授权修改指定应用画刷；分类调色板可能受 Qt 传播影响 | [路径 B](docs/roadmap/first-milestone.md#b--保留应用自己的样式) · [迁移 EyTheme](docs/architecture/extension-boundaries.md#eytheme-兼容责任与写入移交) |
 | 让两个样式共用主题 | `QCommonStyle` 与 `QProxyStyle` 共用示例契约和上下文，独立绘制、采用状态并跨版本恢复 | [路径 C](docs/roadmap/first-milestone.md#c--两个独立样式共享主题) · [共享契约](docs/architecture/token-system.md) |
 
-首期目标为 C++17，同一份源码分别面向 Qt 5.15 和 Qt 6.5 起的 Qt 6 系列。主题核心只依赖 Qt Core 和 Qt Gui，Widgets 集成可选。[首期交付与验收](docs/roadmap/first-milestone.md)说明哪些能力必须提供、哪些暂缓。
+首期使用 C++17，同一份源码分别面向 Qt 5.15 和 Qt 6.5 起的 Qt 6 系列。主题核心只依赖 Qt Core 和 Qt Gui，Widgets 集成可选。[首期交付与验收](docs/roadmap/first-milestone.md)说明哪些能力必须提供、哪些暂缓。
 
 ## 项目文档
 
 -   首次了解项目：[定位与架构基线](docs/X76C-StyleCore.md) · [能力与依赖方向](docs/architecture/overview.md) · [领域术语](GLOSSARY.md)
 -   复核设计取舍：[架构复盘清单](docs/architecture-review.md) · [ADR 分类索引](docs/adr/README.md)
--   准备开发：[构建与平台](docs/engineering/build-and-platforms.md) · [代码风格](docs/coding-style.md) · [施工前待办](docs/roadmap/open-questions.md) · [规格与工单](docs/agents/issue-tracker.md)
+-   复跑验收：[规格与测试](docs/validation/first-regression.md) · [安装包组合回归](tests/integration/FirstJoint/) · [Linux Qt 6.5 维护清单](tools/qt65-linux/)
+-   准备开发：[构建与平台](docs/engineering/build-and-platforms.md) · [代码风格](docs/coding-style.md) · [工程与发布待办](docs/roadmap/open-questions.md) · [规格与工单](docs/agents/issue-tracker.md)
 
 X76C · Identity in Code.

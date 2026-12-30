@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [领域术语](../../GLOSSARY.md) · [物理库与依赖](../engineering/build-and-platforms.md#工程与组件边界) · [首期交付范围](../roadmap/first-milestone.md#首期交付范围)
 
-**主题准备与主题运行时互不依赖，共享设计值、只读快照及其查询和差异比较能力。** 前者回答“这组输入能产生哪些值”，后者回答“哪个状态已经生效”。应用可以只使用其中一项，也可以自行衔接两项或选用 ThemeManager 协调（[ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)）。
+**主题准备与主题运行时互不依赖，共享设计值、只读快照及其查询和差异比较能力。** 前者回答“这组输入能产生哪些值”，后者回答“哪个状态已经生效”。应用可以只使用其中一项，也可以自行衔接两项。图中的 ThemeManager 是[首期暂缓](../roadmap/first-milestone.md#首期交付范围)的可选协调者（[ADR 0075](../adr/0075-independent-theme-preparation-and-runtime.md)）。
 
 ## 主题能力的依赖方向
 

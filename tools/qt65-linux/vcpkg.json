@@ -1,0 +1,8 @@
+{
+  "name": "stylecore-qt65-maintainer",
+  "version-string": "1",
+  "builtin-baseline": "830f86fb309ad7167468a433a890b7415fbb90a5",
+  "dependencies": [
+    { "name": "qtbase", "default-features": false, "features": ["widgets", "testlib", "xcb"] }
+  ]
+}

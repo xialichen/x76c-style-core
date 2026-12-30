@@ -2,6 +2,8 @@
 
 [八份正式规格](specification-plan.md#编制顺序) · [九项行为与工单](specification-review.md) · [三条交付路径](first-milestone.md#三条首期验收路径) · [工程与详细设计待办](open-questions.md)
 
+> 本页是施工前的规格复核记录。已交付范围与测试结果见[首期联合验收](../validation/first-milestone.md)。
+
 **复核完成：5/5。** 首期八份正式规格已具备交给 `/to-tickets` 的条件。复核确认了各方的职责、交付路径、验收依据和施工前提，不代表施工工单已经获批或功能已实现、验收。
 
 ## 复核清单
