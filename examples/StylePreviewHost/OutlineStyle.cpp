@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QPaintDevice>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -10,6 +11,7 @@
 #include <QStyleOptionButton>
 #include <QThread>
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <x76c/style/Color.h>
@@ -186,6 +188,73 @@ void OutlineStyle::refresh(const ThemeState &state, const Adoption &report)
     }
 }
 
+std::optional<ButtonShadow::Inputs> OutlineStyle::shadowInputs() const
+{
+    const ShadowTarget &target = m_shadowTarget;
+    const qreal scale = target.m_devicePixelRatio;
+    // 仅为预览按钮分配有限图像，转换到整数像素前先检查范围。
+    constexpr int MAX_SIDE = 4096;
+    if (!target.m_authorized || !target.m_provider || !m_state || !m_adoption || !m_adoption->m_active ||
+        !std::isfinite(scale) || scale <= 0 || target.m_size.isEmpty() || target.m_size.width() * scale > MAX_SIDE ||
+        target.m_size.height() * scale > MAX_SIDE)
+    {
+        return std::nullopt;
+    }
+    const QUuid &source = m_adoption->m_active->m_source;
+    if (source.isNull() || (bound() && source != m_source))
+    {
+        return std::nullopt;
+    }
+    const ThemeSnapshot &snapshot = m_state->snapshot();
+    const std::optional<DesignValue> color = snapshot.designValue(X76C_TOKEN_ID("shadow.color"));
+    const std::optional<DesignValue> radius = snapshot.designValue(X76C_TOKEN_ID("shadow.radius"));
+    const std::optional<Color> tint = color ? color->asColor() : std::nullopt;
+    const std::optional<Dimension> extent = radius ? radius->asDimension() : std::nullopt;
+    if (!tint || !extent)
+    {
+        return std::nullopt;
+    }
+    const double pixels = extent->pixels();
+    if (pixels <= 0 || pixels > target.m_size.height())
+    {
+        return std::nullopt;
+    }
+    const QColor rgba = QColor::fromRgba64(tint->red(), tint->green(), tint->blue(), tint->alpha());
+    return ButtonShadow::Inputs{target, source, rgba, pixels};
+}
+
+std::optional<ButtonShadow> OutlineStyle::startShadow() const
+{
+    const std::optional<ButtonShadow::Inputs> inputs = shadowInputs();
+    if (!inputs)
+    {
+        return std::nullopt;
+    }
+    ButtonShadow shadow(*inputs);
+    if (shadow.m_image.isNull())
+    {
+        return std::nullopt;
+    }
+    return shadow;
+}
+
+bool OutlineStyle::acceptShadow(const ButtonShadow &shadow)
+{
+    const std::optional<ButtonShadow::Inputs> inputs = shadowInputs();
+    if (!inputs || !shadow.matches(*inputs))
+    {
+        return false;
+    }
+    m_shadow = shadow;
+    return true;
+}
+
+QImage OutlineStyle::cachedShadow() const
+{
+    const std::optional<ButtonShadow::Inputs> inputs = shadowInputs();
+    return m_shadow && inputs && m_shadow->matches(*inputs) ? m_shadow->m_image : QImage();
+}
+
 void OutlineStyle::drawControl(ControlElement element,
                                const QStyleOption *option,
                                QPainter *painter,
@@ -212,6 +281,18 @@ void OutlineStyle::drawControl(ControlElement element,
         const QRect inside = rect.adjusted(m_width, m_width, -m_width, -m_width);
         frame.addRect(inside);
         painter->fillRect(inside, button->palette.brush(QPalette::Button));
+        if (m_shadow && rect.size() == m_shadowTarget.m_size &&
+            painter->device()->devicePixelRatioF() == m_shadowTarget.m_devicePixelRatio)
+        {
+            const QImage shadow = cachedShadow();
+            if (!shadow.isNull())
+            {
+                painter->save();
+                painter->setClipRect(inside, Qt::IntersectClip);
+                painter->drawImage(rect.topLeft(), shadow);
+                painter->restore();
+            }
+        }
         if (m_highlight)
         {
             // 只装饰按钮内部，不改变边框厚度和度量。
