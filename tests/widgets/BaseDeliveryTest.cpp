@@ -921,19 +921,24 @@ void currentOwnership(PreviewAppearance &appearance)
 void proxyOwnership(PreviewAppearance &appearance)
 {
     ObservedMenu owned;
-    BaseDelivery first = deliverBase(owned.create({MenuBase::Density::Compact}));
+    std::unique_ptr<MenuBase> supplied = owned.create({MenuBase::Density::Compact});
+    BaseDelivery first = deliverBase(std::move(supplied));
+    CHECK(!supplied);
     checkDelivered(first);
     Lifetime firstLife(*first.m_candidate);
     const QPointer<MenuBase> base = owned.instance();
     CHECK(base && base->proxy() == first.m_candidate.get());
     checkMenuDelegation(*first.m_candidate, *base, 24);
+    // 原提供方手上只剩观察，未安装并不授予取回或二次转交的权限。
+    CHECK(QApplication::style() != first.m_candidate.get());
     checkConflict(*base, QStringLiteral("proxy"));
+    CHECK(!supplied && first.m_report.accepted() && first.m_report.delivered());
     CHECK(base && firstLife.count() == 0 && base->proxy() == first.m_candidate.get());
     checkMenuDelegation(*first.m_candidate, *base, 24);
     appearance.verify("first-proxy-retains-base");
     first.m_candidate.reset();
     owned.checkCleared();
-    CHECK(firstLife.count() == 1);
+    CHECK(!supplied && firstLife.count() == 1);
     appearance.verify("first-proxy-released");
 }
 
@@ -1010,6 +1015,71 @@ void missingAuthority(PreviewAppearance &appearance)
     appearance.verify("observer-cleared");
 }
 
+void checkStandardRefusal(const BaseDelivery &first)
+{
+    checkRejected(first, BaseDiagnostics::densityMismatch());
+    checkArgument(first, QStringLiteral("required"), QStringLiteral("Compact"));
+    checkArgument(first, QStringLiteral("actual"), QStringLiteral("Standard"));
+}
+
+void retryStandard(PreviewAppearance &appearance)
+{
+    using Density = MenuBase::Density;
+    for (bool retry : {false, true})
+    {
+        const quint64 before = OutlineStyle::constructionCount();
+        ObservedMenu owner;
+        std::unique_ptr<MenuBase> owned = owner.create({Density::Standard, false});
+        const QPointer<MenuBase> original = owner.instance();
+        const BaseDelivery first = deliverBusiness(std::move(owned), {Density::Compact, false});
+        checkStandardRefusal(first);
+        CHECK(owned && original && owned.get() == original && !owned->parent() && owned->proxy() == owned.get());
+        CHECK(menuSize(*owned) == QSize(96, 32) && OutlineStyle::constructionCount() == before);
+        appearance.verify("owned-standard-rejected");
+        if (!retry)
+        {
+            owned.reset();
+        }
+        else
+        {
+            BaseDelivery second = deliverBusiness(std::move(owned), {Density::Standard, false});
+            checkDelivered(second);
+            CHECK(!owned && original && second.m_candidate->baseStyle() == original);
+            CHECK(OutlineStyle::constructionCount() == before + 1);
+            Lifetime proxy(*second.m_candidate);
+            checkMenuDelegation(*second.m_candidate, *original, 32);
+            checkMenuOptions(*second.m_candidate, {Density::Standard, false});
+            checkStandardRefusal(first);
+            appearance.verify("same-base-accepted");
+            second.m_candidate.reset();
+            CHECK(!owned && proxy.count() == 1 && second.m_report.accepted());
+        }
+        owner.checkCleared();
+        checkStandardRefusal(first);
+        appearance.verify("owned-standard-released");
+    }
+}
+
+void retryRequiresAnimation(PreviewAppearance &appearance)
+{
+    using Density = MenuBase::Density;
+    const quint64 before = OutlineStyle::constructionCount();
+    ObservedMenu owner;
+    std::unique_ptr<MenuBase> owned = owner.create({Density::Standard, false});
+    const BaseDelivery first = deliverBusiness(std::move(owned), {Density::Compact, false});
+    checkStandardRefusal(first);
+    const BaseDelivery second = deliverBusiness(std::move(owned), {Density::Standard, true});
+    checkRejected(second, BaseDiagnostics::animationMismatch());
+    checkArgument(second, QStringLiteral("required"), true);
+    checkArgument(second, QStringLiteral("actual"), false);
+    CHECK(owned && owner.instance() == owned.get() && OutlineStyle::constructionCount() == before);
+    CHECK(menuSize(*owned) == QSize(96, 32));
+    checkStandardRefusal(first);
+    owned.reset();
+    owner.checkCleared();
+    appearance.verify("retry-checks-animation");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1040,6 +1110,8 @@ void testBaseDelivery(PreviewAppearance &appearance)
     proxyOwnership(appearance);
     externalOwnership(appearance);
     missingAuthority(appearance);
+    retryStandard(appearance);
+    retryRequiresAnimation(appearance);
     retainPreview(appearance);
 }
 
