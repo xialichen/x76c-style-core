@@ -771,16 +771,17 @@ void checkDuration(const std::optional<ThemeState> &state, int milliseconds)
     CHECK(value && value->asDuration() && value->asDuration()->milliseconds() == milliseconds);
 }
 
-ThemeState timedTheme(int milliseconds, const QString &accent = QStringLiteral("#00ff00"))
+ThemeState timedTheme(int milliseconds, const QString &accent = QStringLiteral("#00ff00"), std::optional<int> width = 2)
 {
-    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
-        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(accent)},
-         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#000000"))},
-         {WIDTH, TokenDefinition::literal(2)},
-         {ANIMATION, TokenDefinition::literal(milliseconds, previewType(QStringLiteral("Duration")))}},
-        {},
-        {},
-        previewOptions());
+    std::vector<ThemeDefinition::Entry> entries = {
+        {X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(accent)},
+        {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#000000"))},
+        {ANIMATION, TokenDefinition::literal(milliseconds, previewType(QStringLiteral("Duration")))}};
+    if (width)
+    {
+        entries.emplace_back(WIDTH, TokenDefinition::literal(*width));
+    }
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(entries, {}, {}, previewOptions());
     CHECK(result.succeeded() && result.snapshot());
     return ThemeState(*result.snapshot(), EffectiveAppearance::Light);
 }
@@ -924,6 +925,78 @@ void radiusOnly()
     CHECK(filled.sizeHint() == hint);
 }
 
+const TokenId PREVIEW_ACCENT = X76C_TOKEN_ID("color.accent");
+
+void checkRejectedStep(PreviewConsumers &pair, quint64 revision, const QColor &accent)
+{
+    CHECK(pair.m_change && pair.m_change->previousRevision() == revision - 1 &&
+          pair.m_change->currentRevision() == revision);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, revision, revision - 7);
+    checkDuration(pair.m_fill.state(), 180);
+    CHECK(pair.m_outline->adoption() && pair.m_outline->state());
+    const Adoption report = *pair.m_outline->adoption();
+    CHECK(report.m_attempt.m_source == pair.m_source && report.m_attempt.m_revision == revision);
+    CHECK(report.m_previousRevision == revision - 1 && report.m_changeCount == revision - 7);
+    CHECK(report.m_status == Adoption::Status::Retained && report.m_active && report.m_active->m_revision == 7);
+    CHECK(report.m_active->m_source == pair.m_source &&
+          pair.m_outline->state()->appearance() == EffectiveAppearance::Dark);
+    CHECK(report.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+        ConsumerDiagnostics::missingValueDetails(report.m_diagnostics.front());
+    CHECK(missing && missing->m_token == WIDTH);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkFill(filled, accent, Qt::black);
+    checkOutline(outlined, Qt::green, 2, Qt::black);
+    checkHighlight(outlined, Qt::white);
+    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 8);
+}
+
+void endpointRecovery()
+{
+    using namespace ThemeStateReconciliation;
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    advanceToFive(context, timedTheme(120));
+    const ThemeState six = timedTheme(180);
+    CHECK(context.submit(six).confirmedRevision() == 6);
+    const ThemeState seven(six.snapshot(), EffectiveAppearance::Dark);
+    CHECK(context.submit(seven).confirmedRevision() == 7);
+    PreviewConsumers pair(context);
+    pair.checkActive(7, 0);
+    const Adoption start = pair.m_fill.adoption();
+    CHECK(context.submit(timedTheme(180, QStringLiteral("#0000ff"), std::nullopt)).confirmedRevision() == 8);
+    checkRejectedStep(pair, 8, Qt::blue);
+    CHECK(start.m_active && start.m_active->m_source == pair.m_source);
+    const AdoptedRevision baseline{Source::Same, start.m_active->m_revision};
+    CHECK(assess(*pair.m_change, Delivery::Current, baseline) == Continuity::Continuous);
+    const ThemeChangeSet changes = pair.m_change->changes();
+    CHECK(pair.m_change->appearanceChanged() && changes.entries().size() == 2);
+    CHECK(changes.kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified &&
+          changes.kind(WIDTH) == ThemeChangeSet::Kind::Removed);
+    CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 9);
+    checkRejectedStep(pair, 9, PURPLE);
+    const Adoption retained = *pair.m_outline->adoption();
+    CHECK(retained.m_active && retained.m_active->m_source == pair.m_source);
+    const AdoptedRevision outlineStart{Source::Same, retained.m_active->m_revision};
+    pair.m_outline->setRecovery(OutlineStyle::Recovery::CompareEndpoints);
+    CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"), 4)).confirmedRevision() == 10);
+    pair.checkActive(10, 3);
+    const ThemeStateChangePtr notification = pair.m_change;
+    CHECK(notification && notification->previousRevision() == 9 && notification->currentRevision() == 10);
+    CHECK(assess(*notification, Delivery::Current, outlineStart) == Continuity::Gap);
+    const std::optional<Difference> local = pair.m_outline->recoveryDifference();
+    CHECK(local && local->m_appearanceChanged && local->m_changes.entries().size() == 2);
+    CHECK(local->m_changes.kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified);
+    CHECK(local->m_changes.kind(WIDTH) == ThemeChangeSet::Kind::Modified);
+    CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
+    CHECK(notification->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
+    checkDuration(pair.m_outline->state(), 180);
+    ButtonPreview outlined(*pair.m_outline);
+    checkOutline(outlined, PURPLE, 4, Qt::black);
+    checkHighlight(outlined, QColor(128, 128, 128));
+    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 10 && context.revision() == 10);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -947,5 +1020,6 @@ int main(int argc, char **argv)
     durationOnly();
     appearanceOnly();
     radiusOnly();
+    endpointRecovery();
     return 0;
 }

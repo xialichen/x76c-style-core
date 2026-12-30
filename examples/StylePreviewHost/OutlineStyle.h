@@ -7,6 +7,7 @@
 #include <x76c/style/Dimension.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateReconciliation.h>
 
 #include <QPointer>
 #include <QProxyStyle>
@@ -55,6 +56,25 @@ public:
     [[nodiscard]] bool ready() const noexcept
     {
         return m_state.has_value();
+    }
+
+    /** @brief 本实例从同一来源跳过版本后的恢复方式，不影响其他消费者。 */
+    enum class Recovery
+    {
+        Refresh,         ///< 按完整新状态更新，不另做比较。
+        CompareEndpoints ///< 比较实际采用状态和新状态。若无法比较则按完整状态更新。
+    };
+
+    /** @brief 仅改变后续跨版本恢复策略，不重新处理已有交付。 */
+    void setRecovery(Recovery recovery)
+    {
+        m_recovery = recovery;
+    }
+
+    /** @brief 最近一次成功采用实际使用的端点差异。未采用过或该次未使用端点比较时为空。 */
+    [[nodiscard]] std::optional<ThemeStateReconciliation::Difference> recoveryDifference() const
+    {
+        return m_recoveryDifference;
     }
 
     enum class Delivery
@@ -117,6 +137,10 @@ private:
     void deliver(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous, Delivery delivery);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
+    void refresh(const ThemeState &state, const Adoption &report);
+
+    Recovery m_recovery = Recovery::Refresh;
+    std::optional<ThemeStateReconciliation::Difference> m_recoveryDifference;
     quint64 m_subscriptionCallbackCount = 0;
     std::optional<Dimension> m_minimumWidth;
     int m_width = 0;
