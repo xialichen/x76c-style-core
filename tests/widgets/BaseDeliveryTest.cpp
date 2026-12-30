@@ -234,6 +234,11 @@ public:
         return m_base;
     }
 
+    void checkAlive() const
+    {
+        CHECK(m_base && m_lifetime && m_lifetime->count() == 0);
+    }
+
     void checkCleared() const
     {
         CHECK(!m_base && m_lifetime && m_lifetime->count() == 1);
@@ -242,7 +247,7 @@ public:
     void checkCompactPreviewAndRelease(BaseDelivery &delivery, bool icons) const
     {
         checkDelivered(delivery);
-        CHECK(m_base && m_lifetime && m_lifetime->count() == 0);
+        checkAlive();
         CHECK(!m_base->settings().m_animations && m_base->settings().m_icons == icons);
         Lifetime proxyLife(*delivery.m_candidate);
         MenuBase::Settings expected;
@@ -1315,6 +1320,83 @@ void failedHandoffs(PreviewAppearance &appearance)
     appearance.verify("fresh-candidate-released");
 }
 
+void previewCompact(OutlineStyle &proxy, const ObservedMenu &menu, const ThemeState &expected)
+{
+    menu.checkAlive();
+    const std::optional<ThemeState> state = proxy.state();
+    CHECK(proxy.bound() && proxy.ready() && state && state->appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(state->snapshot(), expected.snapshot()).isEmpty());
+    ButtonPreview button(proxy);
+    checkOutline(button, Qt::blue, 2, Qt::white);
+    checkMenuDelegation(proxy, *menu.instance(), 24);
+}
+
+void discardIndependently(PreviewAppearance &appearance)
+{
+    const ThemeState initial = previewTheme(QStringLiteral("#0000ff"), 2);
+    ThemeContext context(initial);
+    ThemeChanges changes(context);
+    const QUuid source = QUuid::createUuid();
+    const QPointer<QStyle> current = QApplication::style();
+    Lifetime applicationLife(*current);
+    const MenuBase::Settings settings{MenuBase::Density::Compact};
+    ObservedMenu third;
+    std::unique_ptr<MenuBase> outsider = third.create(settings);
+    const auto unchanged =
+        [&appearance, &current, &applicationLife, &third, &outsider, &context, &changes, &initial](const char *stage)
+    {
+        appearance.verify(stage);
+        CHECK(current && current == QApplication::style() && applicationLife.count() == 0);
+        CHECK(menuSize(*current) == QSize(96, 32));
+        third.checkAlive();
+        CHECK(outsider.get() == third.instance() && !outsider->parent() && outsider->proxy() == outsider.get());
+        CHECK(menuSize(*outsider) == QSize(96, 24));
+        CHECK(context.revision() == 0 && changes.count() == 0);
+        checkState(context, initial);
+    };
+    unchanged("before-pair");
+    ObservedMenu first;
+    ObservedMenu second;
+    BaseDelivery one = deliverBase(first.create(settings));
+    checkDelivered(one);
+    Lifetime firstLife(*one.m_candidate);
+    one.m_candidate->bind(context, source);
+    BaseDelivery two = deliverBase(second.create(settings));
+    checkDelivered(two);
+    Lifetime secondLife(*two.m_candidate);
+    two.m_candidate->bind(context, source);
+    CHECK(one.m_candidate != two.m_candidate && first.instance() != second.instance());
+    first.checkAlive();
+    second.checkAlive();
+    const quint64 outsiderCalls = outsider->lastMenuCall().m_count;
+    const quint64 beforeSecond = second.instance()->lastMenuCall().m_count;
+    previewCompact(*one.m_candidate, first, initial);
+    CHECK(second.instance()->lastMenuCall().m_count == beforeSecond);
+    const quint64 beforeFirst = first.instance()->lastMenuCall().m_count;
+    previewCompact(*two.m_candidate, second, initial);
+    CHECK(first.instance()->lastMenuCall().m_count == beforeFirst);
+    CHECK(firstLife.count() == 0 && secondLife.count() == 0);
+    CHECK(outsider->lastMenuCall().m_count == outsiderCalls);
+    unchanged("both-live");
+
+    one.m_candidate.reset();
+    first.checkCleared();
+    CHECK(firstLife.count() == 1 && secondLife.count() == 0);
+    const quint64 beforeThird = outsider->lastMenuCall().m_count;
+    previewCompact(*two.m_candidate, second, initial);
+    CHECK(outsider->lastMenuCall().m_count == beforeThird);
+    unchanged("second-only");
+    two.m_candidate.reset();
+    first.checkCleared();
+    second.checkCleared();
+    CHECK(firstLife.count() == 1 && secondLife.count() == 1);
+    unchanged("both-released");
+    outsider.reset();
+    third.checkCleared();
+    CHECK(current && current == QApplication::style() && applicationLife.count() == 0);
+    appearance.verify("outsider-released");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1352,6 +1434,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     initializeAfterHandoff(appearance);
     previewWithBadge(appearance);
     failedHandoffs(appearance);
+    discardIndependently(appearance);
     retainPreview(appearance);
 }
 
