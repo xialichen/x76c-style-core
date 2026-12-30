@@ -326,6 +326,7 @@ std::unique_ptr<OutlineStyle> joinAtMissingWidth(GreenPair &pair)
     CHECK(candidate);
     candidate->bind(pair.m_context, pair.m_source);
     CHECK(candidate->bound() && candidate->adoption() && !candidate->state() && !candidate->ready());
+    CHECK(candidate->subscriptionCallbackCount() == 1);
     const Adoption fresh = candidate->adoption().value();
     CHECK(fresh.m_status == Adoption::Status::Unavailable && !fresh.m_active);
     CHECK(fresh.m_initialCount == 1 && !fresh.m_previousRevision && fresh.m_changeCount == 0);
@@ -349,6 +350,13 @@ std::unique_ptr<OutlineStyle> joinAtMissingWidth(GreenPair &pair)
     return candidate;
 }
 
+void checkOriginalPairAtThree(const GreenPair &pair)
+{
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 3, 3);
+    CHECK(pair.m_outline->adoption());
+    checkAdopted(pair.m_outline->adoption().value(), pair.m_source, 3, 3);
+}
+
 void abandonCandidate()
 {
     GreenPair pair;
@@ -360,14 +368,13 @@ void abandonCandidate()
     CHECK(pair.m_context.submit(previewTheme(QStringLiteral("#800080"), 4)).confirmedRevision() == 3);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(candidate->adoption() && !candidate->ready() && !candidate->state());
+    CHECK(candidate->subscriptionCallbackCount() == 1);
     const Adoption abandoned = candidate->adoption().value();
     CHECK(abandoned.m_initialCount == 1 && abandoned.m_changeCount == 0 && !abandoned.m_active);
     CHECK(abandoned.m_attempt.m_revision == 2 && abandoned.m_status == Adoption::Status::Unavailable);
     candidate.reset();
     CHECK(!base);
-    checkAdopted(pair.m_fill.adoption(), pair.m_source, 3, 3);
-    CHECK(pair.m_outline->adoption());
-    checkAdopted(pair.m_outline->adoption().value(), pair.m_source, 3, 3);
+    checkOriginalPairAtThree(pair);
     ButtonPreview filled(pair.m_fill);
     ButtonPreview outlined(*pair.m_outline);
     checkFill(filled, PURPLE, Qt::white);
@@ -396,6 +403,7 @@ void retainCandidateAfterHostChoice()
     CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
     CHECK(notification->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
     CHECK(candidate->bound() && candidate->ready() && candidate->adoption());
+    CHECK(candidate->subscriptionCallbackCount() == 2);
     const Adoption first = candidate->adoption().value();
     checkAdopted(first, pair.m_source, 3, 1);
     CHECK(first.m_instance == instance && first.m_previousRevision == 2 && first.m_diagnostics.isEmpty());
@@ -406,9 +414,7 @@ void retainCandidateAfterHostChoice()
     checkOutline(preview, PURPLE, 4, Qt::white);
     CHECK(preview.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &preview) == 10);
     CHECK(pair.m_context.revision() == 3 && selected && selected == QApplication::style());
-    checkAdopted(pair.m_fill.adoption(), pair.m_source, 3, 3);
-    CHECK(pair.m_outline->adoption());
-    checkAdopted(*pair.m_outline->adoption(), pair.m_source, 3, 3);
+    checkOriginalPairAtThree(pair);
 }
 } // namespace
 
