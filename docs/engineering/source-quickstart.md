@@ -16,7 +16,7 @@ cmake --build "$WORK/snapshot" --config Release
 (cd "$WORK/snapshot" && ctest -C Release -V)
 ```
 
-确认 `ThemeSnapshot.SourceHost` 通过。`accent` 从蓝变紫时，引用它的 `button.background` 也标记为 `Modified`。后来等值改绑只改变定义，不产生设计值差异。自己的工程可以直接按[创建标识](../../README.md#创建第一个-token-标识)接入，查询方法见[快照差异](../../README.md#比较两个就绪快照)。
+确认 `ThemeSnapshot.SourceHost` 通过。`accent` 从蓝变紫时，引用它的 `button.background` 也标记为 `Modified`。后来等值改绑只改变定义，不产生设计值差异。自己的工程可以直接按[创建标识](../../README.md#创建第一个-token-标识)接入，查询方法见[快照差异](../../README.md#直接比较就绪快照)。
 
 ## 自行安装，移动前缀，再给已有应用换色
 
