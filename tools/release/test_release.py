@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -87,6 +89,59 @@ class ExportTest(Repository):
             self.assertFalse(self.output.exists())
         self.output.mkdir()
         self.tool("source.py", "export", self.first, self.output, error="exists")
+
+
+class ArchivesTest(Repository):
+    def setUp(self):
+        super().setUp()
+        self.base = "x76c-style-core-0.1.0"
+        self.assets = self.output / "assets"
+        self.zip = self.assets / (self.base + "-source.zip")
+        self.tar = self.assets / (self.base + "-source.tar.gz")
+
+    def package(self, action="build", version="0.1.0", error=None):
+        self.tool("archives.py", action, self.first, version, self.output, error=error)
+
+    def test_same_omission_in_both_archives_is_rejected(self):
+        self.package()
+        self.package("check")
+        with zipfile.ZipFile(self.zip) as archive:
+            self.assertEqual(archive.read(self.base + "/.gitignore"), b"build/\n")
+        # 两边都只保留同一个文件，互相比较仍然一致。
+        path = self.base + "/LICENSE"
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.write(self.repo / "LICENSE", path)
+        with tarfile.open(self.tar, "w:gz") as archive:
+            archive.add(self.repo / "LICENSE", path)
+        self.package("check", error="missing")
+
+    def test_extra_root_and_changed_bytes_are_rejected(self):
+        self.package()
+        with zipfile.ZipFile(self.zip, "a") as archive:
+            archive.writestr("extra", b"")
+        self.package("check", error="extra")
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.writestr(self.base + "/LICENSE", b"bad")
+        self.package("check", error="LICENSE")
+
+    def test_tar_link_cannot_stand_in_for_a_file(self):
+        self.package()
+        with tarfile.open(self.tar, "w:gz") as archive:
+            entry = tarfile.TarInfo(self.base + "/LICENSE")
+            entry.type = tarfile.SYMTYPE
+            entry.linkname = "README.md"
+            archive.addfile(entry)
+        self.package("check", error="Unexpected or duplicate entry")
+
+    def test_wrong_version_or_old_output_cannot_be_reused(self):
+        self.write("CMakeLists.txt", "project(X76CStyleCore VERSION 0.1.1 LANGUAGES CXX)\n")
+        self.commit()
+        self.package(version="0.1.1", error="version")
+        self.assertFalse(self.output.exists())
+        self.package()
+        self.tar.unlink()
+        self.package(error="exists")
+        self.package("check", error=self.tar.name)
 
 
 if __name__ == "__main__":

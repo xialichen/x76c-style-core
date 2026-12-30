@@ -20,3 +20,14 @@ python3 tools/release/source.py check "$COMMIT" "$OUT"
 - 文档、示例、测试与维护工具。新出现的可执行文件、链接或子模块须先另行评审，当前工具拒绝导出。
 
 不复制工作树、索引、Git 历史或外部依赖。**已提交的文件不会因为后来加入忽略规则就自动排除**。人工逐项检查清单和实际内容，尤其是配置示例、本机路径、调试文件来源和声明；遇到本机配置、构建结果、预编译 SDK、Qt 套件、私有记录或不应交付的资料时停止，修正后另选提交，不要手改导出树。敏感核对记录只留本地。导出不会判断权属或完成[公开前核对](../../docs/roadmap/first-release.md#v6--开源许可与公开审查)。
+
+## 制作两种源码包
+
+`TRIAL` 是另一个尚不存在的外部目录。按指定提交的根工程版本校验目标版本；在临时目录完成检查后才交付结果。不同尝试使用不同目录，不能将上一次的包当作本轮结果。
+
+```sh
+python3 tools/release/archives.py build "$COMMIT" 0.1.0 "$TRIAL"
+python3 tools/release/archives.py check "$COMMIT" 0.1.0 "$TRIAL"
+```
+
+`assets/` 中的 ZIP 和 tar.gz 解压后均为 `x76c-style-core-0.1.0/`。检查针对各自独立的解压内容：先与指定提交的路径、种类、文件字节比对，再互相比较。外层 `manifest.json` 不入包，不要求两种压缩器或重复运行的压缩字节相同。另从实际解压目录构建，核对 `CMakeCache.txt` 的 `CMAKE_PROJECT_VERSION`；这一步不由制包程序执行。
