@@ -941,7 +941,8 @@ cmake -S "$HOST/components" -B build/components -DEXPECT_WIDGETS=ON \
     -DCMAKE_PREFIX_PATH="$STYLE_PREFIX;$QT_PREFIX"
 ```
 
-- `components` 依次检查默认、可选、必需组件与再次请求核心。仅核心前缀或缺少匹配 Qt Widgets 时，换新目录以 `-DEXPECT_WIDGETS=OFF` 复跑；业务宿主配置则须明确失败。另指定相反的 `QT_DEFAULT_MAJOR_VERSION` 检查主版本冲突。对两个前缀均按[无 Widgets 验收](#无-widgets-的核心接入验收)复跑路径 A、运行时和纯映射。
+- 按[版本回归](#tokenid-安装包消费)分别无版本、最低及精确请求，给业务宿主传 `-DHOST_EXPECT_VERSION=0.1.0`，逐次核对 `Selected`、两库实际来源及换色结果。在完整包和完整 Qt 下另请求 `-DHOST_VERSION_REQUEST=0.2.0`，应在加载组件前报告不匹配的 0.1.0 包。
+- `components` 接受相同的 `HOST_VERSION_REQUEST`，依次检查默认、可选、必需组件与再次请求核心。仅核心前缀时，换新目录以 `-DEXPECT_WIDGETS=OFF` 复跑；完整包缺少匹配 Qt Widgets 时另加 `-DEXPECT_MISSING_QT=5` 或 `6`，区分缺少后端与缺少 Qt 依赖。两种情况下业务宿主配置均须明确失败，而 TokenId 安装包宿主加 `-DHOST_CHECK_OPTIONAL_WIDGETS=ON` 仍应运行。另指定相反的 `QT_DEFAULT_MAJOR_VERSION` 检查主版本冲突。对两个前缀均按[无 Widgets 验收](#无-widgets-的核心接入验收)复跑路径 A、运行时和纯映射。
 - 按[接入验收](#cmake-接入验收)分别检查动态和静态安装及真实依赖。源码宿主另用 `-DBUILD_SHARED_LIBS=OFF` 配默认动态库、`-DBUILD_SHARED_LIBS=ON -DX76C_STYLECORE_BUILD_SHARED=OFF` 配静态库，加 `-DCMAKE_CXX_STANDARD=20` 复核宿主默认值。两种入口均独立编译 Widgets 公开头；源码宿主另编译只链接核心的目标，检查包含根隔离。公开头使用 UTF-8 编码，在默认代码页不同的 MSVC 环境中，独立编译目标也应像业务宿主一样自行启用 `/utf-8`。库不会向使用方传递此选项。
 
 两种入口均只链接 `X76C::StyleWidgets`，在 `verifyPreflight` 中检查预检通过和缺少授权的拒绝诊断，核对版本、订阅、业务样式、字体和配色不变。可将下方断点换为 `verifyPreflight` 复核没有临时设置调用；不代替实际写入和控件绘制验收。
