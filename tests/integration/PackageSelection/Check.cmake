@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+if(NOT IS_ABSOLUTE "${PACKAGE_DIR}" OR NOT EXISTS "${PACKAGE_DIR}/X76CStyleCoreConfig.cmake")
+    message(FATAL_ERROR "Set PACKAGE_DIR to the installed configuration directory")
+endif()
+get_filename_component(PACKAGE_DIR "${PACKAGE_DIR}" ABSOLUTE)
+string(RANDOM run)
+set(root "${CMAKE_CURRENT_BINARY_DIR}/selection-${run}")
+
+function(check_selection simulated request accept)
+    string(REPLACE ";" "-" name "${simulated}-${request}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}" -B "${root}/${name}"
+        "-DPACKAGE_DIR=${PACKAGE_DIR}" "-DSIMULATED_VERSION=${simulated}"
+        "-DREQUEST=${request}" "-DACCEPT=${accept}" "-DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}"
+        RESULT_VARIABLE status)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "Package selection failed: ${name}")
+    endif()
+endfunction()
+
+check_selection("" "" YES)
+check_selection("" 0.1.0 YES)
+check_selection("" "0.1.0;EXACT" YES)
+check_selection("" 0.1.2 NO)
+check_selection("" "0.1.2;EXACT" NO)
+check_selection("" 0.0.9 NO)
+check_selection(0.1.2 0.1.0 YES)
+check_selection(0.1.2 "0.1.0;EXACT" NO)
+check_selection(0.2.0 "" YES)
+check_selection(0.2.0 0.1.0 NO)
+check_selection(0.2.0 "0.1.0;EXACT" NO)

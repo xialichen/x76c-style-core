@@ -43,7 +43,7 @@ if(X76C_STYLECORE_BUILD_WIDGETS OR X76C_STYLECORE_BUILD_TESTS)
 endif()
 
 include(GNUInstallDirs)
-include(CMakePackageConfigHelpers)
+include("${PROJECT_SOURCE_DIR}/cmake/X76CStyleCoreVersion.cmake")
 set(packageDir "${CMAKE_INSTALL_LIBDIR}/cmake/X76CStyleCore")
 install(TARGETS X76CStyleCore EXPORT X76CStyleCoreTargets
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
@@ -58,11 +58,7 @@ configure_package_config_file(
     "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfig.cmake"
     INSTALL_DESTINATION "${packageDir}"
 )
-write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfigVersion.cmake"
-    VERSION "${PROJECT_VERSION}"
-    COMPATIBILITY SameMinorVersion
-)
+x76c_stylecore_write_version("${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_VERSION}")
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfigVersion.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/X76CStyleCoreConfig.cmake"
