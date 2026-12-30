@@ -106,6 +106,7 @@ void OutlineStyle::consider(const ThemeState &state, const QUuid &source, quint6
     static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
     const ConsumerCheck check =
         ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
+    m_lastDelivery = state;
     Adoption &result = *m_adoption;
     result.m_attempt = {source, revision};
     result.m_diagnostics = check.diagnostics();

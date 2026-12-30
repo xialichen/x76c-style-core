@@ -64,6 +64,12 @@ public:
         return m_adoption;
     }
 
+    /** @brief 最近一次实际交付的完整状态，仅供宿主核对。拒绝时不能将它用于绘制或度量。 */
+    [[nodiscard]] std::optional<ThemeState> lastDelivery() const
+    {
+        return m_lastDelivery;
+    }
+
     /** @brief 最近成功采用的完整状态；无状态时不得安装。 */
     [[nodiscard]] std::optional<ThemeState> state() const
     {
@@ -90,6 +96,7 @@ private:
 
     int m_width = 0;
     std::optional<Adoption> m_adoption;
+    std::optional<ThemeState> m_lastDelivery;
     std::optional<ThemeState> m_state;
     QPointer<ThemeContext> m_context;
     std::unique_ptr<QObject> m_inbox;
