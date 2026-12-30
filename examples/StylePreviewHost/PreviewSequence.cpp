@@ -7,6 +7,7 @@
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
 #include "PreviewTheme.h"
+#include "ThemeChanges.h"
 
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
@@ -197,13 +198,17 @@ ThemePreparationResult removeUpperWidth(std::optional<int> lowerWidth, ThemePrep
     return ThemePreparation::prepare(base.value(), {edited}, {}, options);
 }
 
-void sharedPreview(PreviewAppearance &probe)
+namespace
+{
+ThemeState presentSharedButtons(PreviewAppearance &probe,
+                                ThemeContext &context,
+                                const ThemeChanges &changes,
+                                const ThemeState &blue)
 {
     const QPalette palette = QApplication::palette();
     CHECK(palette.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
     CHECK(palette.color(QPalette::Active, QPalette::Button) == QColor(128, 128, 128));
     const QUuid source = QUuid::createUuid();
-    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
     FillStyle fill(context, source);
     std::unique_ptr<OutlineStyle> outline =
         OutlineStyle::create(std::make_unique<MenuBase>(MenuBase::Density::Compact));
@@ -220,9 +225,11 @@ void sharedPreview(PreviewAppearance &probe)
     CHECK(context.revision() == 0);
     buttons.present({Qt::blue, Qt::blue, 2, 8});
     probe.verify("initial");
+    checkPreviewState(context, changes, blue, 0);
     CHECK(QApplication::palette() == palette);
 
-    const ThemeSubmissionResult submitted = context.submit(previewTheme(QStringLiteral("#00ff00"), 2));
+    const ThemeState green = previewTheme(QStringLiteral("#00ff00"), 2);
+    const ThemeSubmissionResult submitted = context.submit(green);
     CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
     checkAdopted(fill.adoption(), source, 1, 1);
     CHECK(fill.adoption().m_previousRevision == 0 && outline->adoption()->m_previousRevision == 0);
@@ -231,13 +238,15 @@ void sharedPreview(PreviewAppearance &probe)
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
     buttons.present({Qt::green, Qt::green, 2, 8});
     probe.verify("adopt");
+    checkPreviewState(context, changes, green, 1);
     CHECK(QApplication::palette() == palette);
 
     const ThemePreparationResult purple = removeUpperWidth();
     CHECK(purple.succeeded() && purple.compatibility() == ContractCompatibility::Compatible);
     CHECK(purple.definition() && !purple.definition()->find(WIDTH));
     CHECK(!purple.snapshot()->contains(WIDTH));
-    const ThemeSubmissionResult changed = context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light));
+    const ThemeState missingWidth(*purple.snapshot(), EffectiveAppearance::Light);
+    const ThemeSubmissionResult changed = context.submit(missingWidth);
     CHECK(changed.status() == ThemeSubmissionResult::Status::Changed && changed.confirmedRevision() == 2);
     checkAdopted(fill.adoption(), source, 2, 2);
     const Adoption retained = outline->adoption().value();
@@ -249,9 +258,11 @@ void sharedPreview(PreviewAppearance &probe)
     buttons.present({PURPLE, Qt::green, 2, 8});
     CHECK(context.revision() == 2 && QApplication::palette() == palette);
     probe.verify("reject");
+    checkPreviewState(context, changes, missingWidth, 2);
 
     RecoveryObserver observer(context);
-    const ThemeSubmissionResult restored = context.submit(previewTheme(QStringLiteral("#800080"), 4));
+    const ThemeState recovered = previewTheme(QStringLiteral("#800080"), 4);
+    const ThemeSubmissionResult restored = context.submit(recovered);
     CHECK(restored.status() == ThemeSubmissionResult::Status::Changed && restored.confirmedRevision() == 3);
     const ThemeStateChangePtr recovery = observer.received();
     CHECK(recovery && recovery->previousRevision() == 2 && recovery->currentRevision() == 3);
@@ -271,10 +282,26 @@ void sharedPreview(PreviewAppearance &probe)
     buttons.present({PURPLE, PURPLE, 4, 10});
     CHECK(context.revision() == 3 && QApplication::palette() == palette);
     probe.verify("recover");
+    checkPreviewState(context, changes, recovered, 3);
     fill.unbind();
     probe.verify("cancel-fill");
+    checkPreviewState(context, changes, recovered, 3);
     outline->unbind();
     probe.verify("cancel-outline");
+    checkPreviewState(context, changes, recovered, 3);
+    return recovered;
+}
+} // namespace
+
+void sharedPreview(PreviewAppearance &probe)
+{
+    const ThemeState blue = previewTheme(QStringLiteral("#0000ff"), 2);
+    ThemeContext context(blue);
+    ThemeChanges changes(context);
+    const ThemeState expected = presentSharedButtons(probe, context, changes, blue);
+    // 按钮和两款样式均已清理，宿主的观察仍然有效。
+    checkPreviewState(context, changes, expected, 3);
+    qInfo("C5 released revision=%llu changes=%d", static_cast<unsigned long long>(context.revision()), changes.count());
 }
 
 void highlightOnly()
