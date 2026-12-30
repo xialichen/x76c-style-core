@@ -15,10 +15,15 @@
 #include <x76c/style/TypeRegistry.h>
 
 #include <QApplication>
+#include <QColor>
+#include <QFont>
 #include <QObject>
 #include <QPalette>
 #include <QString>
 #include <QStyle>
+#include <QtGlobal>
+#include <memory>
+#include <optional>
 #include <vector>
 
 namespace x76c::style::examples
@@ -62,21 +67,41 @@ struct Step final
     int m_margin;
 };
 
-/** @brief 输出通过真实画面核对的主体和边框颜色；留白来自样式度量调用而非宽度换算。 */
-void present(const ThemeContext &context,
-             const FillStyle &fill,
-             const OutlineStyle &outline,
-             ButtonPreview &filled,
-             ButtonPreview &outlined,
-             const Step &expected)
+void checkEquivalent(const ButtonPreview &filled, const ButtonPreview &outlined)
 {
     CHECK(filled.isEnabled() && outlined.isEnabled() && filled.size() == outlined.size());
     CHECK(filled.text() == outlined.text() && filled.font() == outlined.font());
-    CHECK(fill.state() && fill.state()->appearance() == EffectiveAppearance::Light);
-    CHECK(outline.state() && outline.state()->appearance() == EffectiveAppearance::Light);
-    const Adoption solid = fill.adoption();
-    CHECK(outline.adoption());
-    const Adoption stroke = *outline.adoption();
+}
+
+// 主序列持续使用同一对按钮。样式由宿主拥有，存活期覆盖两个预览控件。
+class SharedButtons final
+{
+public:
+    SharedButtons(const ThemeContext &context, FillStyle &fill, OutlineStyle &outline)
+        : m_context(context), m_fill(fill), m_outline(outline), m_buttonPreviewFill(fill),
+          m_buttonPreviewOutline(outline)
+    {
+    }
+
+    /** @brief 核对实际按钮画面并输出采用记录；留白来自样式度量调用而非宽度换算。 */
+    void present(const Step &expected);
+
+private:
+    const ThemeContext &m_context;
+    const FillStyle &m_fill;
+    const OutlineStyle &m_outline;
+    ButtonPreview m_buttonPreviewFill;
+    ButtonPreview m_buttonPreviewOutline;
+};
+
+void SharedButtons::present(const Step &expected)
+{
+    checkEquivalent(m_buttonPreviewFill, m_buttonPreviewOutline);
+    CHECK(m_fill.state() && m_fill.state()->appearance() == EffectiveAppearance::Light);
+    CHECK(m_outline.state() && m_outline.state()->appearance() == EffectiveAppearance::Light);
+    const Adoption solid = m_fill.adoption();
+    CHECK(m_outline.adoption());
+    const Adoption stroke = *m_outline.adoption();
     CHECK(solid.m_active && stroke.m_active && solid.m_diagnostics.isEmpty());
     QString reason = QStringLiteral("none");
     if (!stroke.m_diagnostics.isEmpty())
@@ -87,14 +112,15 @@ void present(const ThemeContext &context,
         CHECK(details && details->m_token == WIDTH);
         reason = QStringLiteral("missing:") + details->m_token.toString();
     }
-    const QColor body = checkFill(filled, expected.m_fill, Qt::white);
-    const QColor edge = checkOutline(outlined, expected.m_outline, expected.m_width, Qt::white);
-    const int margin = outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined);
+    const QColor body = checkFill(m_buttonPreviewFill, expected.m_fill, Qt::white);
+    const QColor edge = checkOutline(m_buttonPreviewOutline, expected.m_outline, expected.m_width, Qt::white);
+    const int margin =
+        m_buttonPreviewOutline.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &m_buttonPreviewOutline);
     CHECK(margin == expected.m_margin);
     qInfo("C%llu context=%llu fill=%llu/%llu outline=%llu/%llu diagnostic=%s body=%s edge=%s width=%d margin=%d "
           "text=white Light",
-          static_cast<unsigned long long>(context.revision() + 2),
-          static_cast<unsigned long long>(context.revision()),
+          static_cast<unsigned long long>(m_context.revision() + 2),
+          static_cast<unsigned long long>(m_context.revision()),
           static_cast<unsigned long long>(solid.m_attempt.m_revision),
           static_cast<unsigned long long>(solid.m_active->m_revision),
           static_cast<unsigned long long>(stroke.m_attempt.m_revision),
@@ -118,8 +144,7 @@ void checkAdopted(const Adoption &received, const QUuid &source, quint64 version
 
 void checkPair(ButtonPreview &filled, ButtonPreview &outlined, const QColor &accent, const QColor &text)
 {
-    CHECK(filled.isEnabled() && outlined.isEnabled() && filled.size() == outlined.size());
-    CHECK(filled.text() == outlined.text() && filled.font() == outlined.font());
+    checkEquivalent(filled, outlined);
     checkFill(filled, accent, text);
     checkOutline(outlined, accent, 2, text);
     CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
@@ -164,10 +189,9 @@ void sharedPreview(PreviewAppearance &probe)
     CHECK(fill.adoption().m_instance != outline->adoption()->m_instance);
     CHECK(fill.state() && fill.state()->appearance() == EffectiveAppearance::Light);
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
-    ButtonPreview filled(fill);
-    ButtonPreview outlined(*outline);
+    SharedButtons buttons(context, fill, *outline);
     CHECK(context.revision() == 0);
-    present(context, fill, *outline, filled, outlined, {Qt::blue, Qt::blue, 2, 8});
+    buttons.present({Qt::blue, Qt::blue, 2, 8});
     probe.verify("initial");
     CHECK(QApplication::palette() == palette);
 
@@ -178,7 +202,7 @@ void sharedPreview(PreviewAppearance &probe)
     checkAdopted(outline->adoption().value(), source, 1, 1);
     CHECK(fill.state()->appearance() == EffectiveAppearance::Light);
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
-    present(context, fill, *outline, filled, outlined, {Qt::green, Qt::green, 2, 8});
+    buttons.present({Qt::green, Qt::green, 2, 8});
     probe.verify("adopt");
     CHECK(QApplication::palette() == palette);
 
@@ -199,7 +223,7 @@ void sharedPreview(PreviewAppearance &probe)
     const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
         ConsumerDiagnostics::missingValueDetails(retained.m_diagnostics.front());
     CHECK(missing && missing->m_token == WIDTH && missing->m_expected == previewType(QStringLiteral("Dimension")));
-    present(context, fill, *outline, filled, outlined, {PURPLE, Qt::green, 2, 8});
+    buttons.present({PURPLE, Qt::green, 2, 8});
     CHECK(context.revision() == 2 && QApplication::palette() == palette);
     probe.verify("reject");
 
@@ -221,7 +245,7 @@ void sharedPreview(PreviewAppearance &probe)
     CHECK(ink && ink->asColor() == expected.value());
     const std::optional<DesignValue> width = active.designValue(WIDTH);
     CHECK(width && width->asDimension() && width->asDimension().value().pixels() == 4);
-    present(context, fill, *outline, filled, outlined, {PURPLE, PURPLE, 4, 10});
+    buttons.present({PURPLE, PURPLE, 4, 10});
     CHECK(context.revision() == 3 && QApplication::palette() == palette);
     probe.verify("recover");
     fill.unbind();
