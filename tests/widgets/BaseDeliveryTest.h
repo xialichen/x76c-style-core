@@ -21,6 +21,7 @@ struct HostSubmissions final
 };
 
 void testCurrentImplementation();
+void testRequiredSettings();
 void testBaseDelivery(PreviewAppearance &appearance);
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_TESTS_BASEDELIVERYTEST_H

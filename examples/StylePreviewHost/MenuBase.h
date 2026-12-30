@@ -47,7 +47,21 @@ public:
         QSize m_output;
     };
 
-    explicit MenuBase(Density density) : m_density(density) {}
+    struct Settings final
+    {
+        Density m_density = Density::Standard;
+        bool m_animations = true;
+        bool m_icons = true;
+    };
+
+    explicit MenuBase(Density density) : MenuBase(Settings{density}) {}
+
+    explicit MenuBase(Settings settings) : m_settings(settings) {}
+
+    [[nodiscard]] Settings settings() const noexcept
+    {
+        return m_settings;
+    }
 
     [[nodiscard]] Call lastMenuCall() const
     {
@@ -65,7 +79,7 @@ public:
         {
             return QCommonStyle::sizeFromContents(type, option, contents, widget);
         }
-        const int minimum = m_density == Density::Compact ? 24 : 32;
+        const int minimum = m_settings.m_density == Density::Compact ? 24 : 32;
         const QSize result(contents.width(), std::max(contents.height(), minimum));
         m_last = {m_last.m_count + 1, menu->text, contents, result};
         return result;
@@ -75,7 +89,7 @@ public:
     int m_removals = 0;
 
 private:
-    const Density m_density;
+    const Settings m_settings;
     mutable Call m_last;
 };
 } // namespace x76c::style::examples

@@ -3,6 +3,8 @@
 
 #include "BaseDelivery.h"
 #include "MenuBase.h"
+#include <optional>
+#include <x76c/style/DiagnosticArguments.h>
 
 #include <QApplication>
 #include <QPointer>
@@ -36,12 +38,64 @@ inline DiagnosticId businessCreationEmpty()
     return identifier(QStringLiteral("BusinessCreationEmpty"));
 }
 
+inline DiagnosticId densityMismatch()
+{
+    return identifier(QStringLiteral("DensityMismatch"));
+}
+
+inline DiagnosticId animationMismatch()
+{
+    return identifier(QStringLiteral("AnimationMismatch"));
+}
+
+inline DiagnosticId savedDensityMissing()
+{
+    return identifier(QStringLiteral("SavedDensityMissing"));
+}
+
+inline DiagnosticId densityRebuildFailed()
+{
+    return identifier(QStringLiteral("DensityRebuildFailed"));
+}
+
+inline DiagnosticId densityUnconfirmed()
+{
+    return identifier(QStringLiteral("DensityUnconfirmed"));
+}
+
 } // namespace BaseDiagnostics
+
+struct BusinessRequirements final
+{
+    std::optional<MenuBase::Density> m_density;
+    std::optional<bool> m_animations;
+};
+
+inline QString densityName(MenuBase::Density density)
+{
+    return density == MenuBase::Density::Compact ? QStringLiteral("Compact") : QStringLiteral("Standard");
+}
+
+enum class DensityEvidence
+{
+    FromInstance,
+    Unavailable
+};
+
+inline BaseDelivery rejectDensity(const DiagnosticId &reason, const QString &message, MenuBase::Density required)
+{
+    const DiagnosticArgumentsCreationResult details =
+        DiagnosticArguments::create({{QStringLiteral("required"), densityName(required)}});
+    return rejectBase(reason, message, *details.valueOrNull());
+}
 
 using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
 
 /** @brief 宿主只借用当前业务样式。GUI 线程同步调用明确的创建途径，只接收可独占的新实例。 */
-[[nodiscard]] inline BaseDelivery rebuildBusiness(QPointer<MenuBase> current, const BusinessCreator &create)
+[[nodiscard]] inline BaseDelivery rebuildBusiness(QPointer<MenuBase> current,
+                                                  const BusinessCreator &create,
+                                                  BusinessRequirements required = {},
+                                                  DensityEvidence evidence = DensityEvidence::FromInstance)
 {
     if (!current || current != QApplication::style() || !create)
     {
@@ -51,11 +105,18 @@ using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
     std::unique_ptr<QStyle> supplied = create();
     if (!supplied)
     {
+        if (required.m_density)
+        {
+            return rejectDensity(BaseDiagnostics::densityRebuildFailed(),
+                                 QStringLiteral("No style was created for the required density."),
+                                 *required.m_density);
+        }
         return rejectBase(BaseDiagnostics::businessCreationEmpty(),
                           QStringLiteral("The business creator returned no style."));
     }
     // MenuBase 是宿主自己的 final 实现。展示名称或 QObject 名称都不能证明实现身份。
-    if (!dynamic_cast<MenuBase *>(supplied.get()))
+    const MenuBase *business = dynamic_cast<MenuBase *>(supplied.get());
+    if (!business)
     {
         return rejectBase(BaseDiagnostics::businessImplementationMismatch(),
                           QStringLiteral("The supplied style is not the requested business implementation."));
@@ -65,7 +126,53 @@ using BusinessCreator = std::function<std::unique_ptr<QStyle>()>;
         return rejectBase(BaseDiagnostics::businessSourceChanged(),
                           QStringLiteral("The current business style changed during creation."));
     }
+    if (required.m_density && evidence == DensityEvidence::Unavailable)
+    {
+        return rejectDensity(BaseDiagnostics::densityUnconfirmed(),
+                             QStringLiteral("The supplied density could not be confirmed."),
+                             *required.m_density);
+    }
+    const MenuBase::Settings actual = business->settings();
+    if (required.m_density && actual.m_density != *required.m_density)
+    {
+        const DiagnosticArgumentsCreationResult details =
+            DiagnosticArguments::create({{QStringLiteral("required"), densityName(*required.m_density)},
+                                         {QStringLiteral("actual"), densityName(actual.m_density)}});
+        return rejectBase(BaseDiagnostics::densityMismatch(),
+                          QStringLiteral("The supplied menu density does not match."),
+                          *details.valueOrNull());
+    }
+    if (required.m_animations && actual.m_animations != *required.m_animations)
+    {
+        const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+            {{QStringLiteral("required"), *required.m_animations}, {QStringLiteral("actual"), actual.m_animations}});
+        return rejectBase(BaseDiagnostics::animationMismatch(),
+                          QStringLiteral("The supplied animation setting does not match."),
+                          *details.valueOrNull());
+    }
     return deliverBase(std::move(supplied));
+}
+
+using DensityCreator = std::function<std::unique_ptr<QStyle>(MenuBase::Density)>;
+
+/** @brief 仅按应用持有的原密度重建。缺失原值时不猜测；无可靠依据时不交付。 */
+[[nodiscard]] inline BaseDelivery rebuildSavedDensity(QPointer<MenuBase> current,
+                                                      std::optional<MenuBase::Density> saved,
+                                                      const DensityCreator &create,
+                                                      DensityEvidence evidence = DensityEvidence::FromInstance)
+{
+    if (!saved)
+    {
+        return rejectBase(BaseDiagnostics::savedDensityMissing(),
+                          QStringLiteral("The original menu density is unavailable."));
+    }
+    if (!create)
+    {
+        return rejectDensity(BaseDiagnostics::densityRebuildFailed(),
+                             QStringLiteral("No density-aware creation path is available."),
+                             *saved);
+    }
+    return rebuildBusiness(current, [&create, saved]() { return create(*saved); }, {saved, {}}, evidence);
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BUSINESSSUPPLY_H
