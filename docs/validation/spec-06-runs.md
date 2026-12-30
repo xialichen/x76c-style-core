@@ -57,7 +57,7 @@
 
 - **#105 · 独立后端重试**：四环境 Debug、Release 均运行 Widgets 测试和业务源码宿主。复核真实失败后的独立换色、新授权和旧目标失效时的拦截。
 
-- **#106 · 完整业务宿主**：用[完整开发预设](build.md#示例-a-和-b)在下列四套环境各复跑 Debug、Release。路径 A 不需要 Widgets 或显示服务。路径 B 的编译与运行 Qt 版本一致；平台插件按 `QT_DEBUG_PLUGINS=1` 的实际加载记录核对。Linux 另核对 `moc` 和加载器的库路径，按 Qt 5 → 6 → 5 复跑，均来自相应套件。
+- **#106 · 完整业务宿主**：用[完整开发预设](build.md#示例-abc)在下列四套环境各复跑 Debug、Release。路径 A 不需要 Widgets 或显示服务。路径 B 的编译与运行 Qt 版本一致；平台插件按 `QT_DEBUG_PLUGINS=1` 的实际加载记录核对。Linux 另核对 `moc` 和加载器的库路径，按 Qt 5 → 6 → 5 复跑，均来自相应套件。
 
   | 环境 | CMake（Ninja Multi-Config） | 编译和运行 Qt | 平台插件（Debug / Release） |
   | --- | --- | --- | --- |

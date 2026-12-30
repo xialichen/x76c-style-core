@@ -4,7 +4,7 @@
 #include <QColor>
 #include <QImage>
 
-namespace x76c::style::tests
+namespace x76c::style::examples
 {
 // 只在这个翻译单元内允许宿主设置全局外观，避免掩盖联合预览实际调用的内联入口。
 void setHostControlPalette(const QPalette &palette)
@@ -19,13 +19,12 @@ QPointer<QStyle> installHostAlternative()
     return selected;
 }
 
-void PreviewAppearance::establish()
+QPointer<MenuBase> PreviewAppearance::establish()
 {
     setAttribute(Qt::WA_ShowWithoutActivating);
     show();
-    QApplication::setStyle(new QCommonStyle());
     m_styleChanges = 0;
-    m_style = new PreviewBusinessStyle();
+    m_style = new MenuBase(MenuBase::Density::Standard);
     QApplication::setStyle(m_style);
     CHECK(m_styleChanges > 0 && QApplication::style() == m_style);
 
@@ -44,11 +43,21 @@ void PreviewAppearance::establish()
     m_font = QApplication::font();
     m_palette = QApplication::palette();
     CHECK(m_font.pixelSize() == 19 && m_palette == palette);
-    checkControls();
+    qInfo("host setup: style=%d", m_styleChanges);
     m_styleChanges = m_fontChanges = m_paletteChanges = 0;
     m_style->m_paletteCalls = 0;
     m_refreshes = 0;
     verify("baseline");
+    return m_style;
+}
+
+void PreviewAppearance::exerciseControls()
+{
+    checkControls();
+    m_styleChanges = m_fontChanges = m_paletteChanges = 0;
+    m_style->m_paletteCalls = 0;
+    m_refreshes = 0;
+    verify("control-restore");
     for (QEvent::Type type : {QEvent::StyleChange, QEvent::ApplicationFontChange, QEvent::ApplicationPaletteChange})
     {
         QEvent refresh(type);
@@ -81,4 +90,4 @@ void PreviewAppearance::checkControls()
           m_style->m_paletteCalls);
     CHECK(m_fontChanges >= 2 && m_paletteChanges >= 2 && m_style->m_paletteCalls >= 2);
 }
-} // namespace x76c::style::tests
+} // namespace x76c::style::examples

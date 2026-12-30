@@ -1,0 +1,290 @@
+#include "PreviewSequence.h"
+#include "ButtonPixels.h"
+#include "MenuBase.h"
+
+#include <x76c/style/Color.h>
+#include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Dimension.h>
+#include <x76c/style/Result.h>
+#include <x76c/style/ThemeChangeSet.h>
+#include <x76c/style/ThemeDefinition.h>
+#include <x76c/style/ThemeSnapshot.h>
+#include <x76c/style/ThemeState.h>
+#include <x76c/style/ThemeStateChange.h>
+#include <x76c/style/TokenId.h>
+#include <x76c/style/TypeRegistry.h>
+
+#include <QApplication>
+#include <QObject>
+#include <QPalette>
+#include <QString>
+#include <QStyle>
+#include <vector>
+
+namespace x76c::style::examples
+{
+namespace
+{
+const TokenId WIDTH = X76C_TOKEN_ID("border.width");
+const QColor PURPLE(128, 0, 128);
+
+// 保存真实的 2 → 3 通知，独立于描边样式从版本 1 恢复所使用的数据。
+class RecoveryObserver final : public QObject
+{
+public:
+    explicit RecoveryObserver(ThemeContext &context)
+    {
+        initConnections(context);
+    }
+
+    [[nodiscard]] ThemeStateChangePtr received() const
+    {
+        return m_received;
+    }
+
+private:
+    void initConnections(ThemeContext &context)
+    {
+        connect(&context,
+                &ThemeContext::sig_stateChanged,
+                this,
+                [this](ThemeStateChangePtr change) { m_received = change; });
+    }
+
+    ThemeStateChangePtr m_received;
+};
+
+struct Step final
+{
+    const QColor m_fill;
+    const QColor m_outline;
+    int m_width;
+    int m_margin;
+};
+
+/** @brief 输出通过真实画面核对的主体和边框颜色；留白来自样式度量调用而非宽度换算。 */
+void present(const ThemeContext &context,
+             const FillStyle &fill,
+             const OutlineStyle &outline,
+             ButtonPreview &filled,
+             ButtonPreview &outlined,
+             const Step &expected)
+{
+    CHECK(filled.isEnabled() && outlined.isEnabled() && filled.size() == outlined.size());
+    CHECK(filled.text() == outlined.text() && filled.font() == outlined.font());
+    CHECK(fill.state() && fill.state()->appearance() == EffectiveAppearance::Light);
+    CHECK(outline.state() && outline.state()->appearance() == EffectiveAppearance::Light);
+    const Adoption solid = fill.adoption();
+    CHECK(outline.adoption());
+    const Adoption stroke = *outline.adoption();
+    CHECK(solid.m_active && stroke.m_active && solid.m_diagnostics.isEmpty());
+    QString reason = QStringLiteral("none");
+    if (!stroke.m_diagnostics.isEmpty())
+    {
+        CHECK(stroke.m_diagnostics.size() == 1);
+        const std::optional<ConsumerDiagnostics::MissingValueDetails> details =
+            ConsumerDiagnostics::missingValueDetails(stroke.m_diagnostics.front());
+        CHECK(details && details->m_token == WIDTH);
+        reason = QStringLiteral("missing:") + details->m_token.toString();
+    }
+    const QColor body = checkFill(filled, expected.m_fill, Qt::white);
+    const QColor edge = checkOutline(outlined, expected.m_outline, expected.m_width, Qt::white);
+    const int margin = outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined);
+    CHECK(margin == expected.m_margin);
+    qInfo("C%llu context=%llu fill=%llu/%llu outline=%llu/%llu diagnostic=%s body=%s edge=%s width=%d margin=%d "
+          "text=white Light",
+          static_cast<unsigned long long>(context.revision() + 2),
+          static_cast<unsigned long long>(context.revision()),
+          static_cast<unsigned long long>(solid.m_attempt.m_revision),
+          static_cast<unsigned long long>(solid.m_active->m_revision),
+          static_cast<unsigned long long>(stroke.m_attempt.m_revision),
+          static_cast<unsigned long long>(stroke.m_active->m_revision),
+          qPrintable(reason),
+          qPrintable(body.name()),
+          qPrintable(edge.name()),
+          expected.m_width,
+          margin);
+}
+} // namespace
+
+void checkAdopted(const Adoption &received, const QUuid &source, quint64 version, quint64 changes)
+{
+    CHECK(received.m_initialCount == 1 && received.m_changeCount == changes);
+    CHECK(received.m_attempt.m_source == source && received.m_attempt.m_revision == version);
+    CHECK(received.m_status == Adoption::Status::Adopted && received.m_active);
+    CHECK(received.m_diagnostics.isEmpty());
+    CHECK(received.m_active->m_source == source && received.m_active->m_revision == version);
+}
+
+void checkPair(ButtonPreview &filled, ButtonPreview &outlined, const QColor &accent, const QColor &text)
+{
+    CHECK(filled.isEnabled() && outlined.isEnabled() && filled.size() == outlined.size());
+    CHECK(filled.text() == outlined.text() && filled.font() == outlined.font());
+    checkFill(filled, accent, text);
+    checkOutline(outlined, accent, 2, text);
+    CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
+}
+
+ThemePreparationResult removeUpperWidth(std::optional<int> lowerWidth, ThemePreparationOptions options)
+{
+    const TokenId accent = X76C_TOKEN_ID("color.accent");
+    std::vector<ThemeDefinition::Entry> entries = {
+        {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#ffffff"))}};
+    if (lowerWidth)
+    {
+        entries.emplace_back(WIDTH, TokenDefinition::literal(*lowerWidth));
+    }
+    const Result<ThemeDefinition> base = ThemeDefinition::create(entries);
+    const Result<ThemeLayer> top = ThemeLayer::create(
+        {{accent, TokenDefinition::literal(QStringLiteral("#00ff00"))}, {WIDTH, TokenDefinition::literal(2)}});
+    ThemeLayer edited = top.value();
+    const ThemePatch patch = ThemePatch::batch(
+        {ThemePatch::set(accent, TokenDefinition::literal(QStringLiteral("#800080"))), ThemePatch::remove(WIDTH)});
+    const Result<PatchChange> applied = patch.apply(&edited);
+    CHECK(applied.value() == PatchChange::Changed && !edited.find(WIDTH));
+    return ThemePreparation::prepare(base.value(), {edited}, {}, options);
+}
+
+void sharedPreview(PreviewAppearance &probe)
+{
+    const QPalette palette = QApplication::palette();
+    CHECK(palette.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
+    CHECK(palette.color(QPalette::Active, QPalette::Button) == QColor(128, 128, 128));
+    const QUuid source = QUuid::createUuid();
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    FillStyle fill(context, source);
+    std::unique_ptr<OutlineStyle> outline =
+        OutlineStyle::create(std::make_unique<MenuBase>(MenuBase::Density::Compact));
+    CHECK(outline);
+    outline->bind(context, source);
+    CHECK(outline->ready() && outline->adoption());
+    checkAdopted(fill.adoption(), source, 0, 0);
+    checkAdopted(*outline->adoption(), source, 0, 0);
+    CHECK(!fill.adoption().m_previousRevision && !outline->adoption()->m_previousRevision);
+    CHECK(fill.adoption().m_instance != outline->adoption()->m_instance);
+    CHECK(fill.state() && fill.state()->appearance() == EffectiveAppearance::Light);
+    CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
+    ButtonPreview filled(fill);
+    ButtonPreview outlined(*outline);
+    CHECK(context.revision() == 0);
+    present(context, fill, *outline, filled, outlined, {Qt::blue, Qt::blue, 2, 8});
+    probe.verify("initial");
+    CHECK(QApplication::palette() == palette);
+
+    const ThemeSubmissionResult submitted = context.submit(previewTheme(QStringLiteral("#00ff00"), 2));
+    CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
+    checkAdopted(fill.adoption(), source, 1, 1);
+    CHECK(fill.adoption().m_previousRevision == 0 && outline->adoption()->m_previousRevision == 0);
+    checkAdopted(outline->adoption().value(), source, 1, 1);
+    CHECK(fill.state()->appearance() == EffectiveAppearance::Light);
+    CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
+    present(context, fill, *outline, filled, outlined, {Qt::green, Qt::green, 2, 8});
+    probe.verify("adopt");
+    CHECK(QApplication::palette() == palette);
+
+    const ThemePreparationResult purple = removeUpperWidth();
+    CHECK(purple.succeeded() && purple.compatibility() == ContractCompatibility::Compatible);
+    CHECK(purple.definition() && !purple.definition()->find(WIDTH));
+    CHECK(!purple.snapshot()->contains(WIDTH));
+    const ThemeSubmissionResult changed = context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light));
+    CHECK(changed.status() == ThemeSubmissionResult::Status::Changed && changed.confirmedRevision() == 2);
+    checkAdopted(fill.adoption(), source, 2, 2);
+    const Adoption retained = outline->adoption().value();
+    CHECK(fill.adoption().m_previousRevision == 1 && retained.m_previousRevision == 1);
+    CHECK(retained.m_initialCount == 1 && retained.m_changeCount == 2);
+    CHECK(retained.m_attempt.m_source == source && retained.m_attempt.m_revision == 2);
+    CHECK(retained.m_status == Adoption::Status::Retained && retained.m_active);
+    CHECK(retained.m_active->m_source == source && retained.m_active->m_revision == 1);
+    CHECK(retained.m_diagnostics.size() == 1);
+    const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+        ConsumerDiagnostics::missingValueDetails(retained.m_diagnostics.front());
+    CHECK(missing && missing->m_token == WIDTH && missing->m_expected == previewType(QStringLiteral("Dimension")));
+    present(context, fill, *outline, filled, outlined, {PURPLE, Qt::green, 2, 8});
+    CHECK(context.revision() == 2 && QApplication::palette() == palette);
+    probe.verify("reject");
+
+    RecoveryObserver observer(context);
+    const ThemeSubmissionResult restored = context.submit(previewTheme(QStringLiteral("#800080"), 4));
+    CHECK(restored.status() == ThemeSubmissionResult::Status::Changed && restored.confirmedRevision() == 3);
+    const ThemeStateChangePtr recovery = observer.received();
+    CHECK(recovery && recovery->previousRevision() == 2 && recovery->currentRevision() == 3);
+    CHECK(!recovery->appearanceChanged() && recovery->changes().entries().size() == 1);
+    CHECK(recovery->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
+    checkAdopted(fill.adoption(), source, 3, 3);
+    checkAdopted(outline->adoption().value(), source, 3, 3);
+    CHECK(fill.adoption().m_previousRevision == 2 && outline->adoption()->m_previousRevision == 2);
+    CHECK(outline->adoption()->m_diagnostics.isEmpty());
+    CHECK(outline->state() && outline->state()->appearance() == EffectiveAppearance::Light);
+    const ThemeSnapshot active = outline->state()->snapshot();
+    const std::optional<DesignValue> ink = active.designValue(X76C_TOKEN_ID("color.accent"));
+    const Result<Color> expected = Color::from8Bit({128, 0, 128});
+    CHECK(ink && ink->asColor() == expected.value());
+    const std::optional<DesignValue> width = active.designValue(WIDTH);
+    CHECK(width && width->asDimension() && width->asDimension().value().pixels() == 4);
+    present(context, fill, *outline, filled, outlined, {PURPLE, PURPLE, 4, 10});
+    CHECK(context.revision() == 3 && QApplication::palette() == palette);
+    probe.verify("recover");
+    fill.unbind();
+    probe.verify("cancel-fill");
+    outline->unbind();
+    probe.verify("cancel-outline");
+}
+
+void highlightOnly()
+{
+    const QPalette original = QApplication::palette();
+    CHECK(original.color(QPalette::Active, QPalette::Highlight) == QColor(255, 165, 0));
+    GreenPair pair;
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkPair(filled, outlined, Qt::green);
+    QPalette red = original;
+    red.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
+    setHostControlPalette(red);
+    checkPair(filled, outlined, Qt::green);
+    CHECK(QApplication::palette() == red);
+    CHECK(QApplication::palette().color(QPalette::Active, QPalette::Highlight) == Qt::red);
+    CHECK(pair.m_context.revision() == 1);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 1, 1);
+    checkAdopted(*pair.m_outline->adoption(), pair.m_source, 1, 1);
+    qInfo("control highlight: orange -> red, context=1 body=edge=green");
+    setHostControlPalette(original);
+    CHECK(QApplication::palette() == original);
+}
+
+void textOnly()
+{
+    const QPalette original = QApplication::palette();
+    CHECK(original.color(QPalette::Active, QPalette::ButtonText) == Qt::black);
+    GreenPair pair;
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkPair(filled, outlined, Qt::green);
+    const ThemeState cyanText = previewTheme(QStringLiteral("#00ff00"), 2, QStringLiteral("#00ffff"));
+    CHECK(pair.m_context.submit(cyanText).confirmedRevision() == 2);
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 2, 2);
+    checkAdopted(*pair.m_outline->adoption(), pair.m_source, 2, 2);
+    checkPair(filled, outlined, Qt::green, Qt::cyan);
+    qInfo("control text: white -> cyan, context=2 body=edge=green");
+    CHECK(QApplication::palette() == original);
+}
+
+void lowerWidthRemains()
+{
+    GreenPair pair;
+    const ThemePreparationResult purple = removeUpperWidth(4);
+    CHECK(purple.succeeded() && purple.definition() && purple.definition()->find(WIDTH));
+    const std::optional<DesignValue> width = purple.snapshot()->designValue(WIDTH);
+    CHECK(width && width->asDimension());
+    CHECK(width->asDimension().value().pixels() == 4);
+    CHECK(pair.m_context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light)).confirmedRevision() == 2);
+    const Adoption adopted = pair.m_outline->adoption().value();
+    checkAdopted(adopted, pair.m_source, 2, 2);
+    CHECK(adopted.m_diagnostics.isEmpty());
+    ButtonPreview outlined(*pair.m_outline);
+    checkOutline(outlined, PURPLE, 4, Qt::white);
+    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 10);
+    qInfo("control lower width: adopted=2 edge=purple width=4 margin=10");
+}
+
+} // namespace x76c::style::examples

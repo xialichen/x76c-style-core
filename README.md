@@ -12,7 +12,18 @@ X76C StyleCore 是面向独立 Qt 样式库的共享基础设施。它让样式�
 
 在已配置 Qt 套件的环境中，用 `cmake -S . -B build/examples -DX76C_STYLECORE_BUILD_EXAMPLES=ON` 配置，再用 `cmake --build build/examples --config Debug --target X76CPathA` 构建[主题快照检查工具](examples/ThemeSnapshotHost/)。它只依赖核心，不需要应用对象、主题上下文或显示服务。
 
-配置时另加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON` 可构建 `X76CPathB`。在图形会话中运行这个[业务样式宿主](examples/BusinessStyleHost/)，它会短暂显示选区、检查实际绘制，演示单次授权换色以及 Ocean → Forest 部分完成后的重试与免写，然后自动退出。见[完整开发预设和复跑步骤](docs/validation/build.md#示例-a-和-b)。
+配置时另加 `-DX76C_STYLECORE_BUILD_WIDGETS=ON` 可构建两个图形示例。它们短暂显示窗口，检查实际绘制，输出结果后自动退出，不需要启用测试。
+
+-   `X76CPathB`：[业务样式宿主](examples/BusinessStyleHost/)保留应用自己的样式，演示单次授权换色以及 Ocean → Forest 部分完成后的重试与免写。
+-   `X76CPathC`：[独立样式预览](examples/StylePreviewHost/)让两款按钮样式共用一个主题上下文。观察 `C4`：填充已变紫，描边因为缺少 `border.width` 仍是绿色。`outline=2/1` 表示收到版本 2、实际使用版本 1。`C5` 只补回宽度，描边也变紫，留白从 8 变成 10。
+
+```sh
+cmake -S . -B build/preview -G "Ninja Multi-Config" -DCMAKE_PREFIX_PATH="${QT_PREFIX:?}" \
+    -DX76C_STYLECORE_BUILD_EXAMPLES=ON -DX76C_STYLECORE_BUILD_WIDGETS=ON
+cmake --build build/preview --config Release --target X76CPathC
+```
+
+在对应 Qt 的图形会话中运行 `build/preview/examples/Release/X76CPathC`；Windows 默认动态构建运行 `build/preview/src/core/Release/X76CPathC.exe`。参见[完整开发预设](docs/validation/build.md#示例-abc)和[独立预览接入](docs/validation/build.md#独立样式预览宿主)。
 
 ## 创建第一个 Token 标识
 
