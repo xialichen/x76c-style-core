@@ -6,9 +6,12 @@
 #include "PreviewTheme.h"
 
 #include <QObject>
+#include <variant>
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Diagnostic.h>
 #include <x76c/style/Dimension.h>
+#include <x76c/style/Duration.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
@@ -416,6 +419,148 @@ void retainCandidateAfterHostChoice()
     CHECK(pair.m_context.revision() == 3 && selected && selected == QApplication::style());
     checkOriginalPairAtThree(pair);
 }
+
+void checkRetainedGreen(const GreenPair &pair, const Adoption &report)
+{
+    CHECK(report.m_status == Adoption::Status::Retained && report.m_active);
+    CHECK(report.m_active->m_source == pair.m_source && report.m_active->m_revision == 1);
+    CHECK(report.m_attempt.m_source == pair.m_source && report.m_attempt.m_revision == 2);
+    CHECK(report.m_previousRevision == 1 && report.m_initialCount == 1 && report.m_changeCount == 2);
+    ButtonPreview outlined(*pair.m_outline);
+    checkOutline(outlined, Qt::green, 2, Qt::white);
+    CHECK(outlined.style()->pixelMetric(QStyle::PM_ButtonMargin, nullptr, &outlined) == 8);
+}
+
+enum class TextInput
+{
+    White,
+    Missing
+};
+
+ThemeSnapshot submitWithoutContract(GreenPair &pair, const TokenDefinition &width, TextInput text = TextInput::White)
+{
+    const TypeId color = previewType(QStringLiteral("Color"));
+    std::vector<ThemeDefinition::Entry> entries = {
+        {X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#800080"), color)}, {WIDTH, width}};
+    if (text == TextInput::White)
+    {
+        entries.emplace_back(X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#ffffff"), color));
+    }
+    const ThemePreparationResult prepared = ThemePreparation::prepareDeclarations(entries);
+    CHECK(prepared.succeeded() && prepared.compatibility() == ContractCompatibility::NotProvided &&
+          prepared.snapshot());
+    const ThemeSnapshot snapshot = prepared.snapshot().value();
+    const ThemeSubmissionResult submitted = pair.m_context.submit(ThemeState(snapshot, EffectiveAppearance::Light));
+    CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 2);
+    const ThemeSnapshot active = pair.m_context.state().snapshot();
+    CHECK(ThemeChangeSet::compare(snapshot, active).isEmpty());
+    const Result<DesignType> dimension = TypeRegistry{}.find(previewType(QStringLiteral("Dimension")));
+    CHECK(dimension.hasValue());
+    CHECK(std::holds_alternative<ThemeSnapshot::TypeMismatch>(active.lookupDesign(WIDTH, dimension.value())));
+    return active;
+}
+
+void durationIsNotAWidth()
+{
+    GreenPair pair;
+    const TypeId duration = previewType(QStringLiteral("Duration"));
+    const ThemeSnapshot snapshot = submitWithoutContract(pair, TokenDefinition::literal(4, duration));
+    CHECK(pair.m_outline->adoption());
+    const Adoption refused = pair.m_outline->adoption().value();
+    checkRetainedGreen(pair, refused);
+    CHECK(!refused.m_diagnostics.isEmpty());
+    for (const Diagnostic &problem : refused.m_diagnostics)
+    {
+        const std::optional<ConsumerDiagnostics::TypeMismatchDetails> wrong =
+            ConsumerDiagnostics::typeMismatchDetails(problem);
+        CHECK(wrong && wrong->m_token == WIDTH && wrong->m_expected == previewType(QStringLiteral("Dimension")));
+        CHECK(std::get<TypeId>(wrong->m_actual) == duration);
+    }
+    const std::optional<DesignValue> width = snapshot.designValue(WIDTH);
+    CHECK(width && width->asDuration() && width->asDuration()->milliseconds() == 4);
+    CHECK(!width->asDimension() && !snapshot.nativeValue<int>(WIDTH));
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 2, 2);
+    ButtonPreview filled(pair.m_fill);
+    checkFill(filled, PURPLE, Qt::white);
+}
+
+void nativeIntegerIsNotAWidth()
+{
+    GreenPair pair;
+    const ThemeSnapshot snapshot = submitWithoutContract(pair, TokenDefinition::literal(4));
+    CHECK(pair.m_outline->adoption());
+    const Adoption refused = pair.m_outline->adoption().value();
+    checkRetainedGreen(pair, refused);
+    CHECK(!refused.m_diagnostics.isEmpty());
+    for (const Diagnostic &problem : refused.m_diagnostics)
+    {
+        const std::optional<ConsumerDiagnostics::TypeMismatchDetails> wrong =
+            ConsumerDiagnostics::typeMismatchDetails(problem);
+        CHECK(wrong && wrong->m_token == WIDTH && wrong->m_expected == previewType(QStringLiteral("Dimension")));
+        CHECK(std::get<ConsumerDiagnostics::NativeType>(wrong->m_actual) == ConsumerDiagnostics::NativeType::Int);
+    }
+    CHECK(snapshot.nativeValue<int>(WIDTH) == 4 && !snapshot.designValue(WIDTH));
+    checkAdopted(pair.m_fill.adoption(), pair.m_source, 2, 2);
+    CHECK(pair.m_fill.state() && pair.m_fill.state()->snapshot().nativeValue<int>(WIDTH) == 4);
+    ButtonPreview filled(pair.m_fill);
+    checkFill(filled, PURPLE, Qt::white);
+}
+
+void missingTextAndWrongWidth()
+{
+    GreenPair pair;
+    CHECK(pair.m_outline->adoption());
+    const QUuid instance = pair.m_outline->adoption()->m_instance;
+    const TypeId duration = previewType(QStringLiteral("Duration"));
+    const ThemeSnapshot snapshot =
+        submitWithoutContract(pair, TokenDefinition::literal(4, duration), TextInput::Missing);
+    CHECK(pair.m_outline->adoption());
+    const Adoption refused = pair.m_outline->adoption().value();
+    CHECK(!instance.isNull() && refused.m_instance == instance && instance != pair.m_fill.adoption().m_instance);
+    checkRetainedGreen(pair, refused);
+    bool missingText = false;
+    bool wrongWidth = false;
+    for (const Diagnostic &problem : refused.m_diagnostics)
+    {
+        if (problem.id() == ConsumerDiagnostics::missingValue())
+        {
+            const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+                ConsumerDiagnostics::missingValueDetails(problem);
+            CHECK(missing && missing->m_token == X76C_TOKEN_ID("color.text") &&
+                  missing->m_expected == previewType(QStringLiteral("Color")));
+            missingText = true;
+        }
+        else
+        {
+            const std::optional<ConsumerDiagnostics::TypeMismatchDetails> wrong =
+                ConsumerDiagnostics::typeMismatchDetails(problem);
+            CHECK(wrong && wrong->m_token == WIDTH && wrong->m_expected == previewType(QStringLiteral("Dimension")));
+            CHECK(std::get<TypeId>(wrong->m_actual) == duration);
+            wrongWidth = true;
+        }
+    }
+    CHECK(missingText && wrongWidth);
+    const Adoption fill = pair.m_fill.adoption();
+    CHECK(fill.m_status == Adoption::Status::Retained && fill.m_active && fill.m_active->m_revision == 1);
+    CHECK(fill.m_attempt.m_source == pair.m_source && fill.m_attempt.m_revision == 2 && !fill.m_diagnostics.isEmpty());
+    for (const Diagnostic &problem : fill.m_diagnostics)
+    {
+        const std::optional<ConsumerDiagnostics::MissingValueDetails> missing =
+            ConsumerDiagnostics::missingValueDetails(problem);
+        CHECK(missing && missing->m_token == X76C_TOKEN_ID("color.text") &&
+              missing->m_expected == previewType(QStringLiteral("Color")));
+    }
+    ButtonPreview filled(pair.m_fill);
+    checkFill(filled, Qt::green, Qt::white);
+    const ThemeSnapshot reader = pair.m_context.state().snapshot();
+    CHECK(pair.m_context.revision() == 2 && ThemeChangeSet::compare(snapshot, reader).isEmpty());
+    CHECK(!reader.contains(X76C_TOKEN_ID("color.text")));
+    const std::optional<DesignValue> width = reader.designValue(WIDTH);
+    CHECK(width && width->asDuration() && width->asDuration()->milliseconds() == 4);
+    const std::optional<DesignValue> accent = reader.designValue(X76C_TOKEN_ID("color.accent"));
+    const Result<Color> purple = Color::from8Bit({128, 0, 128});
+    CHECK(accent && accent->asColor() == purple.value());
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -430,5 +575,8 @@ int main(int argc, char **argv)
     oneAccentContract();
     abandonCandidate();
     retainCandidateAfterHostChoice();
+    durationIsNotAWidth();
+    nativeIntegerIsNotAWidth();
+    missingTextAndWrongWidth();
     return 0;
 }
