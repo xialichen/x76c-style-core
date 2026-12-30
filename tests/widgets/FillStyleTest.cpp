@@ -86,11 +86,31 @@ void fillWithoutWidth()
     checkFill(button, Qt::green, Qt::white);
     CHECK(QApplication::style() == original && QApplication::palette() == palette);
 }
+
+void recoverBothColors()
+{
+    ThemeContext context(colors(QStringLiteral("#00ff00")));
+    FillStyle fill(context, QUuid::createUuid());
+    ButtonPreview button(fill);
+    checkFill(button, Qt::green, Qt::white);
+    const Result<TypeId> color = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Color"));
+    const ThemePreparationResult partial = ThemePreparation::prepareDeclarations(
+        {{ACCENT, TokenDefinition::literal(QStringLiteral("#800080"), color.value())}});
+    CHECK(partial.succeeded());
+    CHECK(context.submit(ThemeState(*partial.snapshot(), EffectiveAppearance::Light)).confirmedRevision() == 1);
+    CHECK(fill.adoption().m_status == Adoption::Status::Retained);
+    checkFill(button, Qt::green, Qt::white);
+    CHECK(context.submit(colors(QStringLiteral("#800080"))).confirmedRevision() == 2);
+    CHECK(fill.adoption().m_status == Adoption::Status::Adopted && fill.adoption().m_active &&
+          fill.adoption().m_active->m_revision == 2);
+    checkFill(button, QColor(128, 0, 128), Qt::white);
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     fillWithoutWidth();
+    recoverBothColors();
     return 0;
 }
