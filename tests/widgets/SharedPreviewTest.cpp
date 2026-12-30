@@ -11,6 +11,7 @@
 #include "PreviewAppearance.h"
 #include "PreviewSequence.h"
 #include "PreviewTheme.h"
+#include <QStyleFactory>
 
 #include <QObject>
 #include <variant>
@@ -56,6 +57,11 @@
 
 namespace x76c::style::examples
 {
+std::unique_ptr<QStyle> createHostStyle(const QString &name)
+{
+    return std::unique_ptr<QStyle>(QStyleFactory::create(name));
+}
+
 ThemeSubmissionResult HostSubmissions::submit(ThemeContext &context, const ThemeState &state)
 {
     ++m_count;

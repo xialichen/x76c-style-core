@@ -94,10 +94,11 @@ inline BaseDelivery rejectCreation(PreviewImplementation selected, CreationFailu
                       *details.valueOrNull());
 }
 
-using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementation, std::optional<MenuBase::Density>)>;
+using SelectedCreator = std::function<std::unique_ptr<QStyle>(std::optional<MenuBase::Density>)>;
+using PreviewSources = std::function<SelectedCreator(PreviewImplementation)>;
 
 /** @brief 仅按明确要求向可信的宿主创建方申请一次，不把建议提升为选择。空创建途径表示指定实现不可用。 */
-[[nodiscard]] inline BaseDelivery supplySelected(const PreviewRequest &request, const SelectedCreator &create)
+[[nodiscard]] inline BaseDelivery supplySelected(const PreviewRequest &request, const PreviewSources &sources)
 {
     const PreviewRequirement &proxy = request.m_proxy;
     const PreviewRequirement &application = request.m_application;
@@ -134,11 +135,12 @@ using SelectedCreator = std::function<std::unique_ptr<QStyle>(PreviewImplementat
                           QStringLiteral("The selected implementation does not support business menu density."),
                           *details.valueOrNull());
     }
+    const SelectedCreator create = sources ? sources(*selected) : SelectedCreator{};
     if (!create)
     {
         return rejectCreation(*selected, CreationFailure::Unavailable);
     }
-    std::unique_ptr<QStyle> base = create(*selected, density);
+    std::unique_ptr<QStyle> base = create(density);
     if (!base)
     {
         return rejectCreation(*selected, CreationFailure::NoInstance);
