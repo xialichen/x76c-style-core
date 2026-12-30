@@ -1,7 +1,9 @@
 """在一次性仓库和独立目录通过命令行验证维护工具。"""
 
+from hashlib import sha256
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -142,6 +144,44 @@ class ArchivesTest(Repository):
         self.tar.unlink()
         self.package(error="exists")
         self.package("check", error=self.tar.name)
+
+
+class DownloadTest(Repository):
+    def setUp(self):
+        super().setUp()
+        self.tool("archives.py", "build", self.first, "0.1.0", self.output)
+        self.originals = self.output / "assets"
+        self.download = self.root / "download"
+        shutil.copytree(self.originals, self.download)
+        self.sums = self.download / "SHA256SUMS"
+        self.zipped = self.download / "x76c-style-core-0.1.0-source.zip"
+
+    def verify(self, *args, error=None):
+        self.tool("verify.py", "0.1.0", self.download, *args, error=error, cwd=self.download)
+
+    def test_incomplete_or_unexpected_records_and_missing_archive(self):
+        self.verify("--originals", self.originals)
+        first, second = self.sums.read_bytes().splitlines(keepends=True)
+        for malformed in (first, second, first + first, first + second + first.replace(b"zip", b"exe")):
+            self.sums.write_bytes(malformed)
+            self.verify(error="SHA256SUMS")
+        self.sums.write_bytes(first + second)
+        self.zipped.unlink()
+        self.verify(error=self.zipped.name)
+
+    def test_self_consistent_replacement_does_not_match_originals(self):
+        before = self.zipped.read_bytes()
+        with zipfile.ZipFile(self.zipped) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        with zipfile.ZipFile(self.zipped, "w", zipfile.ZIP_STORED) as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        self.verify(error="SHA256SUMS")
+        old = sha256(before).hexdigest().encode()
+        new = sha256(self.zipped.read_bytes()).hexdigest().encode()
+        self.sums.write_bytes(self.sums.read_bytes().replace(old, new))
+        self.verify()
+        self.verify("--originals", self.originals, error="original")
 
 
 if __name__ == "__main__":

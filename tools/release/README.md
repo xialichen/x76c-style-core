@@ -31,3 +31,16 @@ python3 tools/release/archives.py check "$COMMIT" 0.1.0 "$TRIAL"
 ```
 
 `assets/` 中的 ZIP 和 tar.gz 解压后均为 `x76c-style-core-0.1.0/`。检查针对各自独立的解压内容：先与指定提交的路径、种类、文件字节比对，再互相比较。外层 `manifest.json` 不入包，不要求两种压缩器或重复运行的压缩字节相同。另从实际解压目录构建，核对 `CMakeCache.txt` 的 `CMAKE_PROJECT_VERSION`；这一步不由制包程序执行。
+
+## 校验附件与原件
+
+制包时在 `assets/` 内写出 `SHA256SUMS`：ZIP、tar.gz 各一行，按此顺序使用小写摘要、两个空格、文件名和 LF。外部 `manifest.json` 同时记录三件附件的摘要，与提交一起留存。保留这份独立原件，回读时不要重新制包。
+
+下载者可单独携带来自可信位置的 `verify.py`，无需 Git 或源码树。`DOWNLOAD` 为下载三件套的目录。第一条只核实清单与两份压缩包；维护者还应对照独立留存的原件执行第二条：
+
+```sh
+python3 tools/release/verify.py 0.1.0 "$DOWNLOAD"
+python3 tools/release/verify.py 0.1.0 "$DOWNLOAD" --originals "$TRIAL/assets"
+```
+
+检查按约定的版本、文件名和两条记录进行。不能只执行下载清单列出的项目，否则漏掉一条记录也可能成功。压缩字节变化后旧清单不再适用；两个包和清单一起被换掉，内部仍可能一致。来源核对另见[正式源码包与校验](../../docs/engineering/versioning.md#正式源码包与校验)，不能用 SHA-256 代替发行证明。
