@@ -2,6 +2,7 @@
 
 #include <x76c/style/Color.h>
 #include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/Dimension.h>
 #include <x76c/style/Result.h>
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeSnapshot.h>
@@ -11,8 +12,11 @@
 
 #include <QColor>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRectF>
 #include <QString>
 #include <QStyleOptionButton>
+#include <algorithm>
 #include <optional>
 
 namespace x76c::style::examples
@@ -21,6 +25,7 @@ namespace
 {
 const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
 const TokenId TEXT = X76C_TOKEN_ID("color.text");
+const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
 
 QColor buttonColor(const ThemeState &state, const TokenId &token)
 {
@@ -78,6 +83,12 @@ void FillStyle::consider(const ThemeState &state, const QUuid &source, quint64 r
     {
         m_text = buttonColor(state, TEXT);
     }
+    if (!changes || changes->kind(RADIUS))
+    {
+        const std::optional<DesignValue> value = state.snapshot().designValue(RADIUS);
+        const std::optional<Dimension> radius = value ? value->asDimension() : std::nullopt;
+        m_radius = radius ? radius->pixels() : 0.0;
+    }
     m_state = state;
     m_adoption.m_status = Adoption::Status::Adopted;
     m_adoption.m_active = m_adoption.m_attempt;
@@ -98,7 +109,18 @@ void FillStyle::drawControl(ControlElement element,
     {
         return;
     }
-    painter->fillRect(button->rect, m_background);
+    if (m_radius > 0.0)
+    {
+        const QRectF rect(button->rect);
+        const qreal radius = std::min(m_radius, std::min(rect.width(), rect.height()) / 2.0);
+        QPainterPath path;
+        path.addRoundedRect(rect, radius, radius);
+        painter->fillPath(path, m_background);
+    }
+    else
+    {
+        painter->fillRect(button->rect, m_background);
+    }
     painter->save();
     painter->setPen(m_text);
     painter->drawText(button->rect, Qt::AlignCenter, button->text);

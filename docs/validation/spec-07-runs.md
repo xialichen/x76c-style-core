@@ -107,3 +107,9 @@
 - `Widgets.SharedPreview` 的 `unrelatedMaterial`（ADOPT-21）只为测试宿主引入 `tests/core/AcrylicMaterial.h`。同一定义下只有 `window.material` 修改。两个样式均采用新状态，宿主按类型身份从两份本地快照分别读到噪点 3 → 9，仍为绿底或绿边、黑字、宽 2。样式不解析材质。独立复制宿主时把该夹具与 `PreviewTheme.h` 放在同一包含目录。
 - `durationOnly`（ADOPT-34～35）从版本 5 的绿色、黑字、宽 2、Light 出发，仅修改 `animation.duration`。两个样式都从已采用快照读回 120 → 180 毫秒。6 与 7 之间不抓图或派发事件。只修改强调色后，根据两份实际采用记录独立核对 `6 → 7` 通知，结果均为 `Continuous`；真实主体与边框为紫色，文字仍黑，宽 2、度量 8。不以固定刷新次数为验收依据。
 - 完整预设：Qt 5 每配置 70/70，Qt 6 每配置 69/69，共 556 次通过。独立迁移包 16/16 通过。
+
+### #122 · 有效外观与可选圆角分别影响实际绘制
+
+- `Widgets.SharedPreview` 的 `appearanceOnly` 复跑 ADOPT-36～38：从绿色黑字、宽 2、180 毫秒、Light/6 出发，固定快照提交 Dark/7 和 Unspecified/8。两次差异集均为空，通知均报告外观改变，两款样式均采用正确外观和版本。描边内部采样灰 → 白 → 灰，填充、文字、边框色与留白仍正确。`ThemeContext.Submission` 独立复跑 CTX-16、21 三种外观的九种组合。
+- `radiusOnly` 复跑 ADOPT-39：只改 `button.radius` 的逻辑尺寸 0 → 24。四角原为绿色，改后不再填满；两侧中点、实际主体和文字仍正确，填充按钮的 `PM_ButtonMargin` 与 `sizeHint` 保持不变，描边宽度和留白仍为 2 和 8。不以刷新次数作为判据。
+- 完整预设：Qt 5 每配置 70/70，Qt 6 每配置 69/69，共 556 次通过。独立迁移包 16/16 通过。

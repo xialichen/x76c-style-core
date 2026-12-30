@@ -33,6 +33,7 @@
 #include <QImage>
 #include <QPalette>
 #include <QPointer>
+#include <QSize>
 #include <QString>
 #include <QStyle>
 #include <QUuid>
@@ -699,6 +700,33 @@ void checkMaterial(const std::optional<ThemeState> &state, const DesignType &typ
     CHECK(material && material->m_noise == noise && material->m_radius.pixels() == 8);
 }
 
+/** @brief 用同一来源绑定两个独立实例，另行记录上下文实际发出的最近一份通知。 */
+struct PreviewConsumers final
+{
+    explicit PreviewConsumers(ThemeContext &context) : m_fill(context, m_source)
+    {
+        CHECK(m_outline);
+        m_outline->bind(context, m_source);
+        QObject::connect(&context,
+                         &ThemeContext::sig_stateChanged,
+                         &m_receiver,
+                         [this](ThemeStateChangePtr received) { m_change = received; });
+    }
+
+    void checkActive(quint64 revision, quint64 changes) const
+    {
+        CHECK(m_fill.state() && m_outline->state() && m_outline->adoption());
+        checkAdopted(m_fill.adoption(), m_source, revision, changes);
+        checkAdopted(*m_outline->adoption(), m_source, revision, changes);
+    }
+
+    const QUuid m_source = QUuid::createUuid();
+    FillStyle m_fill;
+    std::unique_ptr<OutlineStyle> m_outline = OutlineStyle::create(std::make_unique<QCommonStyle>());
+    ThemeStateChangePtr m_change;
+    QObject m_receiver;
+};
+
 void unrelatedMaterial()
 {
     const Result<DesignType> type = acrylicType();
@@ -804,6 +832,85 @@ void durationOnly()
     checkPair(filled, outlined, PURPLE, Qt::black);
 }
 
+void appearanceOnly()
+{
+    ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
+    advanceToFive(context, timedTheme(120));
+    PreviewConsumers pair(context);
+    const ThemeState six = timedTheme(180);
+    CHECK(context.submit(six).confirmedRevision() == 6);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+    const QColor interior(128, 128, 128);
+    checkHighlight(outlined, interior);
+    quint64 revision = 6;
+    for (const EffectiveAppearance appearance : {EffectiveAppearance::Dark, EffectiveAppearance::Unspecified})
+    {
+        const ThemeSubmissionResult result = context.submit(ThemeState(six.snapshot(), appearance));
+        ++revision;
+        CHECK(result.status() == ThemeSubmissionResult::Status::Changed && result.confirmedRevision() == revision);
+        CHECK(context.state().appearance() == appearance);
+        CHECK(pair.m_change && pair.m_change->previousRevision() == revision - 1 &&
+              pair.m_change->currentRevision() == revision);
+        CHECK(pair.m_change->changes().isEmpty() && pair.m_change->appearanceChanged());
+        CHECK(pair.m_change->state().appearance() == appearance);
+        pair.checkActive(revision, revision - 5);
+        CHECK(pair.m_fill.state()->appearance() == appearance);
+        CHECK(pair.m_outline->state()->appearance() == appearance);
+        checkPair(filled, outlined, Qt::green, Qt::black);
+        checkHighlight(outlined, appearance == EffectiveAppearance::Dark ? QColor(Qt::white) : interior);
+    }
+}
+
+const TokenId RADIUS = X76C_TOKEN_ID("button.radius");
+
+ThemeState radiusTheme(int pixels)
+{
+    const ThemePreparationResult result = ThemePreparation::prepareDeclarations(
+        {{X76C_TOKEN_ID("color.accent"), TokenDefinition::literal(QStringLiteral("#00ff00"))},
+         {X76C_TOKEN_ID("color.text"), TokenDefinition::literal(QStringLiteral("#000000"))},
+         {WIDTH, TokenDefinition::literal(2)},
+         {RADIUS, TokenDefinition::literal(pixels, previewType(QStringLiteral("Dimension")))}},
+        {},
+        {},
+        previewOptions());
+    CHECK(result.succeeded() && result.snapshot());
+    return ThemeState(*result.snapshot(), EffectiveAppearance::Light);
+}
+
+void radiusOnly()
+{
+    ThemeContext context(radiusTheme(0));
+    PreviewConsumers pair(context);
+    ButtonPreview filled(pair.m_fill);
+    ButtonPreview outlined(*pair.m_outline);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+    const QImage square = filled.capture();
+    const int margin = pair.m_fill.pixelMetric(QStyle::PM_ButtonMargin, nullptr, &filled);
+    const QSize hint = filled.sizeHint();
+    CHECK(context.submit(radiusTheme(24)).confirmedRevision() == 1);
+    CHECK(pair.m_change && !pair.m_change->appearanceChanged());
+    CHECK(pair.m_change->changes().entries().size() == 1 &&
+          pair.m_change->changes().kind(RADIUS) == ThemeChangeSet::Kind::Modified);
+    pair.checkActive(1, 1);
+    checkPair(filled, outlined, Qt::green, Qt::black);
+    const QImage rounded = filled.capture();
+    CHECK(square.size() == rounded.size());
+    const int inset = qRound(3 * square.devicePixelRatio());
+    for (int x : {inset, square.width() - 1 - inset})
+    {
+        for (int y : {inset, square.height() - 1 - inset})
+        {
+            CHECK(square.pixelColor(x, y) == QColor(Qt::green));
+            CHECK(rounded.pixelColor(x, y) != QColor(Qt::green));
+        }
+        CHECK(rounded.pixelColor(x, rounded.height() / 2) == QColor(Qt::green));
+    }
+    CHECK(pair.m_fill.pixelMetric(QStyle::PM_ButtonMargin, nullptr, &filled) == margin);
+    CHECK(filled.sizeHint() == hint);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -825,5 +932,7 @@ int main(int argc, char **argv)
     bothReject();
     unrelatedMaterial();
     durationOnly();
+    appearanceOnly();
+    radiusOnly();
     return 0;
 }
