@@ -217,14 +217,14 @@ void highlightOnly()
     checkPair(filled, outlined, Qt::green);
     QPalette red = original;
     red.setColor(QPalette::Active, QPalette::Highlight, Qt::red);
-    QApplication::setPalette(red);
+    setHostControlPalette(red);
     checkPair(filled, outlined, Qt::green);
     CHECK(QApplication::palette() == red);
     CHECK(QApplication::palette().color(QPalette::Active, QPalette::Highlight) == Qt::red);
     CHECK(pair.m_context.revision() == 1);
     checkAdopted(pair.m_fill.adoption(), pair.m_source, 1, 1);
     checkAdopted(*pair.m_outline->adoption(), pair.m_source, 1, 1);
-    QApplication::setPalette(original);
+    setHostControlPalette(original);
     CHECK(QApplication::palette() == original);
 }
 
@@ -409,8 +409,7 @@ void retainCandidateAfterHostChoice()
     std::unique_ptr<OutlineStyle> candidate = joinAtMissingWidth(pair);
     CHECK(candidate->adoption());
     const QUuid instance = candidate->adoption()->m_instance;
-    QPointer<QStyle> selected = new QCommonStyle;
-    QApplication::setStyle(selected);
+    const QPointer<QStyle> selected = installHostAlternative();
     CHECK(selected && QApplication::style() == selected);
     ThemeStateChangePtr notification;
     QObject observer;

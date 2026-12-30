@@ -28,10 +28,7 @@ public:
     FillStyle(ThemeContext &context, const QUuid &source, const ButtonTokens &tokens = {});
 
     /** @brief 取消本实例的订阅。可重复调用，不清除最近成功采用的状态和绘制依据。 */
-    void unbind() noexcept
-    {
-        m_subscription.cancel();
-    }
+    void unbind() noexcept;
 
     /** @brief 取得本次采用或拒绝的完整结论。 */
     [[nodiscard]] Adoption adoption() const
