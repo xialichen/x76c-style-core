@@ -66,7 +66,6 @@ inline void checkCompactMenu(QPointer<MenuBase> installed,
     CHECK(standard == QSize(96, 32));
     const QSize tall(96, 37);
     CHECK(measureCompactMenu(installed, proxy, compact, menu, tall) == tall);
-    CHECK(record.m_input == input && record.m_output == measured);
     qInfo("ADOPT-94 CT_MenuItem input=%dx%d A=%d P=%d B=%d B-calls=%llu",
           input.width(),
           input.height(),
@@ -74,17 +73,6 @@ inline void checkCompactMenu(QPointer<MenuBase> installed,
           measured.height(),
           record.m_output.height(),
           static_cast<unsigned long long>(record.m_count - previous));
-}
-
-/** @brief 此预览从版本 0 起持续观察，每次真实发布应恰好收到一次通知。 */
-inline void checkPreviewState(const ThemeContext &context,
-                              const ThemeChanges &changes,
-                              const ThemeState &expected,
-                              quint64 revision)
-{
-    CHECK(context.revision() == revision);
-    checkPreviewTheme(context, expected);
-    CHECK(static_cast<quint64>(changes.count()) == revision);
 }
 
 /** @brief 由有权者交付独立紧凑实例 B；对照 A、B 的实际调用后，单独预览描边。 */

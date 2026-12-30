@@ -1,9 +1,14 @@
 #ifndef X76C_STYLE_EXAMPLES_THEMECHANGES_H
 #define X76C_STYLE_EXAMPLES_THEMECHANGES_H
 
+#include "ButtonPreview.h"
+#include "PreviewTheme.h"
+
 #include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeState.h>
 
 #include <QObject>
+#include <QtGlobal>
 
 namespace x76c::style::examples
 {
@@ -29,6 +34,17 @@ private:
 
     int m_count = 0;
 };
+
+/** @brief 此预览从版本 0 起持续观察，每次真实发布应恰好收到一次通知。 */
+inline void checkPreviewState(const ThemeContext &context,
+                              const ThemeChanges &changes,
+                              const ThemeState &expected,
+                              quint64 revision)
+{
+    CHECK(context.revision() == revision);
+    checkPreviewTheme(context, expected);
+    CHECK(static_cast<quint64>(changes.count()) == revision);
+}
 } // namespace x76c::style::examples
 
 #endif // X76C_STYLE_EXAMPLES_THEMECHANGES_H

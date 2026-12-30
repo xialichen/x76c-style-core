@@ -4,8 +4,10 @@
 #include "MenuPreview.h"
 #include "PreviewAppearance.h"
 #include "PreviewSequence.h"
+#include "ThemeChanges.h"
 
 #include <x76c/style/ThemeContext.h>
+#include <x76c/style/ThemeState.h>
 
 #include <QApplication>
 #include <QString>
@@ -20,10 +22,16 @@ using namespace x76c::style::examples;
 void independentFill()
 {
     const QUuid source = QUuid::createUuid();
-    x76c::style::ThemeContext context(fillColors(QStringLiteral("#0000ff")));
-    FillStyle fill(context, source);
-    ButtonPreview button(fill);
-    previewFill(context, source, fill, button);
+    const x76c::style::ThemeState blue = fillColors(QStringLiteral("#0000ff"));
+    x76c::style::ThemeContext context(blue);
+    ThemeChanges changes(context);
+    {
+        FillStyle fill(context, source);
+        ButtonPreview button(fill);
+        checkPreviewState(context, changes, blue, 0);
+        previewFill(context, source, fill, button);
+    }
+    checkPreviewState(context, changes, fillColors(QStringLiteral("#00ff00")), 1);
 }
 
 void preview()
