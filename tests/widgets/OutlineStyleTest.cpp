@@ -23,6 +23,7 @@
 #include <QPointer>
 #include <QStyle>
 #include <x76c/style/ConsumerCheck.h>
+#include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/TokenId.h>
 
 #include <memory>
@@ -163,22 +164,31 @@ void checkMissingWidth(const Adoption &received)
           cause->m_expected == previewType(QStringLiteral("Dimension")));
 }
 
+void advanceToMissingWidth(ThemeContext &context)
+{
+    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
+    CHECK(context.submit(previewTheme(QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 2);
+}
+
 void delayedFirstDelivery()
 {
     ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
-    CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
-    CHECK(context.submit(previewTheme(QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 2);
+    advanceToMissingWidth(context);
     QPointer<QStyle> installed = QApplication::style();
     const QUuid source = QUuid::createUuid();
     std::unique_ptr<OutlineStyle> candidate = OutlineStyle::create(std::make_unique<QCommonStyle>());
     CHECK(candidate && !candidate->bound());
     candidate->bind(context, source, OutlineStyle::Delivery::Queued);
-    CHECK(candidate->bound() && !candidate->adoption());
+    CHECK(candidate->bound() && !candidate->adoption() && !candidate->lastDelivery());
     CHECK(!candidate->state() && !candidate->ready());
     CHECK(candidate->pixelMetric(QStyle::PM_ButtonMargin) == -1);
     CHECK(installed && QApplication::style() == installed);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(candidate->bound() && candidate->adoption());
+    const std::optional<ThemeState> delivered = candidate->lastDelivery();
+    CHECK(delivered && delivered->appearance() == EffectiveAppearance::Light);
+    const ThemeState expected = previewTheme(QStringLiteral("#800080"), std::nullopt);
+    CHECK(ThemeChangeSet::compare(expected.snapshot(), delivered->snapshot()).isEmpty());
     const Adoption received = candidate->adoption().value();
     CHECK(received.m_initialCount == 1 && received.m_changeCount == 0 && !received.m_previousRevision);
     CHECK(received.m_attempt.m_source == source && received.m_attempt.m_revision == 2);
@@ -191,6 +201,9 @@ void delayedFirstDelivery()
     CHECK(candidate->adoption() && candidate->adoption()->m_changeCount == 0);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(candidate->bound() && candidate->adoption());
+    CHECK(candidate->lastDelivery());
+    CHECK(ThemeChangeSet::compare(context.state().snapshot(), candidate->lastDelivery()->snapshot()).isEmpty());
+    CHECK(ThemeChangeSet::compare(expected.snapshot(), delivered->snapshot()).isEmpty());
     const Adoption repeated = candidate->adoption().value();
     CHECK(repeated.m_instance == received.m_instance && repeated.m_initialCount == 1 && repeated.m_changeCount == 1);
     CHECK(repeated.m_previousRevision == 2 && repeated.m_attempt.m_revision == 3 &&
@@ -221,6 +234,8 @@ void firstDeliveryAtSix()
     CHECK(candidate);
     candidate->bind(context, source);
     CHECK(existing->adoption() && candidate->adoption() && candidate->bound());
+    CHECK(candidate->lastDelivery() && candidate->lastDelivery()->appearance() == EffectiveAppearance::Dark);
+    CHECK(ThemeChangeSet::compare(purple.snapshot(), candidate->lastDelivery()->snapshot()).isEmpty());
     const Adoption older = existing->adoption().value();
     const Adoption first = candidate->adoption().value();
     CHECK(older.m_active && older.m_active->m_revision == 5 && older.m_status == Adoption::Status::Retained);
@@ -240,8 +255,7 @@ void destroyBeforeFirstAdoption()
     CHECK(candidate);
     {
         ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
-        CHECK(context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 1);
-        CHECK(context.submit(previewTheme(QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 2);
+        advanceToMissingWidth(context);
         candidate->bind(context, source, OutlineStyle::Delivery::Queued);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
         CHECK(candidate->bound() && candidate->adoption() && !candidate->ready());
