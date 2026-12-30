@@ -39,13 +39,16 @@ public:
         return std::unique_ptr<OutlineStyle>(new OutlineStyle(std::move(base)));
     }
 
-    /** @brief 仅对本实例下次接收的状态生效。按未取整的逻辑像素检查，传空解除限制。 */
+    /** @brief 从本实例下次接收状态起持续生效，直到修改或传空解除。按未取整的逻辑像素检查，不追溯已采用状态。 */
     void setMinimumWidth(std::optional<Dimension> minimum)
     {
         m_minimumWidth = minimum;
     }
 
-    /** @brief 本实例宽度不足。tokenId 为 QString，minimumPixels 与 actualPixels 为 double。 */
+    /** @brief 本实例的宽度低于局部下限。以下三个参数均为必需：
+     *  tokenId（QString）为宽度 Token 的完整标识；minimumPixels（double）为本实例要求的最小宽度，
+     *  actualPixels（double）为本次收到的实际宽度，两者单位均为未取整的逻辑像素。
+     */
     [[nodiscard]] static DiagnosticId belowMinimumWidth();
 
     /** @brief 只有取得首绘和度量依据后宿主才能使用候选，不代表安装授权。 */
