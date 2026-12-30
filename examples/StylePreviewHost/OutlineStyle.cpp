@@ -79,6 +79,7 @@ bool OutlineStyle::canAccept(const QStyle *base)
 OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base, const ButtonTokens &tokens)
     : QProxyStyle(base.release()), m_tokens(tokens)
 {
+    ++m_constructions;
 }
 
 void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery delivery)

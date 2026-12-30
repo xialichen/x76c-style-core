@@ -5,6 +5,7 @@
 #include "ButtonShadow.h"
 #include "ButtonTokens.h"
 #include <QUuid>
+#include <QtGlobal>
 #include <x76c/style/Diagnostic.h>
 #include <x76c/style/Dimension.h>
 #include <x76c/style/ThemeContext.h>
@@ -29,6 +30,12 @@ namespace x76c::style::examples
 class OutlineStyle final : public QProxyStyle
 {
 public:
+    /** @brief 仅供 GUI 线程核对示例是否实际构造候选。不登记或持有任何实例。 */
+    [[nodiscard]] static quint64 constructionCount() noexcept
+    {
+        return m_constructions;
+    }
+
     /** @brief 仅 GUI 线程。调用者须独占且有权转交，不能包装借用指针。
      *  先检查再移动，拒绝时不改变原句柄；成功后由代理清理，不自动返还。
      *  接受派生类型的原句柄，避免检查前隐式转换为 unique_ptr<QStyle> 消耗所有权。
@@ -197,6 +204,7 @@ private:
 
     std::optional<ButtonShadow::Inputs> shadowInputs() const;
 
+    inline static quint64 m_constructions = 0;
     const ButtonTokens m_tokens;
     ShadowTarget m_shadowTarget;
     std::optional<ButtonShadow> m_shadow;

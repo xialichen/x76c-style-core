@@ -33,7 +33,7 @@ public:
 
     [[nodiscard]] bool accepted() const noexcept
     {
-        return m_stage == Stage::Delivered;
+        return delivered();
     }
 
     [[nodiscard]] bool delivered() const noexcept
@@ -60,14 +60,19 @@ struct BaseDelivery final
 
 namespace BaseDiagnostics
 {
+inline DiagnosticId identifier(const QString &code)
+{
+    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), code).value();
+}
+
 inline DiagnosticId missingBase()
 {
-    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("MissingBase")).value();
+    return identifier(QStringLiteral("MissingBase"));
 }
 
 inline DiagnosticId transferRejected()
 {
-    return DiagnosticId::create(QStringLiteral("x76c.example.outline"), QStringLiteral("TransferRejected")).value();
+    return identifier(QStringLiteral("TransferRejected"));
 }
 } // namespace BaseDiagnostics
 
