@@ -954,7 +954,35 @@ void checkRejectedStep(PreviewConsumers &pair, quint64 bindingRevision, quint64 
     CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 8);
 }
 
-void endpointRecovery()
+enum class RecoveryCase
+{
+    Compare,
+    Refresh,
+    Equivalent
+};
+
+void checkRecoveryDrawing(PreviewConsumers &pair, const ThemeState &expected)
+{
+    const std::optional<ThemeState> state = pair.m_outline->state();
+    CHECK(state && state->appearance() == expected.appearance());
+    CHECK(ThemeChangeSet::compare(state->snapshot(), expected.snapshot()).isEmpty());
+    ButtonPreview outlined(*pair.m_outline);
+    if (expected.appearance() == EffectiveAppearance::Dark)
+    {
+        checkOutline(outlined, Qt::green, 2, Qt::black);
+        checkHighlight(outlined, Qt::white);
+        CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 8);
+    }
+    else
+    {
+        checkDuration(state, 180);
+        checkOutline(outlined, PURPLE, 4, Qt::black);
+        checkHighlight(outlined, QColor(128, 128, 128));
+        CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 10);
+    }
+}
+
+void endpointRecovery(RecoveryCase recovery)
 {
     using namespace ThemeStateReconciliation;
     ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
@@ -978,28 +1006,67 @@ void endpointRecovery()
           changes.kind(WIDTH) == ThemeChangeSet::Kind::Removed);
     CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"), std::nullopt)).confirmedRevision() == 9);
     checkRejectedStep(pair, bindingRevision, 9, PURPLE);
+    const ThemeStateChangePtr nine = pair.m_change;
     const Adoption retained = *pair.m_outline->adoption();
     CHECK(retained.m_active && retained.m_active->m_source == pair.m_source);
     const AdoptedRevision outlineStart{Source::Same, retained.m_active->m_revision};
-    pair.m_outline->setRecovery(OutlineStyle::Recovery::CompareEndpoints);
-    CHECK(context.submit(timedTheme(180, QStringLiteral("#800080"), 4)).confirmedRevision() == 10);
+    pair.m_outline->setRecovery(recovery == RecoveryCase::Refresh ? OutlineStyle::Recovery::Refresh
+                                                                  : OutlineStyle::Recovery::CompareEndpoints);
+    const ThemeState purple = timedTheme(180, QStringLiteral("#800080"), 4);
+    const ThemeState target = recovery == RecoveryCase::Equivalent ? seven : purple;
+    const ThemeSubmissionResult result = context.submit(target);
+    CHECK(result.status() == ThemeSubmissionResult::Status::Changed && result.confirmedRevision() == 10);
     pair.checkActive(10, 3);
     const ThemeStateChangePtr notification = pair.m_change;
     CHECK(notification && notification->previousRevision() == 9 && notification->currentRevision() == 10);
     CHECK(assess(*notification, Delivery::Current, outlineStart) == Continuity::Gap);
     const std::optional<Difference> local = pair.m_outline->recoveryDifference();
-    CHECK(local && local->m_appearanceChanged && local->m_changes.entries().size() == 2);
-    CHECK(local->m_changes.kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified);
-    CHECK(local->m_changes.kind(WIDTH) == ThemeChangeSet::Kind::Modified);
-    CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
+    if (recovery == RecoveryCase::Equivalent)
+    {
+        CHECK(local && !local->m_appearanceChanged && local->m_changes.isEmpty());
+        CHECK(notification->appearanceChanged() && notification->changes().entries().size() == 2);
+        CHECK(notification->changes().kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified);
+    }
+    else if (recovery == RecoveryCase::Refresh)
+    {
+        CHECK(!local);
+    }
+    else
+    {
+        CHECK(local && local->m_appearanceChanged && local->m_changes.entries().size() == 2);
+        CHECK(local->m_changes.kind(PREVIEW_ACCENT) == ThemeChangeSet::Kind::Modified);
+        CHECK(local->m_changes.kind(WIDTH) == ThemeChangeSet::Kind::Modified);
+    }
+    if (recovery != RecoveryCase::Equivalent)
+    {
+        CHECK(!notification->appearanceChanged() && notification->changes().entries().size() == 1);
+    }
     CHECK(notification->changes().kind(WIDTH) == ThemeChangeSet::Kind::Added);
-    const std::optional<ThemeState> recovered = pair.m_outline->state();
-    CHECK(recovered && recovered->appearance() == EffectiveAppearance::Light);
-    checkDuration(recovered, 180);
-    ButtonPreview outlined(*pair.m_outline);
-    checkOutline(outlined, PURPLE, 4, Qt::black);
-    checkHighlight(outlined, QColor(128, 128, 128));
-    CHECK(pair.m_outline->pixelMetric(QStyle::PM_ButtonMargin) == 10 && context.revision() == 10);
+    CHECK(context.revision() == 10);
+    checkRecoveryDrawing(pair, target);
+
+    // 只把已经交付过的通知交给该实例判断，不向真实订阅伪造乱序信号。
+    CHECK(nine && pair.m_outline->assessCurrent(*nine) == Continuity::Stale);
+    CHECK(pair.m_outline->assessCurrent(*notification) == Continuity::Duplicate);
+    pair.checkActive(10, 3);
+    CHECK(context.revision() == 10 && pair.m_outline->subscriptionCallbackCount() == 4);
+    checkRecoveryDrawing(pair, target);
+
+    const Adoption adopted = *pair.m_outline->adoption();
+    CHECK(adopted.m_active && adopted.m_active->m_source == pair.m_source);
+    const AdoptedRevision ten{Source::Same, adopted.m_active->m_revision};
+    // 紫色 10 之后由宿主显式重新提交版本 7 的内容；等值恢复分支则从绿色切到紫色。
+    const ThemeState next = recovery == RecoveryCase::Equivalent ? purple : seven;
+    const ThemeSubmissionResult submitted = context.submit(next);
+    CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 11);
+    CHECK(pair.m_change && pair.m_change->previousRevision() == 10 && pair.m_change->currentRevision() == 11);
+    CHECK(assess(*pair.m_change, Delivery::Current, ten) == Continuity::Continuous);
+    pair.checkActive(11, 4);
+    CHECK(context.revision() == 11 && pair.m_outline->subscriptionCallbackCount() == 5);
+    CHECK(!pair.m_outline->recoveryDifference());
+    checkRecoveryDrawing(pair, next);
+    pair.m_outline->unbind();
+    CHECK(pair.m_outline->assessCurrent(*pair.m_change) == Continuity::Inapplicable);
 }
 
 } // namespace
@@ -1025,6 +1092,8 @@ int main(int argc, char **argv)
     durationOnly();
     appearanceOnly();
     radiusOnly();
-    endpointRecovery();
+    endpointRecovery(RecoveryCase::Compare);
+    endpointRecovery(RecoveryCase::Refresh);
+    endpointRecovery(RecoveryCase::Equivalent);
     return 0;
 }

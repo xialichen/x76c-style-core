@@ -87,6 +87,7 @@ void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery del
     unbind();
     // 每次订阅使用独立接收者。销毁旧接收者时，Qt 一并移除其尚未处理的投递。
     m_inbox = std::make_unique<QObject>();
+    m_source = source;
     m_context = &context;
     m_subscription = context.subscribe(
         *m_inbox,
@@ -107,6 +108,22 @@ void OutlineStyle::unbind()
     m_subscription.reset();
     m_context.clear();
     m_inbox.reset();
+}
+
+ThemeStateReconciliation::Continuity OutlineStyle::assessCurrent(const ThemeStateChange &change) const noexcept
+{
+    using namespace ThemeStateReconciliation;
+    if (!bound())
+    {
+        return Continuity::Inapplicable;
+    }
+    std::optional<AdoptedRevision> adopted;
+    if (m_adoption && m_adoption->m_active)
+    {
+        const Revision &active = *m_adoption->m_active;
+        adopted = AdoptedRevision{active.m_source == m_source ? Source::Same : Source::Different, active.m_revision};
+    }
+    return assess(change, ThemeStateReconciliation::Delivery::Current, adopted);
 }
 
 void OutlineStyle::deliver(const ThemeState &state,

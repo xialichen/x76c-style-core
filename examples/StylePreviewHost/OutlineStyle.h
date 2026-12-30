@@ -95,6 +95,9 @@ public:
         return !m_context.isNull();
     }
 
+    /** @brief 仅供宿主复核已确认来自当前订阅的通知。断开后返回不适用，不触发交付或刷新。 */
+    [[nodiscard]] ThemeStateReconciliation::Continuity assessCurrent(const ThemeStateChange &change) const noexcept;
+
     /** @brief 本实例累计启动的订阅回调数。进入回调即计数，不等待排队交付或采用。 */
     [[nodiscard]] quint64 subscriptionCallbackCount() const noexcept
     {
@@ -148,6 +151,7 @@ private:
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_lastDelivery;
     std::optional<ThemeState> m_state;
+    QUuid m_source;
     QPointer<ThemeContext> m_context;
     std::unique_ptr<QObject> m_inbox;
     std::optional<ThemeSubscription> m_subscription;
