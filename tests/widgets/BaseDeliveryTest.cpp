@@ -1,14 +1,17 @@
 #include "BaseDeliveryTest.h"
+#include "Adoption.h"
 #include "BaseDelivery.h"
 #include "BaseSelection.h"
 #include "BusinessSupply.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "ButtonTokens.h"
+#include "FillStyle.h"
 #include "MarkedPreview.h"
 #include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
+#include "PreviewSequence.h"
 #include "PreviewTheme.h"
 #include <QAbstractAnimation>
 #include <QColor>
@@ -1433,12 +1436,17 @@ public:
         const ThemeState other = m_context.state();
         for (quint64 revision = 1; revision <= 5; ++revision)
         {
-            CHECK(setup.submit(m_context, revision % 2 == 1 ? m_five : other).confirmedRevision() == revision);
+            CHECK(setup.submit(m_context, revision % 2 == 1 ? m_baselineState : other).confirmedRevision() == revision);
         }
         CHECK(m_current && setup.m_count == 5);
         initConnections();
-        checkButtonInputs(m_five.snapshot(), Qt::blue);
+        checkButtonInputs(m_baselineState.snapshot(), Qt::blue);
         check(false, "switch-start");
+    }
+
+    ThemeContext &context()
+    {
+        return m_context;
     }
 
     void publish()
@@ -1448,6 +1456,21 @@ public:
         check(true, "switch-independent-publication");
     }
 
+    void publishNext(const ThemeState &next)
+    {
+        check(true, "before-independent-next");
+        const ThemeSubmissionResult result = m_host.submit(m_context, next);
+        CHECK(result.status() == ThemeSubmissionResult::Status::Changed && result.confirmedRevision() == 7);
+        CHECK(m_host.m_count == 2 && m_context.revision() == 7 && m_initial == 1 && m_changes.size() == 2);
+        CHECK(m_changes.back() && m_changes.back()->previousRevision() == 6 &&
+              m_changes.back()->currentRevision() == 7);
+        CHECK(m_current && m_current->property("menuThemeRevision").toULongLong() == 7);
+        checkState(m_context, next);
+        CHECK(m_result && m_result->status() == ThemeSubmissionResult::Status::Changed &&
+              m_result->confirmedRevision() == 6);
+        m_previewAppearance.verify("switch-host-next");
+    }
+
     void check(bool published, const char *stage) const
     {
         m_previewAppearance.verify(stage);
@@ -1455,7 +1478,7 @@ public:
         const quint64 revision = published ? 6 : 5;
         CHECK(m_initial == 1 && m_current->property("menuThemeRevision").toULongLong() == revision);
         CHECK(m_context.revision() == revision && m_host.m_count == (published ? 1 : 0));
-        checkState(m_context, published ? m_target : m_five);
+        checkState(m_context, published ? m_target : m_baselineState);
         checkButtonInputs(m_saved, Qt::green);
         if (!published)
         {
@@ -1477,7 +1500,7 @@ private:
         const auto sync = [this](const ThemeState &state, quint64 revision)
         {
             CHECK(revision == 5 && state.appearance() == EffectiveAppearance::Light);
-            CHECK(ThemeChangeSet::compare(state.snapshot(), m_five.snapshot()).isEmpty());
+            CHECK(ThemeChangeSet::compare(state.snapshot(), m_baselineState.snapshot()).isEmpty());
             ++m_initial;
             m_current->setProperty("menuThemeRevision", QVariant::fromValue(revision));
         };
@@ -1492,7 +1515,7 @@ private:
 
     PreviewAppearance &m_previewAppearance;
     const QPointer<QStyle> m_current = QApplication::style();
-    const ThemeState m_five = previewTheme(QStringLiteral("#0000ff"), 2);
+    const ThemeState m_baselineState = previewTheme(QStringLiteral("#0000ff"), 2);
     const ThemeSnapshot m_saved = previewTheme(QStringLiteral("#00ff00"), 2).snapshot();
     const ThemeState m_target{m_saved, EffectiveAppearance::Dark};
     ThemeContext m_context{previewTheme(QStringLiteral("#800080"), 2)};
@@ -1558,6 +1581,63 @@ void crossHandoffWithSubmission(PreviewAppearance &appearance)
     }
 }
 
+void retryPublishedPreview(PreviewAppearance &appearance)
+{
+    SwitchHost host(appearance);
+    const QUuid source = QUuid::createUuid();
+    FillStyle fill(host.context(), source);
+    checkAdopted(fill.adoption(), source, 5, 0);
+    host.publish();
+    checkAdopted(fill.adoption(), source, 6, 1);
+    const DeliveryReport failed = failCandidate(host, SubmissionPlan::AlreadyPublished, MenuBase::Density::Compact);
+    checkInitializationReport(failed);
+
+    ObservedMenu fresh;
+    std::unique_ptr<MenuBase> supplied = fresh.create({MenuBase::Density::Compact});
+    BaseDelivery retry = prepareMarkedPreview(std::move(supplied), makeBadge);
+    checkDelivered(retry);
+    CHECK(!supplied && fresh.instance() && retry.m_candidate->baseStyle() == fresh.instance());
+    Lifetime proxy(*retry.m_candidate);
+    CHECK(!retry.m_candidate->bound() && !retry.m_candidate->ready() && !retry.m_candidate->adoption());
+    CHECK(retry.m_candidate->subscriptionCallbackCount() == 0);
+    host.check(true, "retry-before-initial");
+    retry.m_candidate->bind(host.context(), source);
+    CHECK(retry.m_candidate->subscriptionCallbackCount() == 1);
+    CHECK(retry.m_candidate->ready() && retry.m_candidate->receivingSource() == source);
+    const std::optional<Adoption> initial = retry.m_candidate->adoption();
+    CHECK(initial && !initial->m_previousRevision);
+    checkAdopted(*initial, source, 6, 0);
+    const std::optional<ThemeState> active = retry.m_candidate->state();
+    CHECK(active && active->appearance() == EffectiveAppearance::Dark);
+    checkState(host.context(), *active);
+    {
+        ButtonPreview filled(fill);
+        ButtonPreview outlined(*retry.m_candidate);
+        checkPair(filled, outlined, Qt::green);
+        fresh.checkAlive();
+        checkMenuDelegation(*retry.m_candidate, *fresh.instance(), 24);
+    }
+    host.check(true, "retry-green-preview");
+    CHECK(retry.m_candidate->subscriptionCallbackCount() == 1);
+    checkAdopted(fill.adoption(), source, 6, 1);
+    CHECK(fill.adoption().m_previousRevision == 5);
+    retry.m_candidate.reset();
+    CHECK(proxy.count() == 1);
+    fresh.checkCleared();
+    checkInitializationReport(failed);
+    host.check(true, "retry-cleaned");
+
+    // 另一次真实主题变更不属于恢复请求；保留原订阅独立验收。
+    host.publishNext(previewTheme(QStringLiteral("#800080"), 2));
+    checkAdopted(fill.adoption(), source, 7, 2);
+    CHECK(fill.adoption().m_previousRevision == 6 && fill.state());
+    checkState(host.context(), *fill.state());
+    ButtonPreview following(fill);
+    checkFill(following, QColor(128, 0, 128), Qt::white);
+    checkInitializationReport(failed);
+    appearance.verify("retry-following-fill");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -1597,6 +1677,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     failedHandoffs(appearance);
     discardIndependently(appearance);
     crossHandoffWithSubmission(appearance);
+    retryPublishedPreview(appearance);
     retainPreview(appearance);
 }
 
