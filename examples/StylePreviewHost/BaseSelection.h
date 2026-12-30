@@ -121,8 +121,12 @@ struct SuppliedBase final
 using SelectedCreator = std::function<SuppliedBase(std::optional<MenuBase::Density>)>;
 using PreviewSources = std::function<SelectedCreator(PreviewImplementation)>;
 
-/** @brief 仅按明确要求向可信的宿主创建方申请一次，不把建议提升为选择。空创建途径表示指定实现不可用。 */
-[[nodiscard]] inline BaseDelivery supplySelected(const PreviewRequest &request, const PreviewSources &sources)
+/** @brief 仅按明确要求向可信的宿主创建方申请一次，空途径表示不可用。
+ *  新实例先由准备方临时持有。接管前拒绝或中止均由准备方清理，外部调用者不接手。
+ */
+[[nodiscard]] inline BaseDelivery supplySelected(const PreviewRequest &request,
+                                                 const PreviewSources &sources,
+                                                 Handoff handoff = Handoff::Proceed)
 {
     const PreviewRequirement &proxy = request.m_proxy;
     const PreviewRequirement &application = request.m_application;
@@ -189,9 +193,9 @@ using PreviewSources = std::function<SelectedCreator(PreviewImplementation)>;
     }
     if (business)
     {
-        return deliverBusiness(std::move(base.m_instance), {density, {}}, base.m_density);
+        return deliverBusiness(std::move(base.m_instance), {density, {}}, base.m_density, handoff);
     }
-    return deliverBase(std::move(base.m_instance));
+    return deliverBase(std::move(base.m_instance), handoff);
 }
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BASESELECTION_H
