@@ -509,60 +509,101 @@ void advanceToEight(ThemeContext &context)
     }
 }
 
-void checkBoundAppearance(OutlineStyle &style, const QUuid &source, quint64 revision, const ThemeState &expected)
+struct OutlineAtEight final
+{
+    explicit OutlineAtEight(OutlineStyle::Delivery delivery = OutlineStyle::Delivery::Immediate)
+    {
+        advanceToEight(m_context);
+        CHECK(m_style && !m_style->receivingSource());
+        m_style->bind(m_context, m_source, delivery);
+        if (delivery == OutlineStyle::Delivery::Queued)
+        {
+            CHECK(m_style->subscriptionCallbackCount() == 0);
+            QCoreApplication::sendPostedEvents(m_style.get(), QEvent::MetaCall);
+        }
+        CHECK(m_style->receivingSource() == m_source && m_style->subscriptionCallbackCount() == 1);
+        CHECK(m_style->adoption() && m_style->adoption()->m_active);
+        CHECK(m_style->adoption()->m_active->m_revision == 8 && m_style->adoption()->m_active->m_source == m_source);
+    }
+
+    ThemeContext m_context{blueA()};
+    const QUuid m_source = QUuid::createUuid();
+    std::unique_ptr<OutlineStyle> m_style = OutlineStyle::create(std::make_unique<QCommonStyle>());
+};
+
+void checkNewBinding(const OutlineStyle &style, const QUuid &source, quint64 revision)
+{
+    CHECK(style.receivingSource() == source && style.subscriptionCallbackCount() == 2);
+    const std::optional<Adoption> report = style.adoption();
+    CHECK(report && report->m_status == Adoption::Status::Adopted && report->m_active);
+    CHECK(report->m_initialCount == 2 && !report->m_previousRevision && report->m_changeCount == 0);
+    CHECK(report->m_attempt.m_source == source && report->m_attempt.m_revision == revision);
+    CHECK(report->m_active->m_source == source && report->m_active->m_revision == revision);
+}
+
+struct ButtonAppearance final
+{
+    QColor m_border;
+    int m_width;
+    QColor m_text;
+    int m_margin;
+    QColor m_highlight;
+};
+
+void checkBoundAppearance(OutlineStyle &style,
+                          const Revision &activeRevision,
+                          const ThemeState &expected,
+                          const ButtonAppearance &buttonAppearance)
 {
     const std::optional<Adoption> report = style.adoption();
-    CHECK(report && report->m_active && report->m_active->m_source == source &&
-          report->m_active->m_revision == revision);
+    CHECK(report && report->m_active && report->m_active->m_source == activeRevision.m_source &&
+          report->m_active->m_revision == activeRevision.m_revision);
     const std::optional<ThemeState> active = style.state();
     CHECK(style.ready() && active && active->appearance() == expected.appearance());
     CHECK(ThemeChangeSet::compare(active->snapshot(), expected.snapshot()).isEmpty());
     ButtonPreview button(style);
-    const bool dark = expected.appearance() == EffectiveAppearance::Dark;
-    checkOutline(button, dark ? QColor(128, 0, 128) : QColor(Qt::blue), dark ? 4 : 2, dark ? Qt::white : Qt::black);
-    CHECK(style.pixelMetric(QStyle::PM_ButtonMargin) == (dark ? 10 : 8));
+    checkOutline(button, buttonAppearance.m_border, buttonAppearance.m_width, buttonAppearance.m_text);
+    CHECK(style.pixelMetric(QStyle::PM_ButtonMargin) == buttonAppearance.m_margin);
     const QImage pixels = button.capture();
-    CHECK(pixels.pixelColor(pixels.width() / 2, qRound(7 * pixels.devicePixelRatio())) ==
-          (dark ? QColor(Qt::white) : QColor(128, 128, 128)));
+    CHECK(pixels.pixelColor(pixels.width() / 2, qRound(7 * pixels.devicePixelRatio())) == buttonAppearance.m_highlight);
+}
+
+void checkPurple(OutlineStyle &style, const QUuid &source, quint64 revision)
+{
+    checkBoundAppearance(style, {source, revision}, purpleB(4), {QColor(128, 0, 128), 4, Qt::white, 10, Qt::white});
+}
+
+void checkBlue(OutlineStyle &style, const QUuid &source, quint64 revision)
+{
+    checkBoundAppearance(style, {source, revision}, blueA(), {Qt::blue, 2, Qt::black, 8, QColor(128, 128, 128)});
 }
 
 void compatibleSource(quint64 start)
 {
-    ThemeContext a(blueA());
-    advanceToEight(a);
+    OutlineAtEight sample;
     ThemeContext b(purpleB(4));
     if (start == 8)
     {
         advanceToEight(b);
     }
-    const QUuid idA = QUuid::createUuid();
     const QUuid idB = QUuid::createUuid();
-    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
-    CHECK(style && !style->receivingSource());
-    style->bind(a, idA);
-    CHECK(style->receivingSource() == idA);
-    checkBoundAppearance(*style, idA, 8, blueA());
-    style->bind(b, idB);
-    CHECK(style->receivingSource() == idB && style->adoption());
-    const Adoption received = style->adoption().value();
-    CHECK(received.m_initialCount == 2 && !received.m_previousRevision && received.m_changeCount == 0);
-    CHECK(received.m_status == Adoption::Status::Adopted && received.m_attempt.m_source == idB &&
-          received.m_attempt.m_revision == start);
-    checkBoundAppearance(*style, idB, start, purpleB(4));
-    style->unbind();
-    CHECK(!style->receivingSource());
+    OutlineStyle &style = *sample.m_style;
+    checkBlue(style, sample.m_source, 8);
+    style.bind(b, idB);
+    checkNewBinding(style, idB, start);
+    checkPurple(style, idB, start);
+    style.unbind();
+    CHECK(!style.receivingSource());
 }
 
 void pendingNewSource()
 {
-    ThemeContext a(blueA());
-    advanceToEight(a);
+    OutlineAtEight sample;
+    ThemeContext &a = sample.m_context;
     ThemeContext b(purpleB(std::nullopt));
-    const QUuid idA = QUuid::createUuid();
+    const QUuid idA = sample.m_source;
     const QUuid idB = QUuid::createUuid();
-    std::unique_ptr<OutlineStyle> style = OutlineStyle::create(std::make_unique<QCommonStyle>());
-    CHECK(style);
-    style->bind(a, idA);
+    OutlineStyle *const style = sample.m_style.get();
     ButtonPreview button(*style);
     checkOutline(button, Qt::blue, 2, Qt::black);
     CHECK(style->subscriptionCallbackCount() == 1);
@@ -592,20 +633,20 @@ void pendingNewSource()
     }
     CHECK(black > 0);
     CHECK(style->pixelMetric(QStyle::PM_ButtonMargin) == 8 && style->subscriptionCallbackCount() == 1);
-    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    QCoreApplication::sendPostedEvents(style, QEvent::MetaCall);
     CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 2 && style->adoption());
     const Adoption rejected = style->adoption().value();
     CHECK(rejected.m_status == Adoption::Status::Retained && rejected.m_attempt.m_source == idB &&
           rejected.m_attempt.m_revision == 0);
     CHECK(rejected.m_active && rejected.m_active->m_source == idA && rejected.m_active->m_revision == 8);
     checkMissingWidth(rejected);
-    checkBoundAppearance(*style, idA, 8, blueA());
+    checkBlue(*style, idA, 8);
 
     CHECK(a.submit(previewTheme(QStringLiteral("#ff0000"), 3)).confirmedRevision() == 9);
     CHECK(a.submit(previewTheme(QStringLiteral("#00ff00"), 4)).confirmedRevision() == 10);
-    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    QCoreApplication::sendPostedEvents(style, QEvent::MetaCall);
     CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 2);
-    checkBoundAppearance(*style, idA, 8, blueA());
+    checkBlue(*style, idA, 8);
 
     ThemeStateChangePtr update;
     QObject observer;
@@ -626,12 +667,90 @@ void pendingNewSource()
     CHECK(effective.m_changes.kind(X76C_TOKEN_ID("border.width")) == ThemeChangeSet::Kind::Modified);
     CHECK(effective.m_changes.kind(X76C_TOKEN_ID("color.accent")) == ThemeChangeSet::Kind::Modified);
     CHECK(effective.m_changes.kind(X76C_TOKEN_ID("color.text")) == ThemeChangeSet::Kind::Modified);
-    QCoreApplication::sendPostedEvents(style.get(), QEvent::MetaCall);
+    QCoreApplication::sendPostedEvents(style, QEvent::MetaCall);
     CHECK(style->receivingSource() == idB && style->subscriptionCallbackCount() == 3);
-    checkBoundAppearance(*style, idB, 1, purpleB(4));
+    checkPurple(*style, idB, 1);
     CHECK(style->adoption() && style->adoption()->m_status == Adoption::Status::Adopted);
     CHECK(style->adoption()->m_initialCount == 2 && style->adoption()->m_changeCount == 1);
     checkMissingWidth(rejected);
+}
+
+void cancelQueuedBeforeSwitch()
+{
+    OutlineAtEight sample(OutlineStyle::Delivery::Queued);
+    OutlineStyle &style = *sample.m_style;
+    CHECK(sample.m_context.submit(previewTheme(QStringLiteral("#00ff00"), 3)).confirmedRevision() == 9);
+    CHECK(style.subscriptionCallbackCount() == 1);
+    ThemeContext b(purpleB(4));
+    const QUuid source = QUuid::createUuid();
+    style.unbind();
+    style.bind(b, source);
+    checkNewBinding(style, source, 0);
+    QCoreApplication::sendPostedEvents(&style, QEvent::MetaCall);
+    checkNewBinding(style, source, 0);
+    checkPurple(style, source, 0);
+}
+
+void renewAtEight()
+{
+    OutlineAtEight sample;
+    OutlineStyle &style = *sample.m_style;
+    style.unbind();
+    style.bind(sample.m_context, sample.m_source);
+    checkNewBinding(style, sample.m_source, 8);
+    checkBlue(style, sample.m_source, 8);
+    const Adoption accepted = style.adoption().value();
+    style.unbind();
+    const Result<Dimension> minimum = Dimension::fromPixels(3);
+    style.setMinimumWidth(minimum.value());
+    style.bind(sample.m_context, sample.m_source);
+    CHECK(style.adoption() && style.subscriptionCallbackCount() == 3);
+    const Adoption refused = style.adoption().value();
+    CHECK(refused.m_status == Adoption::Status::Retained);
+    CHECK(refused.m_instance == accepted.m_instance && refused.m_initialCount == 3 && refused.m_changeCount == 0);
+    CHECK(!refused.m_previousRevision && refused.m_attempt.m_source == sample.m_source &&
+          refused.m_attempt.m_revision == 8);
+    CHECK(refused.m_diagnostics.size() == 1 && refused.m_diagnostics.front().id() == OutlineStyle::belowMinimumWidth());
+    CHECK(accepted.m_diagnostics.isEmpty() && sample.m_context.revision() == 8);
+    checkBlue(style, sample.m_source, 8);
+}
+
+void renewAfterSeveralChanges()
+{
+    OutlineAtEight sample;
+    OutlineStyle &style = *sample.m_style;
+    style.unbind();
+    CHECK(sample.m_context.submit(purpleB(std::nullopt)).confirmedRevision() == 9);
+    CHECK(sample.m_context.submit(previewTheme(QStringLiteral("#00ff00"), 2)).confirmedRevision() == 10);
+    CHECK(sample.m_context.submit(purpleB(4)).confirmedRevision() == 11);
+    CHECK(style.subscriptionCallbackCount() == 1 && !style.bound());
+    checkBlue(style, sample.m_source, 8);
+    style.bind(sample.m_context, sample.m_source);
+    checkNewBinding(style, sample.m_source, 11);
+    checkPurple(style, sample.m_source, 11);
+    checkNewBinding(style, sample.m_source, 11);
+}
+
+void cancelQueuedBeforeRenewal()
+{
+    OutlineAtEight sample(OutlineStyle::Delivery::Queued);
+    OutlineStyle &style = *sample.m_style;
+    CHECK(sample.m_context.submit(purpleB(4)).confirmedRevision() == 9);
+    CHECK(style.subscriptionCallbackCount() == 1);
+    style.unbind();
+    style.bind(sample.m_context, sample.m_source);
+    checkNewBinding(style, sample.m_source, 9);
+    QCoreApplication::sendPostedEvents(&style, QEvent::MetaCall);
+    checkNewBinding(style, sample.m_source, 9);
+    checkPurple(style, sample.m_source, 9);
+    CHECK(sample.m_context.submit(blueA()).confirmedRevision() == 10);
+    QCoreApplication::sendPostedEvents(&style, QEvent::MetaCall);
+    CHECK(style.subscriptionCallbackCount() == 3 && style.adoption());
+    const Adoption active = style.adoption().value();
+    CHECK(active.m_status == Adoption::Status::Adopted && active.m_initialCount == 2 && active.m_changeCount == 1);
+    CHECK(active.m_previousRevision == 9 && active.m_attempt.m_source == sample.m_source &&
+          active.m_attempt.m_revision == 10);
+    checkBlue(style, sample.m_source, 10);
 }
 } // namespace
 
@@ -651,5 +770,9 @@ int main(int argc, char **argv)
     compatibleSource(0);
     compatibleSource(8);
     pendingNewSource();
+    cancelQueuedBeforeSwitch();
+    renewAtEight();
+    renewAfterSeveralChanges();
+    cancelQueuedBeforeRenewal();
     return 0;
 }
