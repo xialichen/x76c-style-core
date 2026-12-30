@@ -12,6 +12,7 @@
 #include <QEvent>
 #include <QUuid>
 #include <initializer_list>
+#include <x76c/style/DiagnosticArguments.h>
 #include <x76c/style/ThemeChangeSet.h>
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
@@ -197,6 +198,107 @@ void retainPreview(PreviewAppearance &appearance)
     checkState(context, next);
     appearance.verify("separate-host-change");
 }
+
+class ObservedMenu final
+{
+public:
+    std::unique_ptr<MenuBase> create(MenuBase::Settings settings)
+    {
+        CHECK(!m_lifetime);
+        std::unique_ptr<MenuBase> instance = std::make_unique<MenuBase>(settings);
+        m_base = instance.get();
+        m_lifetime.emplace(*instance);
+        return instance;
+    }
+
+    void checkCleared() const
+    {
+        CHECK(!m_base && m_lifetime && m_lifetime->count() == 1);
+    }
+
+    void previewCompact(BaseDelivery &delivery, bool icons) const
+    {
+        checkDelivered(delivery);
+        CHECK(m_base && m_lifetime && m_lifetime->count() == 0);
+        CHECK(!m_base->settings().m_animations && m_base->settings().m_icons == icons);
+        Lifetime proxyLife(*delivery.m_candidate);
+        checkMenuDelegation(*delivery.m_candidate, *m_base, 24);
+        delivery.m_candidate.reset();
+        CHECK(proxyLife.count() == 1);
+        checkCleared();
+    }
+
+private:
+    QPointer<MenuBase> m_base;
+    std::optional<Lifetime> m_lifetime;
+};
+
+template <typename T> void checkArgument(const BaseDelivery &delivery, const QString &name, const T &expected)
+{
+    const std::optional<Diagnostic> problem = delivery.m_report.diagnostic();
+    CHECK(problem);
+    const DiagnosticArgumentValue *value = problem->arguments().find(name);
+    CHECK(value && value->getIf<T>() && *value->getIf<T>() == expected);
+}
+
+void checkSavedDensity(PreviewAppearance &appearance, QPointer<MenuBase> current, MenuBase::Settings saved)
+{
+    using Density = MenuBase::Density;
+    const quint64 count = OutlineStyle::constructionCount();
+    int calls = 0;
+    const auto fail = [&calls, saved](Density requested) -> std::unique_ptr<QStyle>
+    {
+        ++calls;
+        CHECK(requested == saved.m_density);
+        return {};
+    };
+    const BaseDelivery missing = rebuildSavedDensity(current, {}, fail);
+    checkRejected(missing, BaseDiagnostics::savedDensityMissing());
+    CHECK(calls == 0);
+    appearance.verify("missing-setting");
+    const BaseDelivery failed = rebuildSavedDensity(current, saved.m_density, fail);
+    checkRejected(failed, BaseDiagnostics::densityRebuildFailed());
+    checkArgument(failed, QStringLiteral("required"), QStringLiteral("Compact"));
+    CHECK(calls == 1);
+    appearance.verify("rebuild-failed");
+    ObservedMenu unverified;
+    const BaseDelivery unknown = rebuildSavedDensity(
+        current,
+        saved.m_density,
+        [&unverified](Density value) { return unverified.create({value, false, false}); },
+        DensityEvidence::Unavailable);
+    checkRejected(unknown, BaseDiagnostics::densityUnconfirmed());
+    checkArgument(unknown, QStringLiteral("required"), QStringLiteral("Compact"));
+    CHECK(!unknown.m_report.diagnostic()->arguments().find(QStringLiteral("actual")));
+    unverified.checkCleared();
+    CHECK(OutlineStyle::constructionCount() == count);
+    appearance.verify("unconfirmed");
+    ObservedMenu restored;
+    BaseDelivery preview =
+        rebuildSavedDensity(current,
+                            saved.m_density,
+                            [&restored, saved](Density requested)
+                            {
+                                CHECK(requested == saved.m_density);
+                                return restored.create({requested, saved.m_animations, saved.m_icons});
+                            });
+    restored.previewCompact(preview, false);
+    CHECK(current && menuSize(*current) == QSize(96, 24));
+    appearance.verify("saved-density");
+}
+
+void checkCompactRequest(PreviewAppearance &appearance, QPointer<MenuBase> current, int originalHeight)
+{
+    ObservedMenu compact;
+    const BusinessRequirements required{MenuBase::Density::Compact, false};
+    CHECK(current && menuSize(*current) == QSize(96, originalHeight));
+    BaseDelivery preview = rebuildBusiness(
+        current, [&compact]() { return compact.create({MenuBase::Density::Compact, false, true}); }, required);
+    compact.previewCompact(preview, true);
+    CHECK(current && menuSize(*current) == QSize(96, originalHeight));
+    appearance.verify("requested-compact");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -210,6 +312,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
     CHECK(OutlineStyle::constructionCount() == created);
     checkRejected(omitted, BaseDiagnostics::missingBase());
     appearance.verify("missing-base");
+    checkCompactRequest(appearance, dynamic_cast<MenuBase *>(QApplication::style()), 32);
     retainPreview(appearance);
 }
 
@@ -255,6 +358,37 @@ void testCurrentImplementation()
     delivery.m_candidate.reset();
     CHECK(!base && proxyLife.count() == 1 && baseLife->count() == 1);
     appearance.verify("rebuilt-released");
+}
+
+void testRequiredSettings()
+{
+    using Density = MenuBase::Density;
+    PreviewAppearance appearance;
+    const MenuBase::Settings saved{Density::Compact, false, false};
+    const QPointer<MenuBase> current = appearance.establish(saved);
+    CHECK(current && !current->settings().m_animations && !current->settings().m_icons);
+    CHECK(menuSize(*current) == QSize(96, 24));
+    const BusinessRequirements required{saved.m_density, false};
+    const quint64 count = OutlineStyle::constructionCount();
+    ObservedMenu standard;
+    const BaseDelivery wrong =
+        rebuildBusiness(current, [&standard]() { return standard.create({Density::Standard, false, true}); }, required);
+    checkRejected(wrong, BaseDiagnostics::densityMismatch());
+    standard.checkCleared();
+    checkArgument(wrong, QStringLiteral("required"), QStringLiteral("Compact"));
+    checkArgument(wrong, QStringLiteral("actual"), QStringLiteral("Standard"));
+    appearance.verify("density-refused");
+    ObservedMenu animations;
+    const BaseDelivery animated = rebuildBusiness(
+        current, [&animations]() { return animations.create({Density::Compact, true, true}); }, required);
+    checkRejected(animated, BaseDiagnostics::animationMismatch());
+    animations.checkCleared();
+    checkArgument(animated, QStringLiteral("required"), false);
+    checkArgument(animated, QStringLiteral("actual"), true);
+    CHECK(OutlineStyle::constructionCount() == count);
+    appearance.verify("settings-refused");
+    checkSavedDensity(appearance, current, saved);
+    checkCompactRequest(appearance, current, 24);
 }
 
 } // namespace x76c::style::examples

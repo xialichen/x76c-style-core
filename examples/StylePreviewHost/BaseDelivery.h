@@ -2,6 +2,7 @@
 #define X76C_STYLE_EXAMPLES_BASEDELIVERY_H
 
 #include "OutlineStyle.h"
+#include <x76c/style/DiagnosticArguments.h>
 
 #include <QString>
 #include <memory>
@@ -76,10 +77,12 @@ inline DiagnosticId transferRejected()
 }
 } // namespace BaseDiagnostics
 
-inline BaseDelivery rejectBase(const DiagnosticId &id, const QString &message)
+inline BaseDelivery rejectBase(const DiagnosticId &id,
+                               const QString &message,
+                               const DiagnosticArguments &arguments = {})
 {
     return {DeliveryReport(DeliveryReport::Stage::Rejected,
-                           Diagnostic::create(id, DiagnosticSeverity::Error, message).value()),
+                           Diagnostic::create(id, DiagnosticSeverity::Error, message, arguments).value()),
             {}};
 }
 
