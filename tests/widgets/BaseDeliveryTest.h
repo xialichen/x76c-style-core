@@ -2,7 +2,11 @@
 #define X76C_STYLE_TESTS_BASEDELIVERYTEST_H
 
 #include <QObject>
+#include <QString>
+#include <memory>
 #include <x76c/style/ThemeSubmissionResult.h>
+
+class QStyle;
 
 namespace x76c::style
 {
@@ -12,6 +16,9 @@ class ThemeState;
 
 namespace x76c::style::examples
 {
+/** @brief 仅由宿主调用真正的 Qt 创建途径，便于排除样式侧未授权的工厂调用。 */
+[[nodiscard]] std::unique_ptr<QStyle> createHostStyle(const QString &name);
+
 class PreviewAppearance;
 
 /** @brief 由宿主显式计数并提交；不向候选提供此入口。 */

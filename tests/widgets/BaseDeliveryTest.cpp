@@ -19,7 +19,6 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QRect>
-#include <QStyleFactory>
 #include <QUuid>
 #include <QVariant>
 #include <QVariantAnimation>
@@ -389,7 +388,14 @@ private:
 class SelectedCreation final
 {
 public:
-    std::unique_ptr<QStyle> operator()(PreviewImplementation implementation, std::optional<MenuBase::Density> density)
+    SelectedCreator operator()(PreviewImplementation implementation)
+    {
+        ++m_lookups;
+        return [this, implementation](std::optional<MenuBase::Density> density)
+        { return create(implementation, density); };
+    }
+
+    std::unique_ptr<QStyle> create(PreviewImplementation implementation, std::optional<MenuBase::Density> density)
     {
         CHECK(!m_life);
         std::unique_ptr<QStyle> style;
@@ -397,7 +403,7 @@ public:
         {
             ++m_fusion;
             CHECK(!density);
-            style.reset(QStyleFactory::create(QStringLiteral("Fusion")));
+            style = createHostStyle(QStringLiteral("Fusion"));
         }
         else
         {
@@ -412,7 +418,8 @@ public:
 
     void checkUnused(quint64 previous) const
     {
-        CHECK(m_fusion == 0 && m_business == 0 && !m_life && OutlineStyle::constructionCount() == previous);
+        CHECK(m_lookups == 0 && m_fusion == 0 && m_business == 0 && !m_life &&
+              OutlineStyle::constructionCount() == previous);
     }
 
     void release(BaseDelivery &delivery) const
@@ -425,6 +432,7 @@ public:
     }
 
     int m_fusion = 0;
+    int m_lookups = 0;
     int m_business = 0;
     QPointer<QStyle> m_instance;
 
@@ -609,12 +617,15 @@ void creationWithoutInstance(PreviewAppearance &appearance)
     request.m_application = {Implementation::Business, MenuBase::Density::Compact};
     request.m_recommendation = Implementation::Fusion;
     int attempts = 0;
-    const auto fail = [&attempts](Implementation selected,
-                                  std::optional<MenuBase::Density> density) -> std::unique_ptr<QStyle>
+    const auto fail = [&attempts](Implementation selected) -> SelectedCreator
     {
-        ++attempts;
-        CHECK(selected == Implementation::Business && density == MenuBase::Density::Compact);
-        return {};
+        CHECK(selected == Implementation::Business);
+        return [&attempts](std::optional<MenuBase::Density> density) -> std::unique_ptr<QStyle>
+        {
+            ++attempts;
+            CHECK(density == MenuBase::Density::Compact);
+            return {};
+        };
     };
     const BaseDelivery empty = supplySelected(request, fail);
     checkRejected(empty, BaseDiagnostics::creationEmpty());
@@ -632,13 +643,13 @@ public:
     std::unique_ptr<QStyle> fusion()
     {
         ++m_fusion;
-        return std::unique_ptr<QStyle>(QStyleFactory::create(QStringLiteral("Fusion")));
+        return createHostStyle(QStringLiteral("Fusion"));
     }
 
     std::unique_ptr<QStyle> platform()
     {
         ++m_platform;
-        return std::unique_ptr<QStyle>(QStyleFactory::create(QStringLiteral("Windows")));
+        return createHostStyle(QStringLiteral("Windows"));
     }
 
     std::unique_ptr<QStyle> sameName()
@@ -649,36 +660,19 @@ public:
         return other;
     }
 
-    enum class Source
+    SelectedCreator operator()(PreviewImplementation chosen)
     {
-        Business,
-        Fusion,
-        Platform,
-        OtherBusiness
-    };
-
-    SelectedCreator path(Source source)
-    {
-        switch (source)
+        ++m_lookups;
+        if (chosen == PreviewImplementation::Fusion)
         {
-            case Source::Business:
-                return {};
-            case Source::Fusion:
-                return [this](PreviewImplementation, std::optional<MenuBase::Density>) { return fusion(); };
-            case Source::Platform:
-                return [this](PreviewImplementation, std::optional<MenuBase::Density>) { return platform(); };
-            case Source::OtherBusiness:
-                return [this](PreviewImplementation, std::optional<MenuBase::Density>) { return sameName(); };
+            return [this](std::optional<MenuBase::Density>) { return fusion(); };
         }
         return {};
     }
 
-    BaseDelivery requestBusiness()
+    int lookups() const noexcept
     {
-        PreviewRequest request;
-        request.m_application.m_implementation = PreviewImplementation::Business;
-        request.m_recommendation = PreviewImplementation::Fusion;
-        return supplySelected(request, path(Source::Business));
+        return m_lookups;
     }
 
     void checkCalls(int expected) const
@@ -688,6 +682,7 @@ public:
 
 private:
     int m_fusion = 0;
+    int m_lookups = 0;
     int m_platform = 0;
     int m_sameName = 0;
 };
@@ -699,7 +694,11 @@ void unavailableImplementation(PreviewAppearance &appearance)
     const QPointer<MenuBase> current = dynamic_cast<MenuBase *>(QApplication::style());
     CHECK(current && current->proxy() == current);
     const quint64 calls = current->lastMenuCall().m_count;
-    const BaseDelivery unavailable = alternatives.requestBusiness();
+    PreviewRequest request;
+    request.m_application.m_implementation = PreviewImplementation::Business;
+    request.m_recommendation = PreviewImplementation::Fusion;
+    const BaseDelivery unavailable = supplySelected(request, std::ref(alternatives));
+    CHECK(alternatives.lookups() == 1);
     alternatives.checkCalls(0);
     checkRejected(unavailable, BaseDiagnostics::implementationUnavailable());
     checkArgument(unavailable, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
@@ -710,10 +709,9 @@ void unavailableImplementation(PreviewAppearance &appearance)
     CHECK(menuSize(*current) == QSize(96, 32));
     appearance.verify("business-unavailable");
     // 失败操作结束后，宿主单独调用三个正对照；不把这些实例交给代理。
-    using Source = OtherSources::Source;
-    CHECK(alternatives.path(Source::Fusion)(PreviewImplementation::Fusion, {}));
-    CHECK(alternatives.path(Source::Platform)(PreviewImplementation::Business, {}));
-    const std::unique_ptr<QStyle> other = alternatives.path(Source::OtherBusiness)(PreviewImplementation::Business, {});
+    CHECK(alternatives(PreviewImplementation::Fusion)({}));
+    CHECK(alternatives.platform());
+    const std::unique_ptr<QStyle> other = alternatives.sameName();
     CHECK(other && other->objectName() == QStringLiteral("BusinessStyle") && !dynamic_cast<MenuBase *>(other.get()));
     alternatives.checkCalls(1);
     checkRejected(unavailable, BaseDiagnostics::implementationUnavailable());

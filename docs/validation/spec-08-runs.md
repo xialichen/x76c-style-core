@@ -50,3 +50,4 @@ A 为已安装的业务样式 `MenuBase`，B 为独立基础实例，P 为安装
 
 - 未交必需 B、缺图标服务、指定业务实现没有创建途径、实际调用一次却未得到实例，分别给出 `MissingBase`、`MissingIconService`、`ImplementationUnavailable` 和 `CreationEmpty`。后两者保留指定实现和是否尝试的事实，均不推断密度，不构造 P。
 - 宿主按来源显式提供途径。指定来源不可用时，Fusion、Windows 平台样式和另一个同名 BusinessStyle 调用数分别为 0，A 的委托关系和度量调用计数未变，仍返回 32。失败操作结束后宿主分别独立调用三条途径，均可取得实例，先前结果不变。
+- 显式来源查询一次，仅查询 BusinessStyle。`Widgets.PreviewCalls` 以宿主实际调用为正对照，排除其他预览对象直接引用 Qt 工厂的情况；临时加入一次丢弃结果的 Fusion 创建，检查失败，移除后通过。
