@@ -354,7 +354,7 @@ class ActiveMenu final
 {
 public:
     ActiveMenu(MenuBase &current, PreviewAppearance &window, ThemeContext &context)
-        : m_animation(new QVariantAnimation(&current)), m_window(&window)
+        : m_animation(new QVariantAnimation(&current)), m_widgetPreview(&window)
     {
         m_animation->setStartValue(0);
         m_animation->setEndValue(100);
@@ -362,7 +362,7 @@ public:
         m_animation->setLoopCount(-1);
         m_animation->start();
         m_animation->setCurrentTime(600);
-        current.setProperty("previewWindow", QVariant::fromValue(m_window));
+        current.setProperty("previewWindow", QVariant::fromValue(m_widgetPreview));
         QImage cached(96, 24, QImage::Format_ARGB32);
         cached.fill(Qt::blue);
         current.setProperty("menuCache", cached);
@@ -372,10 +372,11 @@ public:
 
     void verify(const MenuBase &current, int updates) const
     {
+        checkMenuOptions(current, {MenuBase::Density::Compact, false, false});
         CHECK(m_animation && m_animation->parent() == &current && m_animation->state() == QAbstractAnimation::Running);
         CHECK(m_animation->currentTime() == 600 && m_animation->currentValue().toInt() == 30);
-        CHECK(m_window && m_window->style() == &current);
-        CHECK(current.property("previewWindow").value<QPointer<QWidget>>() == m_window);
+        CHECK(m_widgetPreview && m_widgetPreview->style() == &current);
+        CHECK(current.property("previewWindow").value<QPointer<QWidget>>() == m_widgetPreview);
         const QImage cache = current.property("menuCache").value<QImage>();
         CHECK(cache.size() == QSize(96, 24) && cache.pixelColor(0, 0) == Qt::blue);
         CHECK(current.property("refreshCount").isValid() && current.property("refreshCount").toInt() == updates);
@@ -399,7 +400,7 @@ private:
     }
 
     QPointer<QVariantAnimation> m_animation;
-    QPointer<QWidget> m_window;
+    QPointer<QWidget> m_widgetPreview;
 };
 
 } // namespace
@@ -423,7 +424,7 @@ void testBaseDelivery(PreviewAppearance &appearance)
 void testCurrentImplementation()
 {
     PreviewAppearance appearance;
-    const QPointer<MenuBase> current = appearance.establish(MenuBase::Density::Compact);
+    const QPointer<MenuBase> current = appearance.establish({MenuBase::Density::Compact, false, false});
     CHECK(current && menuSize(*current) == QSize(96, 24));
     current->setObjectName(QStringLiteral("Modern"));
     const quint64 created = OutlineStyle::constructionCount();
@@ -505,7 +506,7 @@ void testIndependentDensity()
 {
     using Density = MenuBase::Density;
     PreviewAppearance appearance;
-    const QPointer<MenuBase> current = appearance.establish(Density::Compact);
+    const QPointer<MenuBase> current = appearance.establish({Density::Compact, false, false});
     Lifetime original(*current);
     CHECK(menuSize(*current) == QSize(96, 24));
     ObservedMenu observed;
@@ -516,11 +517,13 @@ void testIndependentDensity()
     CHECK(current && base && current->settings().m_density == Density::Compact);
     CHECK(menuSize(*current) == QSize(96, 24));
     checkMenuDelegation(*delivery.m_candidate, *base, 24);
+    checkMenuOptions(*current, {Density::Compact, false, false});
     appearance.verify("before-host-density");
     current->setDensity(Density::Standard);
     CHECK(current && base && base->settings().m_density == Density::Compact);
     CHECK(menuSize(*current) == QSize(96, 32) && menuSize(*base) == QSize(96, 24));
     checkMenuDelegation(*delivery.m_candidate, *base, 24);
+    checkMenuOptions(*current, {Density::Standard, false, false});
     appearance.verify("host-density-only");
     delivery.m_candidate.reset();
     observed.checkCleared();
@@ -531,7 +534,7 @@ void testIndependentDensity()
 void testActiveMenu()
 {
     PreviewAppearance appearance;
-    const QPointer<MenuBase> current = appearance.establish(MenuBase::Density::Compact);
+    const QPointer<MenuBase> current = appearance.establish({MenuBase::Density::Compact, false, false});
     const ThemeState initial = previewTheme(QStringLiteral("#0000ff"), 2);
     ThemeContext context(initial);
     ThemeChanges changes(context);
@@ -552,21 +555,24 @@ void testActiveMenu()
     CHECK(host.m_count == 0 && context.revision() == 0 && changes.count() == 0);
     checkState(context, initial);
     const ThemeState next = previewTheme(QStringLiteral("#00ff00"), 4);
+    const auto verifyCommitted = [&host, &context, &changes, &next]()
+    {
+        CHECK(host.m_count == 1 && context.revision() == 1 && changes.count() == 1);
+        checkState(context, next);
+    };
     CHECK(host.submit(context, next).confirmedRevision() == 1);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
     CHECK(current && base);
     runtime.verify(*current, 1);
     ActiveMenu::checkFresh(*base);
     checkMenuDelegation(*delivery.m_candidate, *base, 32);
-    CHECK(host.m_count == 1 && context.revision() == 1 && changes.count() == 1);
-    checkState(context, next);
+    verifyCommitted();
     appearance.verify("active-change");
     delivery.m_candidate.reset();
     observed.checkCleared();
     CHECK(proxy.count() == 1 && current && menuSize(*current) == QSize(96, 24));
     runtime.verify(*current, 1);
-    CHECK(host.m_count == 1 && context.revision() == 1 && changes.count() == 1);
-    checkState(context, next);
+    verifyCommitted();
     appearance.verify("active-released");
 }
 
