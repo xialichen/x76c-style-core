@@ -28,10 +28,6 @@ namespace x76c::style::examples
 {
 namespace
 {
-const TokenId ACCENT = X76C_TOKEN_ID("color.accent");
-const TokenId TEXT = X76C_TOKEN_ID("color.text");
-const TokenId WIDTH = X76C_TOKEN_ID("border.width");
-
 constexpr int PADDING = 6;
 
 // 以下读取只用于已通过两项颜色和宽度检查的完整快照。
@@ -41,9 +37,9 @@ QColor outlineColor(const ThemeSnapshot &snapshot, const TokenId &token)
     return QColor::fromRgba64(color.red(), color.green(), color.blue(), color.alpha());
 }
 
-int logicalWidth(const ThemeSnapshot &snapshot)
+int logicalWidth(const ThemeSnapshot &snapshot, const TokenId &widthToken)
 {
-    const Dimension width = snapshot.designValue(WIDTH).value().asDimension().value();
+    const Dimension width = snapshot.designValue(widthToken).value().asDimension().value();
     // 示例用整逻辑像素绘制，负宽度不画边；留出度量加法的空间。
     return qRound(std::clamp(width.pixels(), 0.0, double(std::numeric_limits<int>::max() - PADDING)));
 }
@@ -55,10 +51,10 @@ DesignType builtIn(const QString &name)
     return type.value();
 }
 
-Diagnostic insufficientWidth(double actual, double minimum)
+Diagnostic insufficientWidth(const TokenId &widthToken, double actual, double minimum)
 {
     const DiagnosticArgumentsCreationResult arguments =
-        DiagnosticArguments::create({{QStringLiteral("tokenId"), WIDTH.toString()},
+        DiagnosticArguments::create({{QStringLiteral("tokenId"), widthToken.toString()},
                                      {QStringLiteral("minimumPixels"), minimum},
                                      {QStringLiteral("actualPixels"), actual}});
     return Diagnostic::create(OutlineStyle::belowMinimumWidth(),
@@ -80,7 +76,10 @@ bool OutlineStyle::canAccept(const QStyle *base)
            !base->parent() && base != QApplication::style() && base->proxy() == base;
 }
 
-OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base) : QProxyStyle(base.release()) {}
+OutlineStyle::OutlineStyle(std::unique_ptr<QStyle> base, const ButtonTokens &tokens)
+    : QProxyStyle(base.release()), m_tokens(tokens)
+{
+}
 
 void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery delivery)
 {
@@ -144,8 +143,8 @@ void OutlineStyle::consider(const ThemeState &state, const Revision &attempt, st
     m_deliveryLog.m_attempt = attempt;
     static const DesignType COLOR = builtIn(QStringLiteral("Color"));
     static const DesignType DIMENSION = builtIn(QStringLiteral("Dimension"));
-    const ConsumerCheck check =
-        ConsumerCheck::evaluate(state.snapshot(), {{ACCENT, COLOR}, {TEXT, COLOR}, {WIDTH, DIMENSION}});
+    const ConsumerCheck check = ConsumerCheck::evaluate(
+        state.snapshot(), {{m_tokens.m_accent, COLOR}, {m_tokens.m_text, COLOR}, {m_tokens.m_width, DIMENSION}});
     Preparation work{state, m_deliveryLog, m_minimumWidth};
     work.m_report.m_diagnostics = check.diagnostics();
     if (std::exchange(m_deferNext, false))
@@ -172,10 +171,10 @@ OutlineStyle::Completion OutlineStyle::complete(Preparation work)
     Adoption &result = work.m_report;
     if (result.m_diagnostics.isEmpty() && work.m_minimum)
     {
-        const Dimension width = work.m_state.snapshot().designValue(WIDTH).value().asDimension().value();
+        const Dimension width = work.m_state.snapshot().designValue(m_tokens.m_width).value().asDimension().value();
         if (width.pixels() < work.m_minimum->pixels())
         {
-            result.m_diagnostics.append(insufficientWidth(width.pixels(), work.m_minimum->pixels()));
+            result.m_diagnostics.append(insufficientWidth(m_tokens.m_width, width.pixels(), work.m_minimum->pixels()));
         }
     }
     const Completion completion{result.m_diagnostics.isEmpty(), work.m_current && bound()};
@@ -219,9 +218,9 @@ void OutlineStyle::refresh(const ThemeState &state, const Adoption &report)
             m_recoveryDifference.reset();
         }
     }
-    if (!m_recoveryDifference || m_recoveryDifference->m_changes.kind(WIDTH))
+    if (!m_recoveryDifference || m_recoveryDifference->m_changes.kind(m_tokens.m_width))
     {
-        m_width = logicalWidth(state.snapshot());
+        m_width = logicalWidth(state.snapshot(), m_tokens.m_width);
     }
     if (!m_recoveryDifference || m_recoveryDifference->m_appearanceChanged)
     {
@@ -341,9 +340,9 @@ void OutlineStyle::drawControl(ControlElement element,
             painter->fillRect(strip.intersected(inside), Qt::white);
         }
     }
-    painter->fillPath(frame, outlineColor(snapshot, ACCENT));
+    painter->fillPath(frame, outlineColor(snapshot, m_tokens.m_accent));
     painter->save();
-    painter->setPen(outlineColor(snapshot, TEXT));
+    painter->setPen(outlineColor(snapshot, m_tokens.m_text));
     painter->drawText(rect, Qt::AlignCenter, button->text);
     painter->restore();
 }

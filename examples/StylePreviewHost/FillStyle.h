@@ -2,6 +2,7 @@
 #define X76C_STYLE_EXAMPLES_FILLSTYLE_H
 
 #include "Adoption.h"
+#include "ButtonTokens.h"
 
 #include <x76c/style/ThemeContext.h>
 #include <x76c/style/ThemeState.h>
@@ -24,7 +25,7 @@ class FillStyle final : public QCommonStyle
 {
 public:
     /** @brief 与上下文同在 GUI 线程。source 为宿主分配的上下文标识。初始同步不保证采用成功。 */
-    FillStyle(ThemeContext &context, const QUuid &source);
+    FillStyle(ThemeContext &context, const QUuid &source, const ButtonTokens &tokens = {});
 
     /** @brief 取得本次采用或拒绝的完整结论。 */
     [[nodiscard]] Adoption adoption() const
@@ -50,6 +51,7 @@ private:
                   quint64 revision,
                   const ThemeStateChange *change = nullptr);
 
+    const ButtonTokens m_tokens;
     Adoption m_adoption;
     std::optional<ThemeState> m_state;
     QColor m_background;
