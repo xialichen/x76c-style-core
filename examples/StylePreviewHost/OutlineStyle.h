@@ -61,6 +61,12 @@ public:
         return !m_context.isNull();
     }
 
+    /** @brief 本实例累计启动的订阅回调数。进入回调即计数，不等待排队交付或采用。 */
+    [[nodiscard]] quint64 subscriptionCallbackCount() const noexcept
+    {
+        return m_subscriptionCallbackCount;
+    }
+
     /** @brief 首次交付前为空；拒绝不改变上一次成功采用的来源和版本。 */
     [[nodiscard]] std::optional<Adoption> adoption() const
     {
@@ -97,6 +103,7 @@ private:
     void deliver(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous, Delivery delivery);
     void consider(const ThemeState &state, const Revision &attempt, std::optional<quint64> previous);
 
+    quint64 m_subscriptionCallbackCount = 0;
     int m_width = 0;
     std::optional<Adoption> m_adoption;
     std::optional<ThemeState> m_lastDelivery;

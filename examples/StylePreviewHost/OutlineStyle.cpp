@@ -72,9 +72,15 @@ void OutlineStyle::bind(ThemeContext &context, const QUuid &source, Delivery del
     m_subscription = context.subscribe(
         *m_inbox,
         [this, source, delivery](ThemeState state, quint64 revision)
-        { deliver(state, {source, revision}, std::nullopt, delivery); },
+        {
+            ++m_subscriptionCallbackCount;
+            deliver(state, {source, revision}, std::nullopt, delivery);
+        },
         [this, source, delivery](ThemeStateChangePtr change)
-        { deliver(change->state(), {source, change->currentRevision()}, change->previousRevision(), delivery); });
+        {
+            ++m_subscriptionCallbackCount;
+            deliver(change->state(), {source, change->currentRevision()}, change->previousRevision(), delivery);
+        });
 }
 
 void OutlineStyle::unbind()
