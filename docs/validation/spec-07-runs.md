@@ -111,5 +111,5 @@
 ### #122 · 有效外观与可选圆角分别影响实际绘制
 
 - `Widgets.SharedPreview` 的 `appearanceOnly` 复跑 ADOPT-36～38：从绿色黑字、宽 2、180 毫秒、Light/6 出发，固定快照提交 Dark/7 和 Unspecified/8。两次差异集均为空，通知均报告外观改变，两款样式均采用正确外观和版本。描边内部采样灰 → 白 → 灰，填充、文字、边框色与留白仍正确。`ThemeContext.Submission` 独立复跑 CTX-16、21 三种外观的九种组合。
-- `radiusOnly` 复跑 ADOPT-39：只改 `button.radius` 的逻辑尺寸 0 → 24。四角原为绿色，改后不再填满；两侧中点、实际主体和文字仍正确，填充按钮的 `PM_ButtonMargin` 与 `sizeHint` 保持不变，描边宽度和留白仍为 2 和 8。不以刷新次数作为判据。
+- `radiusOnly` 复跑 ADOPT-39：只改 `button.radius` 的逻辑尺寸 0 → 16 → 24。左上角两条非零半径的弧线之间取样，16 时为绿、24 时非绿；临时将 `FillStyle::drawControl` 的非零半径固定为 16 时，24 的断言失败，恢复后通过。四角原为绿色，改后不再填满；两侧中点、实际主体和文字仍正确，填充按钮的 `PM_ButtonMargin` 与 `sizeHint` 保持不变，描边宽度和留白仍为 2 和 8。不以刷新次数作为判据。
 - 完整预设：Qt 5 每配置 70/70，Qt 6 每配置 69/69，共 556 次通过。独立迁移包 16/16 通过。
