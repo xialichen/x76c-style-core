@@ -707,6 +707,11 @@ struct PreviewConsumers final
     {
         CHECK(m_outline);
         m_outline->bind(context, m_source);
+        initConnections(context);
+    }
+
+    void initConnections(ThemeContext &context)
+    {
         QObject::connect(&context,
                          &ThemeContext::sig_stateChanged,
                          &m_receiver,
@@ -836,6 +841,7 @@ void appearanceOnly()
 {
     ThemeContext context(previewTheme(QStringLiteral("#0000ff"), 2));
     advanceToFive(context, timedTheme(120));
+    const quint64 bindingRevision = context.revision();
     PreviewConsumers pair(context);
     const ThemeState six = timedTheme(180);
     CHECK(context.submit(six).confirmedRevision() == 6);
@@ -855,7 +861,7 @@ void appearanceOnly()
               pair.m_change->currentRevision() == revision);
         CHECK(pair.m_change->changes().isEmpty() && pair.m_change->appearanceChanged());
         CHECK(pair.m_change->state().appearance() == appearance);
-        pair.checkActive(revision, revision - 5);
+        pair.checkActive(revision, revision - bindingRevision);
         CHECK(pair.m_fill.state()->appearance() == appearance);
         CHECK(pair.m_outline->state()->appearance() == appearance);
         checkPair(filled, outlined, Qt::green, Qt::black);
@@ -889,14 +895,21 @@ void radiusOnly()
     const QImage square = filled.capture();
     const int margin = pair.m_fill.pixelMetric(QStyle::PM_ButtonMargin, nullptr, &filled);
     const QSize hint = filled.sizeHint();
-    CHECK(context.submit(radiusTheme(24)).confirmedRevision() == 1);
+    CHECK(context.submit(radiusTheme(16)).confirmedRevision() == 1);
+    pair.checkActive(1, 1);
+    const QImage smaller = filled.capture();
+    CHECK(context.submit(radiusTheme(24)).confirmedRevision() == 2);
     CHECK(pair.m_change && !pair.m_change->appearanceChanged());
     CHECK(pair.m_change->changes().entries().size() == 1 &&
           pair.m_change->changes().kind(RADIUS) == ThemeChangeSet::Kind::Modified);
-    pair.checkActive(1, 1);
+    pair.checkActive(2, 2);
     checkPair(filled, outlined, Qt::green, Qt::black);
     const QImage rounded = filled.capture();
-    CHECK(square.size() == rounded.size());
+    CHECK(square.size() == rounded.size() && smaller.size() == rounded.size());
+    // 左上角对角线进入填充区域的位置分别约为 4.69 和 7.03。取两条弧线之间的像素。
+    const int between = qRound(5 * square.devicePixelRatio());
+    CHECK(smaller.pixelColor(between, between) == QColor(Qt::green));
+    CHECK(rounded.pixelColor(between, between) != QColor(Qt::green));
     const int inset = qRound(3 * square.devicePixelRatio());
     for (int x : {inset, square.width() - 1 - inset})
     {
