@@ -59,7 +59,18 @@ public:
 
     explicit MenuBase(Density density) : MenuBase(Settings{density}) {}
 
-    explicit MenuBase(Settings settings) : m_settings(settings) {}
+    explicit MenuBase(Settings settings, const QIcon &openIcon = {}) : m_settings(settings), m_openIcon(openIcon) {}
+
+    QIcon standardIcon(StandardPixmap icon,
+                       const QStyleOption *option = nullptr,
+                       const QWidget *widget = nullptr) const override
+    {
+        if (icon == SP_DialogOpenButton && !m_openIcon.isNull())
+        {
+            return m_openIcon;
+        }
+        return QCommonStyle::standardIcon(icon, option, widget);
+    }
 
     [[nodiscard]] Settings settings() const noexcept
     {
@@ -140,6 +151,7 @@ public:
 
 private:
     Settings m_settings;
+    QIcon m_openIcon;
     mutable Call m_last;
 };
 } // namespace x76c::style::examples

@@ -46,28 +46,6 @@ namespace x76c::style::examples
 {
 namespace
 {
-class Lifetime final : public QObject
-{
-public:
-    explicit Lifetime(QObject &instance)
-    {
-        initConnections(instance);
-    }
-
-    int count() const
-    {
-        return m_count;
-    }
-
-private:
-    void initConnections(QObject &instance)
-    {
-        QObject::connect(&instance, &QObject::destroyed, this, [this]() { ++m_count; });
-    }
-
-    int m_count = 0;
-};
-
 QSize menuSize(QStyle &style, const QSize &input = QSize(96, 16))
 {
     QStyleOptionMenuItem menu;
@@ -530,6 +508,67 @@ void recommendedFusion(PreviewAppearance &appearance)
     appearance.verify("released-business");
 }
 
+void requireMenuIcons(PreviewAppearance &appearance)
+{
+    const quint64 created = OutlineStyle::constructionCount();
+    IconMenuSupply creator;
+    const BaseDelivery missing = creator.supply({});
+    checkRejected(missing, BaseDiagnostics::missingIconService());
+    checkArgument(missing, QStringLiteral("input"), QStringLiteral("iconService"));
+    CHECK(creator.attempts() == 0 && OutlineStyle::constructionCount() == created);
+    appearance.verify("icons-not-provided");
+    int reads = 0;
+    const BaseDelivery unavailable = creator.supply(
+        [&reads]()
+        {
+            ++reads;
+            return QIcon();
+        });
+    checkRejected(unavailable, BaseDiagnostics::menuIconUnavailable());
+    checkArgument(unavailable, QStringLiteral("resource"), QStringLiteral("openIcon"));
+    checkArgument(unavailable, QStringLiteral("attempted"), true);
+    CHECK(creator.attempts() == 1 && reads == 1 && OutlineStyle::constructionCount() == created);
+    appearance.verify("icon-unavailable");
+}
+
+void optionalMenuAnimation(PreviewAppearance &appearance)
+{
+    QPixmap image(12, 12);
+    image.fill(Qt::magenta);
+    const QIcon openIcon(image);
+    IconMenuSupply creator;
+    int reads = 0;
+    const auto load = [&openIcon, &reads]()
+    {
+        ++reads;
+        return openIcon;
+    };
+    BaseDelivery delivery = creator.supply(load);
+    checkDelivered(delivery);
+    CHECK(creator.attempts() == 1 && reads == 1);
+    MenuBase *base = dynamic_cast<MenuBase *>(delivery.m_candidate->baseStyle());
+    CHECK(base && base->settings().m_animations);
+    Lifetime original(*base);
+    Lifetime proxy(*delivery.m_candidate);
+    CHECK(delivery.m_candidate->standardIcon(QStyle::SP_DialogOpenButton).cacheKey() == openIcon.cacheKey());
+    checkMenuOptions(*delivery.m_candidate, {});
+    checkMenuDelegation(*delivery.m_candidate, *base, 32);
+    appearance.verify("animation-omitted");
+    delivery.m_candidate.reset();
+    CHECK(original.count() == 1 && proxy.count() == 1);
+    appearance.verify("icon-menu-released");
+    BaseDelivery quiet = creator.supply(load, false);
+    checkDelivered(quiet);
+    CHECK(creator.attempts() == 2 && reads == 2);
+    Lifetime quietBase(*quiet.m_candidate->baseStyle());
+    Lifetime quietProxy(*quiet.m_candidate);
+    checkMenuOptions(*quiet.m_candidate, {MenuBase::Density::Standard, false});
+    appearance.verify("animation-disabled");
+    quiet.m_candidate.reset();
+    CHECK(quietBase.count() == 1 && quietProxy.count() == 1);
+    appearance.verify("quiet-released");
+}
+
 } // namespace
 
 void testBaseDelivery(PreviewAppearance &appearance)
@@ -548,6 +587,8 @@ void testBaseDelivery(PreviewAppearance &appearance)
     requiredFusion(appearance);
     conflictingSelection(appearance);
     recommendedFusion(appearance);
+    requireMenuIcons(appearance);
+    optionalMenuAnimation(appearance);
     retainPreview(appearance);
 }
 

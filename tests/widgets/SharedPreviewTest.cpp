@@ -1,10 +1,12 @@
 #include "AcrylicMaterial.h"
 #include "Adoption.h"
+#include "BaseDelivery.h"
 #include "BaseDeliveryTest.h"
 #include "ButtonPixels.h"
 #include "ButtonPreview.h"
 #include "ButtonTokens.h"
 #include "FillStyle.h"
+#include "MenuBase.h"
 #include "OutlineStyle.h"
 #include "PreviewAppearance.h"
 #include "PreviewSequence.h"
@@ -1012,7 +1014,15 @@ private:
 class ServiceBase final : public QCommonStyle
 {
 public:
-    ServiceBase(MenuService &service, ServicePolicy policy) : m_service(&service), m_policy(policy) {}
+    ServiceBase(MenuService &service, ServicePolicy policy, MenuBase::Density density = MenuBase::Density::Standard)
+        : m_service(&service), m_policy(policy), m_density(density)
+    {
+    }
+
+    [[nodiscard]] MenuBase::Density density() const noexcept
+    {
+        return m_density;
+    }
 
     ~ServiceBase() override
     {
@@ -1046,12 +1056,14 @@ public:
             return 3;
         }
         CHECK(m_service);
-        return m_service->spacing(ServiceEvent::Measure);
+        const int standard = m_service->spacing(ServiceEvent::Measure);
+        return m_density == MenuBase::Density::Compact ? standard - 4 : standard;
     }
 
 private:
     QPointer<MenuService> m_service;
     ServicePolicy m_policy;
+    MenuBase::Density m_density;
     bool m_local = false;
 };
 
@@ -1103,6 +1115,38 @@ struct ServiceHost final
     QPointer<ServiceBase> m_base;
     std::unique_ptr<OutlineStyle> m_style;
 };
+
+void deliverInitializedMenu(PreviewAppearance &appearance)
+{
+    using Density = MenuBase::Density;
+    std::vector<ServiceEvent> events;
+    std::unique_ptr<MenuService> service = std::make_unique<MenuService>(events);
+    std::unique_ptr<ServiceBase> supplied;
+    std::weak_ptr<MenuBase::Settings> temporary;
+    {
+        const std::shared_ptr<MenuBase::Settings> settings = std::make_shared<MenuBase::Settings>();
+        settings->m_density = Density::Compact;
+        temporary = settings;
+        supplied = std::make_unique<ServiceBase>(*service, ServicePolicy::Required, settings->m_density);
+    }
+    const QPointer<ServiceBase> base = supplied.get();
+    Lifetime original(*base);
+    CHECK(temporary.expired() && base->density() == Density::Compact && service && events.empty());
+    appearance.verify("service-initialized");
+    BaseDelivery delivery = deliverBase(std::move(supplied));
+    CHECK(!supplied && base && delivery.m_candidate && delivery.m_candidate->baseStyle() == base);
+    CHECK(delivery.m_report.qualified() && delivery.m_report.accepted() && delivery.m_report.delivered());
+    Lifetime proxy(*delivery.m_candidate);
+    CHECK(delivery.m_candidate->pixelMetric(QStyle::PM_MenuVMargin) == 7);
+    CHECK(events == std::vector<ServiceEvent>{ServiceEvent::Measure});
+    appearance.verify("service-measured");
+    delivery.m_candidate.reset();
+    CHECK(!base && original.count() == 1 && proxy.count() == 1 && service);
+    service.reset();
+    const std::vector<ServiceEvent> expected{ServiceEvent::Measure, ServiceEvent::ReleaseStyle, ServiceEvent::Exit};
+    CHECK(events == expected);
+    appearance.verify("service-finished");
+}
 
 void withdrawOptionalService()
 {
@@ -1348,6 +1392,7 @@ int main(int argc, char **argv)
         probe.establish();
         probe.exerciseControls();
         x76c::style::examples::testBaseDelivery(probe);
+        deliverInitializedMenu(probe);
         sharedPreview(probe);
         probe.verify("dispose");
         independentExits();

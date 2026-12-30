@@ -3,6 +3,7 @@
 
 #include "BaseDelivery.h"
 #include "MenuBase.h"
+#include <QIcon>
 #include <optional>
 #include <x76c/style/DiagnosticArguments.h>
 
@@ -61,6 +62,16 @@ inline DiagnosticId densityRebuildFailed()
 inline DiagnosticId densityUnconfirmed()
 {
     return identifier(QStringLiteral("DensityUnconfirmed"));
+}
+
+inline DiagnosticId missingIconService()
+{
+    return identifier(QStringLiteral("MissingIconService"));
+}
+
+inline DiagnosticId menuIconUnavailable()
+{
+    return identifier(QStringLiteral("MenuIconUnavailable"));
 }
 
 } // namespace BaseDiagnostics
@@ -182,5 +193,54 @@ using DensityCreator = std::function<std::unique_ptr<QStyle>(MenuBase::Density)>
     }
     return rebuildBusiness(current, [&create, saved]() { return create(*saved); }, {saved, {}}, evidence);
 }
+
+/** @brief 仅这条业务创建途径需要图标服务。直接交付成品不经过这里。 */
+class IconMenuSupply final
+{
+public:
+    using IconService = std::function<QIcon()>;
+
+    [[nodiscard]] BaseDelivery supply(const IconService &icons, std::optional<bool> animations = {})
+    {
+        if (!icons)
+        {
+            const DiagnosticArgumentsCreationResult details =
+                DiagnosticArguments::create({{QStringLiteral("input"), QStringLiteral("iconService")}});
+            return rejectBase(BaseDiagnostics::missingIconService(),
+                              QStringLiteral("The menu needs an icon service."),
+                              *details.valueOrNull());
+        }
+        return create(icons, animations);
+    }
+
+    [[nodiscard]] int attempts() const noexcept
+    {
+        return m_attempts;
+    }
+
+private:
+    BaseDelivery create(const IconService &icons, std::optional<bool> animations)
+    {
+        ++m_attempts;
+        const QIcon openIcon = icons();
+        if (openIcon.isNull())
+        {
+            const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+                {{QStringLiteral("resource"), QStringLiteral("openIcon")}, {QStringLiteral("attempted"), true}});
+            return rejectBase(BaseDiagnostics::menuIconUnavailable(),
+                              QStringLiteral("Could not load the open icon."),
+                              *details.valueOrNull());
+        }
+        MenuBase::Settings settings;
+        if (animations)
+        {
+            settings.m_animations = *animations;
+        }
+        return deliverBase(std::make_unique<MenuBase>(settings, openIcon));
+    }
+
+    int m_attempts = 0;
+};
+
 } // namespace x76c::style::examples
 #endif // X76C_STYLE_EXAMPLES_BUSINESSSUPPLY_H
