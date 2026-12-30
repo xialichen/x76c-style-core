@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [首期三条路径](../roadmap/first-milestone.md#三条首期验收路径) · [构建与平台](../engineering/build-and-platforms.md) · [已有环境探测](experiments.md#工具链探测) · [路径 A 联合验收](path-a.md)
 
-除单独注明的[源码接入记录](#tokenid-首次源码接入)外，以下是待执行的验收条件。配置预设存在、独立 Qt 工程能绘制按钮或依赖解析预演成功，都不能证明 StyleCore 已通过验收。
+[首期联合验收](first-milestone.md)记录四环境结果和实际覆盖范围。下文保留复跑条件、各阶段接入步骤和专项记录。最小源码接入与后续完整开发预设对应不同阶段；历史命令不能替代当前完整回归。
 
 ## 必验环境
 
@@ -94,6 +94,10 @@ done
 `development` 显式开启四项，`default` 不改变库默认选项。上例用 `-B` 覆盖预设目录，后两步也必须指定同一目录。`development-debug`、`development-release` 构建与测试预设只用于未覆盖目录、固定单一套件的 `build/development`。CMake 3.16 不使用预设；按[独立主题检查工具](#独立主题检查工具)、[独立业务样式宿主](#独立业务样式宿主)和[独立样式预览宿主](#独立样式预览宿主)的普通入口，分别在不同目录以 `-DCMAKE_BUILD_TYPE=Debug`、`-DCMAKE_BUILD_TYPE=Release` 配置单配置生成器，使用对应配置的安装包和 Qt 运行库。
 
 B、C 需要真实图形会话。保留输出中的编译和运行 Qt 版本、平台名、B 的 `PAL-56` 窗口与两条流程结果、C 的菜单委托、逐步采用和实际按钮像素；另按[必验环境](#必验环境)记录实际加载的库和插件来源，不能仅凭平台名确认套件。
+
+### 安装包组合回归
+
+[FirstJoint](../../tests/integration/FirstJoint/) 在独立目录用 `find_package(X76CStyleCore CONFIG REQUIRED COMPONENTS Widgets)` 消费迁移后的完整包。运行 `FirstJoint.AllEight`，并用仅核心安装包做缺组件对照。这个消费工程不加入 `development`，也不改变路径 A 或 C 的链接依赖。
 
 ### 独立样式预览宿主
 

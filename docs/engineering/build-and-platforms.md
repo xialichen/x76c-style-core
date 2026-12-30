@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [源码布局与命名](project-layout.md) · [构建验收](../validation/build.md) · [工具链探测](../validation/experiments.md#工具链探测)
 
-这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 换色预检](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[示例 A、B、C](../validation/build.md#示例-abc)。路径 C 的两款样式直接使用 Qt Widgets，主题能力只取自 `X76C::StyleCore`，不要求全局换色后端。维护者的开发环境不构成额外的消费要求。
+这里约定工程需要满足的兼容性与接入方式。目前已支持[核心库的源码接入](../validation/build.md#tokenid-首次源码接入)和[仅核心安装包](../validation/build.md#tokenid-安装包消费)。[Widgets 单次换色](../validation/build.md#widgets-换色预检)可从源码按需启用，也可从[完整安装包](../validation/build.md#独立业务样式宿主)请求 `Widgets` 组件。完整开发预设 `development` 启用[示例 A、B、C](../validation/build.md#示例-abc)。路径 C 的两款样式直接使用 Qt Widgets，主题能力只取自 `X76C::StyleCore`，不要求全局换色后端。维护者的开发环境不构成额外的消费要求。
 
 ## Qt 版本支持与构建边界
 
@@ -44,8 +44,8 @@ Qt 5.15 和 Qt 6.5 两条路径都必须支持只使用 Qt Core 和 Qt Gui 的�
 | 能力 | Qt 模块边界 |
 | --- | --- |
 | 设计值、类型注册、主题准备、快照查询与比较、ThemeContext 和订阅 | 仅需 Core 与 Gui，不能依赖 Widgets |
-| 颜色、字体等设计值及[纯 QPalette 映射](../architecture/appearance-management.md#单独生成调色板) | 仅需 Core 与 Gui；单独生成调色板不依赖 Widgets 或主题运行时 |
-| QStyle 的创建与安装、QWidget 刷新、QApplication 全局外观管理 | 属于可选的 Widgets 集成，不是主题核心的构建前提 |
+| 颜色、逻辑尺寸、时长及[纯 QPalette 映射](../architecture/appearance-management.md#单独生成调色板) | 仅需 Core 与 Gui；单独生成调色板不依赖 Widgets 或主题运行时 |
+| QStyle 的创建与安装、QWidget 刷新、QApplication 全局外观管理 | 需要 Qt Widgets；应用和具体样式可以直接使用 Qt，不表示首期后端提供整套管理能力 |
 
 仅选择核心时，源码配置、安装包的依赖查找和导出目标都不能要求 Widgets。核心公开头文件不得间接包含 Widgets 头文件，核心二进制也不能通过私有链接依赖 Widgets。仅供 Widgets 使用的示例和测试不能阻塞核心构建。
 
@@ -53,7 +53,7 @@ Qt 5.15 和 Qt 6.5 两条路径都必须支持只使用 Qt Core 和 Qt Gui 的�
 
 同一仓库使用一个 CMake 项目、一套版本号和一个支持组件选择的 CMake 包。完整构建产生两个独立物理库，仅构建核心时不需要构建 Widgets 库。Widgets 是可选的附加库，不是编译进核心的功能开关（[ADR 0089](../adr/0089-two-libraries-one-component-package.md)）。这一组织方式适用于每套 Qt 构建，不合并 Qt 5 和 Qt 6 的二进制产物。
 
-下图箭头表示公开目标的链接依赖。主题准备和主题运行时共用核心库；具体的 QStyle 创建、安装及 QWidget 集成属于 Widgets 库。Widgets 库将核心作为公开依赖，消费者只需链接所选入口。
+下图箭头表示公开目标的链接依赖。主题准备和运行时共用核心库。首期 Widgets 库提供单次调色板应用和提交协调，不创建或安装应用样式。路径 C 的 QStyle 创建与委托由业务样式示例实现。Widgets 库将核心作为公开依赖，消费者只需链接所选入口。
 
 ```mermaid
 flowchart LR
@@ -114,16 +114,16 @@ target_link_libraries(DesktopApp PRIVATE X76C::StyleWidgets)
 
 日常开发优先使用 MSVC v143（[ADR 0086](../adr/0086-windows-msvc-v143-development.md)）。Qt 5.15.2 的 `msvc2019_64` 套件与 v143 的组合须实测编译、链接及运行，不根据二进制兼容性声明直接判定通过。现有业务需要 v142 时单独验证；不强制特定 Visual Studio IDE 或统一的工具集版本。
 
-Windows 的 Qt 6.5.x 基线验收仍需单独准备对应套件。各套件使用独立构建目录，安装位置由本机预设或工具链配置提供，不作为仓库约束。补充验证不增加首期必验组合。
+首期在 Windows 11 x64 上使用 MSVC 19.44，分别通过 Qt 5.15.2 `msvc2019_64`、Qt 6.5.3 `msvc2019_64` 的编译、链接与运行验证。实测平台不等于最低 Windows 版本。各套件使用独立构建目录，安装位置由本机提供。
 
 ## Linux x64 开发与验证环境
 
 首期在 WSL2 的 Ubuntu 24.04 LTS（x86_64）中，用 **GCC、Ninja Multi-Config 和 vcpkg 动态 Qt** 构建并验证 Linux x64 产物（[ADR 0087](../adr/0087-linux-gcc-isolated-dynamic-qt.md)）。这是维护者的验证环境，不是 StyleCore 的运行依赖，也不限定消费方的发行版、编译器、生成器或 Qt 来源。源码构建和安装包均通过标准 CMake 包接口查找 Qt。
 
 -   **Qt 5.15**：复用已有 vcpkg 安装中的 `qt5-base:x64-linux-dynamic`，不重复安装 APT 版。
--   **Qt 6.5**：使用独立的维护者清单及安装目录，固定符合基线的 `qtbase` 端口。目标和主机 triplet 均指定 `x64-linux-dynamic`，不改写 Qt 5 安装，也不将历史基线放入公共构建入口。
+-   **Qt 6.5**：使用[独立维护清单](../../tools/qt65-linux/)和专用安装目录，固定 `qtbase 6.5.3#1`。目标和主机 triplet 均指定 `x64-linux-dynamic`，不改写 Qt 5 安装，也不将历史基线放入公共构建入口。
 -   **隔离构建**：两个 Qt 环境使用各自的 CMake 构建目录、缓存和运行时库、插件搜索路径。Debug、Release 可在同一套件的多配置构建目录内分别构建。
 
 使用 Linux 侧的编译器、Qt 开发套件和构建工具，构建目录与 Windows 隔离。通过 WSL 互操作启动的 Windows 程序不计入 Linux 验收结果。
 
-Windows 和 Linux 已有套件、临时清单和实测范围见[工具链探测](../validation/experiments.md#工具链探测)。未定的补丁版本等事项见[开工前待办](../roadmap/open-questions.md#首期施工前优先确认)。
+[早期工具链探测](../validation/experiments.md#工具链探测)保留当时的候选版本和预演结果。[首期联合验收](../validation/first-milestone.md)记录实际覆盖的套件。未决定的系统支持范围与发布策略见[工程待办](../roadmap/open-questions.md)。

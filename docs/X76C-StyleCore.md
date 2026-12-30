@@ -1,6 +1,6 @@
 # X76C StyleCore · 项目定位与架构基线
 
-**首轮架构复盘已完成。** 这里记录已确认的职责、依赖与首期目标，不表示功能已实现或验证通过。先看[能力依赖](architecture/overview.md)与[首期三条路径](roadmap/first-milestone.md#三条首期验收路径)；需要追溯取舍时查[决策索引](adr/README.md)和[复盘清单](architecture-review.md)。
+**首轮架构复盘已完成。** 本页记录职责、依赖与目标。首期基础能力已通过[联合验收](validation/first-milestone.md)，后续架构方向不等于现有公共接口。先看[能力依赖](architecture/overview.md)与[首期三条路径](roadmap/first-milestone.md#三条首期验收路径)；需要追溯取舍时查[决策索引](adr/README.md)和[复盘清单](architecture-review.md)。
 
 ## 1. 项目背景
 

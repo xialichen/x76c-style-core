@@ -2,7 +2,7 @@
 
 [架构基线](../X76C-StyleCore.md) · [构建与平台](build-and-platforms.md) · [代码风格](../coding-style.md) · [构建验收](../validation/build.md)
 
-以下是计划中的物理库、目标名和头文件边界。示意目录不代表源码已经存在，也不要求按逻辑职责预建目录。
+首期已经提供核心库和可选的 Widgets 库。下列目录只列出与公共边界有关的部分，完整构建和安装包消费见[联合验收](../validation/first-milestone.md)。
 
 ## 工程与公开接口命名
 
@@ -18,9 +18,9 @@
 | 接口归属 | C++ 命名空间 | 公共头文件前缀 | 包含示例 |
 | --- | --- | --- | --- |
 | 核心 | `x76c::style` | `x76c/style/` | `#include <x76c/style/ThemeContext.h>` |
-| Widgets 专用 | `x76c::style::widgets` | `x76c/style/widgets/` | `#include <x76c/style/widgets/ApplicationAdapter.h>` |
+| Widgets 专用 | `x76c::style::widgets` | `x76c/style/widgets/` | `#include <x76c/style/widgets/PaletteApplication.h>` |
 
-核心的 C++ 命名空间和公共包含路径不增加 `core` 层。后端专用接口使用对应的子命名空间和子目录。示例类名只说明包含方式，具体公开类型待接口设计确认。类型名及对应文件采用[代码风格规范](../coding-style.md)中的 PascalCase。
+核心的 C++ 命名空间和公共包含路径不增加 `core` 层。后端专用接口使用对应的子命名空间和子目录。示例头文件在源码和安装包中使用相同的相对路径。类型名及对应文件采用[代码风格规范](../coding-style.md)中的 PascalCase。
 
 日志类别以 `x76c.style` 为根，按运行记录需要细分为 `x76c.style.core`、`x76c.style.tokens`、`x76c.style.theme`、`x76c.style.widgets` 或 `x76c.style.widgets.registry` 等，不要求每个内部模块单设类别。
 
@@ -37,31 +37,33 @@ x76c-style-core/
 │   ├── core/
 │   │   ├── CMakeLists.txt
 │   │   ├── include/x76c/style/
+│   │   ├── diagnostics/
+│   │   ├── palette/
 │   │   ├── theme/
 │   │   ├── tokens/
 │   │   └── types/
 │   └── widgets/
 │       ├── CMakeLists.txt
 │       ├── include/x76c/style/widgets/
-│       ├── adapters/
-│       └── registry/
+│       └── PalettePreflight.cpp
 ├── examples/
 ├── tests/
 │   ├── core/
 │   ├── widgets/
 │   └── integration/
+├── tools/qt65-linux/
 └── docs/
 ```
 
 | 公开目标 | 源码树中的公共头文件根目录 | 相对于该根目录和安装头文件目录的路径示例 |
 | --- | --- | --- |
 | `X76C::StyleCore` | `src/core/include/` | `x76c/style/ThemeContext.h` |
-| `X76C::StyleWidgets` | `src/widgets/include/` | `x76c/style/widgets/ApplicationAdapter.h` |
+| `X76C::StyleWidgets` | `src/widgets/include/` | `x76c/style/widgets/PaletteApplication.h` |
 
 构建时各库仅公开自己的头文件根目录。Widgets 通过对核心目标的公开链接依赖取得核心头文件，不手工添加核心源码路径；核心不引入 Widgets 的头文件目录。私有头文件放在各库的公共 `include/` 之外，不向消费方传递，也不安装。
 
 安装时保留表中的相对路径。仅安装核心时不安装 Widgets 头文件；完整安装时两套公共头文件共用安装前缀下的 `include/`，使用者无须在包含路径中写出 `src/` 或物理库名。
 
-示例和测试分别集中在根目录的 `examples/` 与 `tests/`，按实际依赖选择构建。库内实现和测试的子目录名仅为示例，随实际代码创建，不为[逻辑职责](../architecture/overview.md#职责分工)预建空目录、占位类或独立目标。
+示例和测试分别集中在根目录的 `examples/` 与 `tests/`，按实际依赖选择构建。`tests/integration/` 下的宿主由外部单独配置。[历史 Qt 清单](../../tools/qt65-linux/)只供维护者在独立前缀中复现环境，不参与根工程的依赖解析。不为[逻辑职责](../architecture/overview.md#职责分工)预建空目录、占位类或独立目标。
 
 具体样式引擎可作为独立库或 Qt 插件。需要同步主题状态的插件应显式共享同一份 ThemeContext，避免静态链接后各自创建了本应共享的上下文。独立预览等场景则可以有意隔离上下文，无须全局管理器。
