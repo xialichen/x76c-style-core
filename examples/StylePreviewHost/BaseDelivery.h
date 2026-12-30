@@ -121,20 +121,32 @@ enum class TransferClaim
                                                  TransferClaim claim,
                                                  const QStyle *retained = nullptr)
 {
-    QString owner = OutlineStyle::knownOwner(instance);
-    if (owner.isEmpty() && retained == &instance)
+    QString owner;
+    switch (OutlineStyle::knownOwner(instance))
     {
-        owner = QStringLiteral("resource");
+        case OutlineStyle::Owner::Application:
+            owner = QStringLiteral("application");
+            break;
+        case OutlineStyle::Owner::Proxy:
+            owner = QStringLiteral("proxy");
+            break;
+        case OutlineStyle::Owner::Parent:
+            owner = QStringLiteral("parent");
+            break;
+        case OutlineStyle::Owner::Unconfirmed:
+            if (retained != &instance)
+            {
+                return rejectBase(BaseDiagnostics::transferRejected(),
+                                  QStringLiteral("A reference cannot transfer ownership."));
+            }
+            owner = QStringLiteral("resource");
+            break;
     }
-    if (!owner.isEmpty())
-    {
-        const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
-            {{QStringLiteral("owner"), owner}, {QStringLiteral("claimed"), claim == TransferClaim::Transferable}});
-        return rejectBase(BaseDiagnostics::ownershipConflict(),
-                          QStringLiteral("The style already has an owner."),
-                          *details.valueOrNull());
-    }
-    return rejectBase(BaseDiagnostics::transferRejected(), QStringLiteral("A reference cannot transfer ownership."));
+    const DiagnosticArgumentsCreationResult details = DiagnosticArguments::create(
+        {{QStringLiteral("owner"), owner}, {QStringLiteral("claimed"), claim == TransferClaim::Transferable}});
+    return rejectBase(BaseDiagnostics::ownershipConflict(),
+                      QStringLiteral("The style already has an owner."),
+                      *details.valueOrNull());
 }
 
 } // namespace x76c::style::examples

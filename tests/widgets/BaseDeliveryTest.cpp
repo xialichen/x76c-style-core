@@ -939,7 +939,7 @@ void proxyOwnership(PreviewAppearance &appearance)
 
 void externalOwnership(PreviewAppearance &appearance)
 {
-    auto parent = std::make_unique<QObject>();
+    std::unique_ptr<QObject> parent = std::make_unique<QObject>();
     const QPointer<MenuBase> child = new MenuBase(MenuBase::Density::Compact);
     child->setParent(parent.get());
     Lifetime childLife(*child);
