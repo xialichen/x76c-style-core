@@ -28,9 +28,24 @@ struct Adoption final
         Unavailable ///< 拒绝且没有可用状态。
     };
 
+    /** @brief 初始同步没有起点，真实通知使用实际起点，不从采用版本反推。 */
+    void recordDelivery(std::optional<quint64> previousRevision)
+    {
+        m_previousRevision = previousRevision;
+        if (previousRevision)
+        {
+            ++m_changeCount;
+        }
+        else
+        {
+            ++m_initialCount;
+        }
+    }
+
     QUuid m_instance = QUuid::createUuid();
     quint64 m_initialCount = 0; ///< 本实例累计收到的初始同步次数，包含重新订阅。
     quint64 m_changeCount = 0;  ///< 本实例累计收到的真实变更次数，不以是否采用为条件。
+    std::optional<quint64> m_previousRevision;
     Revision m_attempt;
     Status m_status = Status::Unavailable;
     std::optional<Revision> m_active;

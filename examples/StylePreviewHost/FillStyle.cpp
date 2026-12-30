@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QString>
 #include <QStyleOptionButton>
+#include <optional>
 
 namespace x76c::style::examples
 {
@@ -39,12 +40,12 @@ FillStyle::FillStyle(ThemeContext &context, const QUuid &source)
           *this,
           [this, source](ThemeState state, quint64 revision)
           {
-              ++m_adoption.m_initialCount;
+              m_adoption.recordDelivery(std::nullopt);
               consider(state, source, revision);
           },
           [this, source](ThemeStateChangePtr change)
           {
-              ++m_adoption.m_changeCount;
+              m_adoption.recordDelivery(change->previousRevision());
               consider(change->state(), source, change->currentRevision());
           }))
 {

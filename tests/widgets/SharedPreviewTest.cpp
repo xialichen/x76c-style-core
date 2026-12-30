@@ -92,6 +92,7 @@ void sharedPreview()
     CHECK(outline->ready() && outline->adoption());
     checkAdopted(fill.adoption(), source, 0, 0);
     checkAdopted(*outline->adoption(), source, 0, 0);
+    CHECK(!fill.adoption().m_previousRevision && !outline->adoption()->m_previousRevision);
     CHECK(fill.adoption().m_instance != outline->adoption()->m_instance);
     CHECK(fill.state() && fill.state()->appearance() == EffectiveAppearance::Light);
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
@@ -104,6 +105,7 @@ void sharedPreview()
     const ThemeSubmissionResult submitted = context.submit(previewTheme(QStringLiteral("#00ff00"), 2));
     CHECK(submitted.status() == ThemeSubmissionResult::Status::Changed && submitted.confirmedRevision() == 1);
     checkAdopted(fill.adoption(), source, 1, 1);
+    CHECK(fill.adoption().m_previousRevision == 0 && outline->adoption()->m_previousRevision == 0);
     checkAdopted(outline->adoption().value(), source, 1, 1);
     CHECK(fill.state()->appearance() == EffectiveAppearance::Light);
     CHECK(outline->state()->appearance() == EffectiveAppearance::Light);
@@ -118,6 +120,7 @@ void sharedPreview()
     CHECK(changed.status() == ThemeSubmissionResult::Status::Changed && changed.confirmedRevision() == 2);
     checkAdopted(fill.adoption(), source, 2, 2);
     const Adoption retained = outline->adoption().value();
+    CHECK(fill.adoption().m_previousRevision == 1 && retained.m_previousRevision == 1);
     CHECK(retained.m_initialCount == 1 && retained.m_changeCount == 2);
     CHECK(retained.m_attempt.m_source == source && retained.m_attempt.m_revision == 2);
     CHECK(retained.m_status == Adoption::Status::Retained && retained.m_active);
@@ -191,8 +194,10 @@ void lowerWidthRemains()
 {
     GreenPair pair;
     const ThemePreparationResult purple = removeUpperWidth(4);
-    CHECK(purple.succeeded() && purple.definition()->find(WIDTH));
-    CHECK(purple.snapshot()->designValue(WIDTH)->asDimension()->pixels() == 4);
+    CHECK(purple.succeeded() && purple.definition() && purple.definition()->find(WIDTH));
+    const std::optional<DesignValue> width = purple.snapshot()->designValue(WIDTH);
+    CHECK(width && width->asDimension());
+    CHECK(width->asDimension().value().pixels() == 4);
     CHECK(pair.m_context.submit(ThemeState(*purple.snapshot(), EffectiveAppearance::Light)).confirmedRevision() == 2);
     const Adoption adopted = pair.m_outline->adoption().value();
     checkAdopted(adopted, pair.m_source, 2, 2);
@@ -270,12 +275,14 @@ void oneAccentContract()
     const Result<DesignType> ink = registry.find(color);
     const Result<DesignType> stroke = registry.find(dimension);
     const ConsumerRequirement usesAccent{accent, ink.value()};
-    const std::optional<ThemeSnapshot> first = adoptIfSatisfied(snapshot, {usesAccent});
-    CHECK(first);
-    const std::optional<ThemeSnapshot> second = adoptIfSatisfied(snapshot, {usesAccent, {WIDTH, stroke.value()}});
-    CHECK(!second);
+    const std::optional<ThemeSnapshot> accentOnly = adoptIfSatisfied(snapshot, {usesAccent});
+    CHECK(accentOnly);
+    const std::optional<ThemeSnapshot> accentWithWidth =
+        adoptIfSatisfied(snapshot, {usesAccent, {WIDTH, stroke.value()}});
+    CHECK(!accentWithWidth);
     const Result<Color> blue = Color::from8Bit({0, 0, 255});
-    CHECK(first->designValue(accent)->asColor() == blue.value());
+    const std::optional<DesignValue> value = accentOnly->designValue(accent);
+    CHECK(value && value->asColor() == blue.value());
 }
 } // namespace
 
