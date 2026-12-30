@@ -1021,11 +1021,19 @@ void missingAuthority(PreviewAppearance &appearance)
     appearance.verify("observer-cleared");
 }
 
+void checkStandardReport(const DeliveryReport &report)
+{
+    CHECK(!report.qualified() && !report.accepted() && !report.delivered());
+    const std::optional<Diagnostic> refusal = report.diagnostic();
+    CHECK(refusal && refusal->id() == BaseDiagnostics::densityMismatch());
+    checkDiagnosticValue(*refusal, QStringLiteral("required"), QStringLiteral("Compact"));
+    checkDiagnosticValue(*refusal, QStringLiteral("actual"), QStringLiteral("Standard"));
+}
+
 void checkStandardRefusal(const BaseDelivery &first)
 {
-    checkRejected(first, BaseDiagnostics::densityMismatch());
-    checkArgument(first, QStringLiteral("required"), QStringLiteral("Compact"));
-    checkArgument(first, QStringLiteral("actual"), QStringLiteral("Standard"));
+    CHECK(!first.m_candidate);
+    checkStandardReport(first.m_report);
 }
 
 void retryStandard(PreviewAppearance &appearance)
@@ -1138,15 +1146,20 @@ void stopTemporaryHandoff(PreviewAppearance &appearance)
     appearance.verify("preparation-released-cancelled-base");
 }
 
+void checkInitializationReport(const DeliveryReport &report)
+{
+    CHECK(report.qualified() && report.accepted() && !report.delivered());
+    const std::optional<Diagnostic> reason = report.diagnostic();
+    CHECK(reason && reason->id() == BaseDiagnostics::initializationFailed());
+    checkDiagnosticValue(*reason, QStringLiteral("resource"), QStringLiteral("previewBadge"));
+    checkDiagnosticValue(*reason, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
+    checkDiagnosticValue(*reason, QStringLiteral("requiredDensity"), QStringLiteral("Compact"));
+}
+
 void checkInitializationFailure(const BaseDelivery &failed)
 {
-    CHECK(failed.m_report.qualified() && failed.m_report.accepted());
-    CHECK(!failed.m_report.delivered() && !failed.m_candidate);
-    const std::optional<Diagnostic> reason = failed.m_report.diagnostic();
-    CHECK(reason && reason->id() == BaseDiagnostics::initializationFailed());
-    checkArgument(failed, QStringLiteral("resource"), QStringLiteral("previewBadge"));
-    checkArgument(failed, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
-    checkArgument(failed, QStringLiteral("requiredDensity"), QStringLiteral("Compact"));
+    CHECK(!failed.m_candidate);
+    checkInitializationReport(failed.m_report);
 }
 
 void initializeAfterHandoff(PreviewAppearance &appearance)
@@ -1241,8 +1254,11 @@ FailedPreviews saveFailures(PreviewAppearance &appearance, std::weak_ptr<Preview
     ObservedMenu first;
     ObservedMenu second;
     std::optional<Lifetime> proxy;
-    const auto load = [&proxy, inputs](const OutlineStyle &candidate)
+    const auto load = [&proxy, inputs, &second](const OutlineStyle &candidate)
     {
+        const QPointer<MenuBase> original = second.instance();
+        CHECK(original && candidate.baseStyle() == original);
+        CHECK(original->parent() == &candidate && original->proxy() == &candidate);
         CHECK(!proxy);
         proxy.emplace(candidate);
         return inputs->m_badge;
@@ -1271,17 +1287,8 @@ FailedPreviews saveFailures(PreviewAppearance &appearance, std::weak_ptr<Preview
 
 void checkSavedFailures(const FailedPreviews &history)
 {
-    CHECK(!history.m_refused.qualified() && !history.m_refused.accepted() && !history.m_refused.delivered());
-    CHECK(history.m_abandoned.qualified() && history.m_abandoned.accepted() && !history.m_abandoned.delivered());
-    const std::optional<Diagnostic> refusal = history.m_refused.diagnostic();
-    const std::optional<Diagnostic> failure = history.m_abandoned.diagnostic();
-    CHECK(refusal && refusal->id() == BaseDiagnostics::densityMismatch());
-    CHECK(failure && failure->id() == BaseDiagnostics::initializationFailed());
-    checkDiagnosticValue(*refusal, QStringLiteral("required"), QStringLiteral("Compact"));
-    checkDiagnosticValue(*refusal, QStringLiteral("actual"), QStringLiteral("Standard"));
-    checkDiagnosticValue(*failure, QStringLiteral("resource"), QStringLiteral("previewBadge"));
-    checkDiagnosticValue(*failure, QStringLiteral("implementation"), QStringLiteral("BusinessStyle"));
-    checkDiagnosticValue(*failure, QStringLiteral("requiredDensity"), QStringLiteral("Compact"));
+    checkStandardReport(history.m_refused);
+    checkInitializationReport(history.m_abandoned);
 }
 
 void failedHandoffs(PreviewAppearance &appearance)
