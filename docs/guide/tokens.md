@@ -1,0 +1,177 @@
+# 设计 Token、设计类型与诊断
+
+[开发者手册](README.md) · [快速接入](../engineering/source-quickstart.md) · [下一章：主题定义、补丁与组合](definitions.md)
+
+## 创建第一个 Token 标识
+
+宿主提供 Qt 5.15 或 Qt 6.5 及以上的 Core、Gui 开发组件。假设项目位于宿主的 `third_party/x76c-style-core` 目录，已有可执行目标 `MyApp`：
+
+```cmake
+add_subdirectory(third_party/x76c-style-core)
+target_link_libraries(MyApp PRIVATE X76C::StyleCore)
+```
+
+改用[已安装的核心库](../validation/build.md#tokenid-安装包消费)时，向 CMake 提供安装前缀和匹配的 Qt 套件，用 `find_package(X76CStyleCore CONFIG REQUIRED)` 替换 `add_subdirectory()`，链接语句和 C++ 源码不变。
+
+```cpp
+#include <x76c/style/TokenId.h>
+
+const x76c::style::TokenId id = X76C_TOKEN_ID("color.primary");
+const QString name = id.toString();
+const QByteArray bytes = id.toByteArray();
+```
+
+标识区分大小写。点号分隔的每一段必须非空，只能含 ASCII 字母、数字、下划线和连字符。宏只接受字符串字面量，`"color..primary"` 等非法输入在编译期被拒绝。使用这一能力不需要 Widgets 或应用对象。见[独立宿主](../../tests/integration/TokenIdHost/)和[构建与验证步骤](../validation/build.md#tokenid-首次源码接入)。
+
+运行时使用 `TokenId::parse()`，传入 `QString` 或明确长度的 `QByteArray`。例如，在函数内定位第一个空分段：
+
+```cpp
+const auto parsed = x76c::style::TokenId::parse(QStringLiteral("color..primary"));
+if (const auto *reason = parsed.failureReason())
+{
+    const auto details = x76c::style::TokenDiagnostics::emptySegmentDetails(*reason);
+    // 本例 details 有值，m_offset 为 6，按 UTF-16 代码单元计。
+}
+```
+
+成功时从具名结果的 `value()` 读取标识。失败时不要调用 `value()`；四种错误均可[按完整标识读取详情](../design/token-id.md#tokenid-解析诊断的公开参数)。
+
+## 读取和比较 sRGB 颜色
+
+[`Color`](../../src/core/include/x76c/style/Color.h) 的四个创建入口均返回 `Result<Color>`。按红、绿、蓝、Alpha 的顺序传入分量。省略 Alpha 即完全不透明；即使 Alpha 为零，比较时也会检查 RGB。
+
+```cpp
+#include <x76c/style/Color.h>
+
+using namespace x76c::style;
+const Result<Color> red = Color::from8Bit({255, 0, 0, 128});
+const Result<Color> half = Color::fromNormalized({1.0, 0.0, 0.0, 0.5});
+// red.value().alpha() 为 32896，half.value().alpha() 为 32768，两者不相等。
+```
+
+`from16Bit()` 直接读取 0～65535 的整数等级。`fromNormalized()` 按实际二进制浮点值就近量化，中点取偶。需要精确分数时使用 `fromRatios()`，例如 `ColorRatio{3, 10}` 对应等级 19660。分子、分母均须在 `quint32` 范围内，分母非零。
+
+动态输入可先用 `ColorInput<T>` 保存缺项或标记 `ColorSpace::DisplayP3` 等尚未适配的空间。失败时比较 `failureReason()->id()` 与 `ColorDiagnostics` 下的 `unsupportedSpace()`、`missingRgb()` 或 `invalidComponent()`；不要读取 `value()`。颜色类型本身不转换色彩空间，也不从其他颜色补齐字段。
+
+## 读取和比较逻辑尺寸
+
+[`Dimension`](../../src/core/include/x76c/style/Dimension.h) 用逻辑像素表示长度。`fromPixels()` 接受已有的 `double`、至多 64 位的非布尔整数或精确二进制输入。设备缩放与取整由消费者处理，零和负数都是有效长度。
+
+```cpp
+#include <x76c/style/Dimension.h>
+
+using namespace x76c::style;
+const Result<Dimension> offset = Dimension::fromPixels(-1.5);
+const Result<Dimension> exact = Dimension::fromPixels(BinaryInput{3, -1, true});
+// -3 × 2^-1 = -1.5，两者的 value() 相等，pixels() 均返回 -1.5。
+```
+
+若原值精度高于 `double`，请直接传整数或 `BinaryInput{有效数, 指数, 是否为负}`，不要先转成 `double`。创建时先检查原值范围，再就近舍入到 binary64，中点取偶。失败时用 `failureReason()->id()` 区分[尺寸输入诊断](../design/diagnostics.md#尺寸输入诊断)。`==` 精确比较最终尺寸，正负零相等。
+
+## 读取和比较毫秒时长
+
+[`Duration`](../../src/core/include/x76c/style/Duration.h) 表示有符号的毫秒间隔。`fromMilliseconds()` 与[逻辑尺寸](#读取和比较逻辑尺寸)接受相同的数值输入，遵循相同的范围与舍入规则，但两种设计值不能隐式互换。
+
+```cpp
+#include <x76c/style/Duration.h>
+
+using namespace x76c::style;
+const Result<Duration> offset = Duration::fromMilliseconds(-12.25);
+const Result<Duration> exact = Duration::fromMilliseconds(BinaryInput{49, -2, true});
+// 两者的 value() 相等，milliseconds() 均返回 -12.25。
+```
+
+零和负数不是控制指令。播放速度和计时器取整由消费者处理，`==` 精确比较最终毫秒值：正负零相等，`150.1` 与 `150.2` 不等。创建失败时用 `failureReason()->id()` 区分[时长输入诊断](../design/diagnostics.md#时长输入诊断)。
+
+## 查找内置设计类型
+
+[`TypeRegistry`](../../src/core/include/x76c/style/TypeRegistry.h) 默认构建独立只读表；复制表即可共享。内置命名空间是 `x76c.style`，局部名称是 `Color`、`Dimension` 或 `Duration`。两个字段都必须非空，[逐字段按原文匹配](../architecture/token-system.md#类型标识与重复注册)。
+
+```cpp
+#include <x76c/style/TypeRegistry.h>
+
+using namespace x76c::style;
+const TypeRegistry table;
+const auto id = TypeId::create(QStringLiteral("x76c.style"), QStringLiteral("Duration"));
+if (id.hasValue())
+{
+    const auto type = table.find(id.value());
+    if (type.hasValue())
+    {
+        const auto parsed = type.value().parseNumber(150);
+        if (parsed.hasValue())
+        {
+            const auto interval = parsed.value().asDuration(); // 有值，单位毫秒；asDimension() 为空
+        }
+    }
+}
+```
+
+未声明时保留原生数据，不按名称或内容猜类型。显式选择定义后，数值用 `parseNumber()`，颜色按来源用 `parse8Bit()`、`parse16Bit()`、`parseNormalized()` 或 `parseRatios()`。查找失败报告 `TypeDiagnostics::unknownType()`；已知类型拒绝输入时报告 `TypeDiagnostics::invalidInput()` 或对应内置规则的具体诊断，不回退为原生值。`DesignValue` 保留实际定义；`type().sameIdentity()` 可跨表确认身份，`==` 只比较身份一致的值。准备主题时也沿用本次注册表中的定义。见[独立验收](../validation/build.md#内置类型注册表的独立验收)。
+
+## 注册自定义设计类型
+
+样式库只需链接 `X76C::StyleCore`，在 `<x76c/style/TypeRegistry.h>` 中使用以下接口。以[材质扩展示例](../../tests/core/AcrylicMaterial.h)为例：
+
+1.  用 `DesignType::custom<AcrylicInput, AcrylicMaterial>(id, parseAcrylic, equalAcrylic)` 创建定义。解析器校验三个必需字段和非负半径，返回完整材质或失败诊断。判等函数比较全部字段。这些规则只属于扩展。
+2.  创建 `TypeRegistryBuilder builder`，向 `builder.registerType()` 传入成功创建的定义。检查注册结果后用 `builder.build()` 取得只读表。复制表即可共享；默认构造的 `TypeRegistry` 仍只有内置类型。
+3.  通过 `find(id)` 取得定义 `type`，调用 `type.parseCustom(input)`。对成功的 `DesignValue` 调用 `asCustom<AcrylicMaterial>(type)` 取得副本。独立创建的同名定义不能互读；要共享身份就复制原定义。
+
+同一构建器中，即使再次提交同一定义，`registerType()` 也会拒绝并保留原定义。自定义类型不能占用内置标识。可从 `TypeDiagnostics::duplicateId()` 对应的[诊断参数](../design/diagnostics.md#设计类型注册冲突)取得冲突的两个字段，随后继续注册其他类型。要让两份表中的值可互读和比较，请把同一个 `DesignType` 分别交给两个构建器；用相同的名称、C++ 类型和回调重新调用 `custom()` 会创建独立身份。
+
+回调须可安全并发调用，交付的值不能借用临时输入或依赖 GUI 资源。见[线程安全与依赖生命周期](../architecture/token-system.md#设计类型的线程安全契约)和[独立验收](../validation/build.md#自定义设计类型的独立验收)。
+
+### 检查自定义类型的局部字面输入
+
+`DesignType::custom()` 的签名不变。要独立校验已提供的字段，改用 `DesignType::customWithValidation()`，在合并策略之后传入检查回调。见[材质示例](../../tests/core/AcrylicMaterial.h)的 `partialAcrylicType()`。检查回调用 `InputValidation::success({})` 表示通过，或用 `InputValidation::failure(reason)` 说明拒绝原因。省略检查回调时，即使提供了合并策略，检查也要求输入能独立解析。
+
+调用 `type.validateCustom(input)`，用 `hasValue()` 判断是否通过。只提供非负半径可以通过示例的局部检查，负半径报告 `NegativeRadius`；两者单独调用 `parseCustom()` 都会报告 `MissingField`。检查不调用合并策略，也不交付设计值。已持有 `TokenDefinition` 时，可用 `type.validateCustomLiteral(definition)` 检查字面值，无需知道其 C++ 类型。见[独立验收](../validation/build.md#局部字面输入的独立验收)。
+
+### 解析完整字面值
+
+已持有 `TokenDefinition` 时，由调用方选定 `DesignType`，再调用 `const Result<DesignValue> result = type.parseLiteral(definition);`。无需知道扩展的输入和值类型。成功时用 `result.value().type()` 取得实际定义，失败时查看 `result.failureReason()`。该入口不查注册表、不读取或改写声明，拒绝引用和不匹配的载荷，不回退到原生值。
+
+使用既有第三方类型时，不需要修改其工厂调用。若扩展由旧版头文件构建，请用当前头文件重新编译后再使用完整字面解析；缺少该入口时返回 `TypeDiagnostics::invalidDefinition()`。
+
+内置输入种类同[逐份检查](definitions.md#按指定层序组合主题)：`Color` 将 `QStringLiteral("#FFFFFF")` 解析为不透明白色，`Dimension` 将整数 `8` 解释为 8 逻辑像素，`Duration` 将整数 `150` 解释为 150 毫秒。自定义类型直接使用完整解析器；只有合法半径的示例材质即使通过局部检查，仍会因缺少必需字段而失败。见[独立验收](../validation/build.md#完整字面值解析的独立验收)。
+
+### 组合自定义类型的原始输入
+
+三参数 `custom()` 默认整体替换。要让材质支持部分更新，可在创建定义时用第四个参数传入合并回调：
+
+```cpp
+const Result<DesignType> definition = DesignType::custom<AcrylicInput, AcrylicMaterial>(
+    acrylicId(), parseAcrylic, equalAcrylic, mergeAcrylic);
+```
+
+用 `type.hasMergePolicy()` 查询是否声明了专用策略。调用者确认两个字面值均显式声明了同一定义后，用 `const Result<AcrylicInput> merged = type.mergeCustom(lower, upper);` 组合原始输入。示例中，只提供新半径时，`mergeAcrylic` 保留下层染色和噪声强度；默认替换则只得到半径。合并失败要保留策略诊断，不能改用上层。成功后仍须调用 `type.parseCustom(merged.value())` 校验完整值，默认替换留下的单个半径会在这一步被拒绝。见[策略边界](../architecture/token-system.md#专用合并策略)与[独立验收](../validation/build.md#自定义类型合并的独立验收)。
+
+## 提交一条诊断的参数
+
+扩展可用同一核心目标提交一批参数，无需先创建 Token 标识或诊断。下例中的半径由材质扩展解释，通用工具只需知道参数的实际类型。
+
+```cpp
+#include <x76c/style/DiagnosticArguments.h>
+
+const auto result = x76c::style::DiagnosticArguments::create({
+    {QStringLiteral("material"), QStringLiteral("Acrylic")},
+    {QStringLiteral("radius"), -0.5}
+});
+```
+
+成功时从 `result.valueOrNull()` 借用集合，用范围 `for` 枚举，或先 `find(QStringLiteral("radius"))` 再 `getIf<double>()`。前者返回空指针表示缺少名称，后者返回空指针表示类型不符。失败时从 `result.errorOrNull()` 读取 `code()` 和从零开始的 `inputIndex()`，修正后重新提交。保留具名结果供借用，赋值、移动或销毁后不再使用旧借用。见[支持的类型和批量入口](../design/diagnostic-arguments.md)及[扩展验收](../validation/build.md#诊断参数验收)。
+
+用 `<x76c/style/Diagnostic.h>` 将上例的参数与说明一起交付。诊断副本不依赖输入或报告环境：
+
+```cpp
+using namespace x76c::style;
+const auto id = DiagnosticId::create(QStringLiteral("thirdparty.material"), QStringLiteral("InvalidRadius"));
+std::optional<Diagnostic> report;
+if (id && result.hasValue())
+{
+    report = Diagnostic::create(*id, DiagnosticSeverity::Error,
+                                QStringLiteral("Radius must be nonnegative."), *result.valueOrNull());
+}
+```
+
+若 `report` 有值，消费方用 `report->id()` 比较完整标识，从 `report->arguments()` 严格读取参数，不解析 `report->message()`。见[诊断验收](../validation/build.md#独立诊断验收)。

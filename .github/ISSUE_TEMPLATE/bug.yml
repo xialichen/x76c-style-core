@@ -1,0 +1,45 @@
+name: 报告缺陷
+description: 构建、安装、运行或升级不符合已有约定。
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是公开工单。请先搜索已有问题，删去日志和示例中的私有代码、路径、凭据和个人信息。
+        如果要讨论新的接入场景，请改用「接入反馈与能力建议」。
+  - type: input
+    id: version
+    attributes:
+      label: StyleCore 版本或完整提交号
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境和接入方式
+      description: 请写明系统及架构、Qt 补丁版本、编译器和 CMake，以及源码嵌入或安装包、动态或静态、是否启用 Widgets。图形问题请注明窗口平台。
+      placeholder: Ubuntu 24.04 x86_64，Qt 6.5.3，GCC 13，CMake 3.28，安装包，动态库，Widgets，xcb
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 最小复现步骤
+      description: 从空构建目录开始，给出命令、最小输入和操作。也可以指出使用哪个示例、修改了什么。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+      description: 如果依据公开接口或文档中的约定，请附链接。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 附上首个报错、诊断标识和必要的上下文。若为升级回归，请写明上一个可用版本。
+    validations:
+      required: true

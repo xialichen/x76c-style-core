@@ -1,6 +1,8 @@
 # 从解压源码接入 0.1.0
 
-无需 Git 历史、工单权限或网络。将 ZIP **或** tar.gz 解压到空目录，进入 `x76c-style-core-0.1.0/`。如果两种都试，每次换新的源码和构建目录。使用前请先[核验附件](versioning.md#正式源码包与校验)。首发提供源码，不含 Qt、编译器或预编译 SDK。
+[获取正式源码包](https://github.com/xialichen/x76c-style-core/releases/tag/v0.1.0) · [开发者手册](../guide/README.md)
+
+取得源码与工具链后，无需 Git 历史、工单权限或网络。将 ZIP **或** tar.gz 解压到空目录，进入 `x76c-style-core-0.1.0/`。如果两种都试，每次换新的源码和构建目录。使用前请先[核验附件](versioning.md#正式源码包与校验)。首发提供源码，不含 Qt、编译器或预编译 SDK。
 
 - 准备支持 C++17 的编译器、CMake 和匹配的动态 Qt。Qt 5.15 和 Qt 6.5 起的 Qt 6 分开构建。普通接入以 CMake 3.16 为兼容目标，若 Qt 或平台要求更高版本则从其要求。无需启用开发预设、vcpkg、特定生成器或 IDE。
 - 以下 Bash 命令在解压根目录运行。将 `QT_PREFIX` 设为一套 Qt 的绝对安装前缀，`WORK` 设为源码树外未使用的绝对目录。使用匹配的编译器、运行库和平台插件。Linux 非系统 Qt 的库目录须能通过 `LD_LIBRARY_PATH` 找到；Windows 在配置好编译器的终端中，把 Qt 的 `bin` 加入 `PATH`，运行安装包宿主前再把迁移前缀的 `bin` 加入 `PATH`。插件不在默认位置时设置 `QT_PLUGIN_PATH`。
@@ -16,7 +18,7 @@ cmake --build "$WORK/snapshot" --config Release
 (cd "$WORK/snapshot" && ctest -C Release -V)
 ```
 
-确认 `ThemeSnapshot.SourceHost` 通过。`accent` 从蓝变紫时，引用它的 `button.background` 也标记为 `Modified`。后来等值改绑只改变定义，不产生设计值差异。自己的工程可以直接按[创建标识](../../README.md#创建第一个-token-标识)接入，查询方法见[快照差异](../../README.md#直接比较就绪快照)。
+确认 `ThemeSnapshot.SourceHost` 通过。`accent` 从蓝变紫时，引用它的 `button.background` 也标记为 `Modified`。后来等值改绑只改变定义，不产生设计值差异。自己的工程可以从[完整最小程序](../guide/README.md#用一个引用读取主题值)开始，或按[创建标识](../guide/tokens.md#创建第一个-token-标识)接入，查询方法见[快照差异](../guide/snapshots.md#直接比较就绪快照)。
 
 ## 自行安装，移动前缀，再给已有应用换色
 
