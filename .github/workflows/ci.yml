@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/release/test_release.py -v
+
+  qt:
+    name: ${{ matrix.os }} · Qt ${{ matrix.qt }} · ${{ matrix.config }} ${{ matrix.options }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            qt: '5.15.2'
+            arch: gcc_64
+            config: Debug
+            options: --core-static
+          - os: windows-2022
+            qt: '5.15.2'
+            arch: win64_msvc2019_64
+            config: Release
+          - os: windows-2022
+            qt: '6.5.3'
+            arch: win64_msvc2019_64
+            config: Debug
+          - os: ubuntu-24.04
+            qt: '6.11.0'
+            arch: linux_gcc_64
+            config: Release
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ matrix.qt }}
+          arch: ${{ matrix.arch }}
+          archives: ${{ runner.os == 'Linux' && 'qtbase icu' || 'qtbase' }}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build xvfb xauth libxcb-cursor0
+      - name: Build, test and consume the relocated package
+        run: ${{ runner.os == 'Linux' && !matrix.options && 'xvfb-run -a' || '' }} python tools/ci/check.py ${{ matrix.config }} ${{ matrix.options }}
+      - name: Full Widgets regression in the other configuration
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/ci/check.py ${{ matrix.config == 'Debug' && 'Release' || 'Debug' }}
