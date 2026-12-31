@@ -2,11 +2,11 @@
 
 [公共契约](public-contract.md) · [兼容与升级](preview-compatibility.md) · [变更记录](../../CHANGELOG.md)
 
-首个计划公开发行的版本为 **X76C StyleCore 0.1.0 — Developer Preview**，对应的 Git 标签名为 `v0.1.0`。这是发行目标，不是发布公告。核心与可选 Widgets [共用一个版本](../adr/0089-two-libraries-one-component-package.md)。
+首个公开版本 [0.1.0 — Developer Preview](https://github.com/xialichen/x76c-style-core/releases/tag/v0.1.0) 于 2026-12-31 发行。核心与可选 Widgets [共用一个版本](../adr/0089-two-libraries-one-component-package.md)。
 
 ## 首发交付范围
 
-`0.1.0` 只发布源码。仓库所有者自行公开当前仓库后，首发入口为 `v0.1.0` 和对应的 GitHub Release。使用者可固定标签或解压源码归档，通过 `add_subdirectory()` 嵌入工程，也可自行构建、安装后用 `find_package()` 消费。**验证安装包不等于提供预编译 SDK**。首发也不向包管理器发布，不捆绑 Qt 运行库、插件或工具。使用者自行提供[匹配的 Qt](platform-support.md#如何判断目标环境)。
+`0.1.0` 只发布源码。首发入口为 [`v0.1.0`](https://github.com/xialichen/x76c-style-core/tree/v0.1.0) 和对应的 [GitHub Release](https://github.com/xialichen/x76c-style-core/releases/tag/v0.1.0)。使用者可固定标签或解压源码归档，通过 `add_subdirectory()` 嵌入工程，也可自行构建、安装后用 `find_package()` 消费。**验证安装包不等于提供预编译 SDK**。首发也不向包管理器发布，不捆绑 Qt 运行库、插件或工具。使用者自行提供[匹配的 Qt](platform-support.md#如何判断目标环境)。
 
 候选验收、公开仓库和批准发行分别处理。以[发行候选提交](../validation/release-candidate.md)为准，检查通过不自动公开仓库、打标签或发布。发行说明列出获取方式、兼容范围、实际验证环境和仍有的限制。
 
@@ -32,7 +32,7 @@
 
 ## 安装包版本查找
 
-这是首发须满足的接入约定，**尚待在真实候选安装包验证**。预览阶段按[同一次版本](../adr/0170-preview-package-version-matching.md)匹配：请求 `0.y.z`，允许选用 `0.y` 系列中不早于它的版本。`EXACT` 精确匹配。无版本查找保留原有行为，不能用来锁定系列。核心和可选 Widgets 共用这个包版本。
+已用 `0.1.0` 迁移安装包[验证版本和组件选择](https://github.com/xialichen/x76c-style-core/issues/170)。预览阶段按[同一次版本](../adr/0170-preview-package-version-matching.md)匹配：请求 `0.y.z`，允许选用 `0.y` 系列中不早于它的版本。`EXACT` 精确匹配。无版本查找保留原有行为，不能用来锁定系列。核心和可选 Widgets 共用这个包版本。
 
 按需选择一种请求。版本号不带标签前缀 `v`；是否需要 Widgets 与是否精确锁定版本分别决定。
 

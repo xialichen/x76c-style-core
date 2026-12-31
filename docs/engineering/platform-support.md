@@ -34,12 +34,22 @@
 
 [首期联合验收](../validation/first-milestone.md#四环境结果)在 Windows 11 x64 上验证了 Qt 5.15.2、6.5.3，在 Ubuntu 24.04 WSL2 x64 上验证了 Qt 5.15.16、6.5.3。这不是对每个补丁版本的逐一验证。原 Windows 11 家庭版 21H2 已结束常规支持，不能作为现行 Windows 环境的证明。
 
-**以下是 `0.1.0` 候选的待验事项，不是发行通过记录。**
+### 0.1.0 实测范围
 
-1. 对同一候选重新验证 Windows x64、Linux x86_64 各自的 Qt 5.15 和 Qt 6.5 四组基线。较新 Qt 不能替代最低系列。
-2. 在至少一套仍处于常规支持期的 Windows 11 x64 环境复验。
-3. 另须覆盖至少一组操作系统和 Qt 6 均在标准支持期的组合。若第 2 项使用符合条件的 Qt 6 并完成本项验证，可同时满足两项要求。若本项选用 Linux，仍需单独满足第 2 项。
+[发行说明](https://github.com/xialichen/x76c-style-core/releases/tag/v0.1.0)对应提交 `31577192e64e31bcb767f43d2bcbe8fdf251afd8`。2026-12-30 从两种正式源码包复验，表内为**每种配置**的 CTest 结果。每组还运行了[路径 A、B、C](../../README.md#运行示例)和迁移安装后的 [FirstJoint](../../tests/integration/FirstJoint/)。
 
-在现代组合上构建完整库，运行 Debug、Release 回归及[路径 A、B、C](../../README.md#运行示例)，独立消费安装包并运行 [FirstJoint](../../tests/integration/FirstJoint/)。对图形路径核对真实窗口绘制、实际加载的库和窗口插件。仅能找到开发套件、仅配置成功或无头模拟均不够。
+| 系统与工具链 | Qt | Debug | Release |
+| --- | --- | ---: | ---: |
+| [Windows 11 家庭中文版 21H2 x64](https://github.com/xialichen/x76c-style-core/issues/165)，MSVC 19.44，原生 windows 插件 | 5.15.2 | 72/72 | 72/72 |
+| 同一 Windows 环境 | 6.5.3 | 71/71 | 71/71 |
+| [Ubuntu 24.04.2 LTS x86_64](https://github.com/xialichen/x76c-style-core/issues/166)，GCC 13.3，WSL2 / WSLg xcb | 5.15.16 | 72/72 | 72/72 |
+| 同一 Ubuntu 环境 | 6.5.3 | 71/71 | 71/71 |
+| [同一 Ubuntu 环境的现代组合](https://github.com/xialichen/x76c-style-core/issues/167) | 6.12.1 | 71/71 | 71/71 |
+
+**现行 Windows 11 x64 未实测。** 首发要求四组基线、常规支持期内的 Windows 11 x64（Q24），以及系统和 Qt 6 均在标准支持期的组合（Q27）。四组基线和 Q27 已实测；所有者[仅对本候选豁免 Q24 补验](https://github.com/xialichen/x76c-style-core/issues/167#issuecomment-8239963474)。这不改变支持政策，不自动适用于后续版本。
+
+### 如何复验
+
+最低系列与现代组合分别取证。符合条件的 Windows 11 与 Qt 6 可同时满足两项现行环境检查；在 Linux 上验证现代 Qt 6 不能代替 Windows 检查。对图形路径核对真实窗口绘制、实际加载的库和窗口插件。仅能找到开发套件、仅配置成功或无头模拟均不够。
 
 复验时记录候选提交、日期、系统版本号及产品版本、架构、工具链、Qt 补丁及链接形式、图形环境、执行范围和结果。按当时的 [Windows 家庭版和专业版](https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro)、[企业版和教育版](https://learn.microsoft.com/en-us/lifecycle/products/windows-11-enterprise-and-education)、[Ubuntu](https://ubuntu.com/about/release-cycle) 和 [Qt](https://doc.qt.io/qt-6/qt-releases.html) 官方周期核对实际组合，留存判断依据，不将延长维护当作标准支持。

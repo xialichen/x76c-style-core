@@ -53,14 +53,14 @@
 
 ### 工程与发布
 
-[首期版本定位与发布策略](first-release.md)逐轮跟踪发布决策。已确认面向真实接入的公开开发者预览目标及闭源商业接入要求；首发目标为 `0.1.0`，已确定平台支持政策、MIT 许可证和源码首发渠道。
+[首期版本定位与发布策略](first-release.md)已落实到 [0.1.0 — Developer Preview](https://github.com/xialichen/x76c-style-core/releases/tag/v0.1.0)。后续先收集[实际接入反馈](https://github.com/xialichen/x76c-style-core/issues/new/choose)，再评估是否需要共享机制；下列未决问题不等于下一版功能承诺。
 
 - [ ] 外部主题文件格式与兼容策略如何确定？
 - [x] [公共契约范围](../engineering/public-contract.md)：核心和 Widgets 均包括对消费者公开的 C++ 接口、行为及工程接入约定；各发行版本须提供独立查阅入口。
 - [x] [预览期兼容策略](../engineering/preview-compatibility.md)：同系列保持源码、行为和工程接入向后兼容。组件与头文件配套升级，重建受影响的消费方，不承诺跨发行版本 ABI 兼容。
-- [x] [预览版编号与变更治理](../engineering/versioning.md)：首发目标为 `0.1.0`，按 `0.y` 划分兼容系列，修订版只作维护。正常移除前保留完整过渡系列，常规维护最新公开系列。发行内容不可变，逐版维护[变更记录](../../CHANGELOG.md)。
+- [x] [预览版编号与变更治理](../engineering/versioning.md)：首发版本为 `0.1.0`，按 `0.y` 划分兼容系列，修订版只作维护。正常移除前保留完整过渡系列，常规维护最新公开系列。发行内容不可变，逐版维护[变更记录](../../CHANGELOG.md)。
 - [x] [平台支持政策](../engineering/platform-support.md)将维护责任和实际验证状态分开。正式支持动态 Qt 搭配两种 StyleCore 链接形式，静态 Qt 暂不承诺。
-- [ ] 选定发行候选后，复跑 Windows 与 Linux 各自的 Qt 5.15、Qt 6.5 基线，并完成[现行环境补验](../engineering/platform-support.md#已有证据和首发门槛)。
+- [x] [首发平台复验](../engineering/platform-support.md#已有证据和首发门槛)：四组 Qt 5.15、6.5 基线和 Ubuntu + Qt 6.12.1 已实测，现行 Windows 11 x64 补验仅本版获豁免。
 - [ ] 稳定发行阶段是否提供 ABI 兼容保证？如提供，适用哪些环境和期限？
 - [x] 首期已按[结果选型原则](../design/operation-results.md#操作结果与结构化诊断)区分可复制单值、[主题准备的阶段产物](../../src/core/include/x76c/style/ThemePreparation.h)、[提交结论](../../src/core/include/x76c/style/ThemeSubmissionResult.h)、[实际换色结果](../../src/widgets/include/x76c/style/widgets/PaletteApplication.h)及[协调结果](../../src/widgets/include/x76c/style/widgets/PaletteSwitch.h)。不把独占候选塞入单值结果。
 - [x] `Diagnostic` 和 `DiagnosticId` 的[受检创建、只读访问与域及码的文本约束](../design/diagnostics.md#创建与只读访问)。
@@ -68,8 +68,8 @@
 - [x] [辅助诊断上下文、涉及对象和来源位置](../design/diagnostics.md#创建与只读访问)由 `DiagnosticContext` 分别提供。
 - [ ] 公共接口中的容器、共享所有权和类型擦除如何按场景选择？
 - [x] 本仓库采用 [MIT](../../LICENSE)，保留[第三方声明](../../THIRD_PARTY_NOTICES.md)。不另建公开仓库，公开时机由仓库所有者决定。
-- [ ] [公开前核对](first-release.md#v6--开源许可与公开审查)：按既定范围审查权利来源、历史及相关材料，随实际发行物复核第三方义务。
-- [x] [首发范围与渠道](../engineering/versioning.md#首发交付范围)：当前仓库由所有者公开后，以 `v0.1.0` 标签和 GitHub Release 提供源码；不捆绑 Qt，不提供预编译 SDK，暂不向包管理器发布。
-- [ ] 按[安装包版本查找](../engineering/versioning.md#安装包版本查找)落实项目与包版本，验证实际安装包及独立消费方，复核许可随附。
+- [x] 所有者已完成[首发公开前核对](first-release.md#v6--开源许可与公开审查)，包括权利来源、历史、关联材料与第三方义务。
+- [x] [首发范围与渠道](../engineering/versioning.md#首发交付范围)：原仓库已获授权公开，以 `v0.1.0` 标签和 GitHub Release 提供源码；不捆绑 Qt，不提供预编译 SDK，暂不向包管理器发布。
+- [x] 项目与包版本统一。已复验[实际安装包选版及组件](https://github.com/xialichen/x76c-style-core/issues/170)、[独立消费](https://github.com/xialichen/x76c-style-core/issues/169)与[安装许可](https://github.com/xialichen/x76c-style-core/issues/158)。
 - [x] [发行细节](first-release.md#发行细节)：首发以普通 Release 标为 Latest，使用附注标签和不可变发行保护，提供两种正式源码包及 `SHA256SUMS`。
-- [ ] 按[候选清单](../validation/release-candidate.md)验证正式源码包、安装消费及附件；单独确认平台设置授权和最终发行批准。
+- [x] 完成[技术汇验](https://github.com/xialichen/x76c-style-core/issues/171)并分别取得设置授权和发行批准。首发后已回读不可变状态、[发行和三件附件的证明](../engineering/versioning.md#正式源码包与校验)。
