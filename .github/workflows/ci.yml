@@ -57,8 +57,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ matrix.qt }}
@@ -69,7 +67,19 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ninja-build xvfb xauth libxcb-cursor0
       - name: Build, test and consume the relocated package
-        run: ${{ runner.os == 'Linux' && !matrix.options && 'xvfb-run -a' || '' }} python tools/ci/check.py ${{ matrix.config }} ${{ matrix.options }}
-      - name: Full Widgets regression in the other configuration
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/ci/check.py ${{ matrix.config == 'Debug' && 'Release' || 'Debug' }}
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (!$vs) { throw 'Visual Studio 2022 with x64 C++ tools not found' }
+            & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          }
+
+          $config = '${{ matrix.config }}'
+          ${{ runner.os == 'Linux' && !matrix.options && 'xvfb-run -a' || '' }} python tools/ci/check.py $config ${{ matrix.options }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:GITHUB_EVENT_NAME -in 'schedule', 'workflow_dispatch') {
+            $other = if ($config -eq 'Debug') { 'Release' } else { 'Debug' }
+            ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python tools/ci/check.py $other
+          }
